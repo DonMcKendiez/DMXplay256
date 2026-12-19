@@ -159,7 +159,7 @@ fun SplashScreen(
         ) {
             // Standalone App Logo sitting cleanly on dark background
             androidx.compose.foundation.Image(
-                painter = painterResource(id = R.drawable.ic_popup_logo),
+                painter = painterResource(id = R.drawable.ic_app_logo),
                 contentDescription = "DMXplay Logo",
                 modifier = Modifier.size(110.dp)
             )
@@ -428,7 +428,7 @@ fun TelegramJoinDialog(
             ) {
                 // App Logo sitting cleanly on dark background
                 Image(
-                    painter = painterResource(id = R.drawable.ic_popup_logo),
+                    painter = painterResource(id = R.drawable.ic_app_logo),
                     contentDescription = "DMXplay Logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(76.dp)
@@ -551,7 +551,7 @@ fun ForceUpdateFullScreen(
         ) {
             // Standalone App Logo sitting cleanly on dark background
             Image(
-                painter = painterResource(id = R.drawable.ic_popup_logo),
+                painter = painterResource(id = R.drawable.ic_app_logo),
                 contentDescription = "DMXplay",
                 modifier = Modifier.size(100.dp)
             )

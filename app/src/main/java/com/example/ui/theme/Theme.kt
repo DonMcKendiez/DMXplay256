@@ -8,10 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
-    primary = CinematicEmerald,
+    primary = ElectricBlue,
     onPrimary = Color.White,
-    secondary = ObsidianCard,
-    onSecondary = TextPrimary,
+    secondary = CyanAccent,
+    onSecondary = Color.Black,
     background = ObsidianDark,
     onBackground = TextPrimary,
     surface = ObsidianCard,
@@ -22,10 +22,10 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = darkColorScheme(
-    primary = CinematicEmerald,
+    primary = ElectricBlue,
     onPrimary = Color.White,
-    secondary = ObsidianCard,
-    onSecondary = TextPrimary,
+    secondary = CyanAccent,
+    onSecondary = Color.Black,
     background = ObsidianDark,
     onBackground = TextPrimary,
     surface = ObsidianCard,
