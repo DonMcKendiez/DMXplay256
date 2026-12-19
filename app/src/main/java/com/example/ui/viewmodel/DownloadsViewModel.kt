@@ -126,20 +126,20 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun getAllDownloadCandidateDirs(context: Context): List<File> {
         val dirs = mutableListOf<File>()
-        dirs.add(File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "AnyFilm"))
+        dirs.add(File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "DMXplay"))
         try {
             context.getExternalFilesDirs(android.os.Environment.DIRECTORY_MOVIES)?.forEach { extDir ->
                 if (extDir != null) {
-                    dirs.add(File(extDir, "AnyFilm"))
+                    dirs.add(File(extDir, "DMXplay"))
                 }
             }
         } catch (_: Throwable) {}
-        dirs.add(File(context.filesDir, "AnyFilm"))
+        dirs.add(File(context.filesDir, "DMXplay"))
         dirs.add(File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Genga World"))
         return dirs.distinctBy { it.absolutePath }
     }
 
-    fun getSdCardAnyFilmDir(context: Context): File? {
+    fun getSdCardDMXplayDir(context: Context): File? {
         return try {
             val extDirs = context.getExternalFilesDirs(android.os.Environment.DIRECTORY_MOVIES)
             if (extDirs != null && extDirs.size > 1) {
@@ -147,7 +147,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     val sdRoot = extDirs[i] ?: continue
                     val state = android.os.Environment.getExternalStorageState(sdRoot)
                     if (state == android.os.Environment.MEDIA_MOUNTED) {
-                        val sdDir = File(sdRoot, "AnyFilm")
+                        val sdDir = File(sdRoot, "DMXplay")
                         if (sdDir.exists() || sdDir.mkdirs()) {
                             return sdDir
                         }
@@ -162,7 +162,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun getDownloadStorageDir(context: Context): File {
         if (prefs.downloadStorageMode == "sdcard") {
-            val sdDir = getSdCardAnyFilmDir(context)
+            val sdDir = getSdCardDMXplayDir(context)
             if (sdDir != null) {
                 try {
                     val test = File(sdDir, ".test_${System.currentTimeMillis()}")
@@ -176,7 +176,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
         try {
             val pubBase = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-            val pubDir = File(pubBase, "AnyFilm")
+            val pubDir = File(pubBase, "DMXplay")
             if (pubDir.exists() || pubDir.mkdirs()) {
                 val test = File(pubDir, ".test_${System.currentTimeMillis()}")
                 if (test.createNewFile()) {
@@ -189,14 +189,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         try {
             val appExt = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)
             if (appExt != null) {
-                val appDir = File(appExt, "AnyFilm")
+                val appDir = File(appExt, "DMXplay")
                 if (appDir.exists() || appDir.mkdirs()) {
                     return appDir
                 }
             }
         } catch (_: Throwable) {}
 
-        val internalDir = File(context.filesDir, "AnyFilm")
+        val internalDir = File(context.filesDir, "DMXplay")
         if (!internalDir.exists()) internalDir.mkdirs()
         return internalDir
     }
@@ -667,8 +667,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         val safeShowName = subject.name.trim().replace(Regex("[^a-zA-Z0-9.-]"), "_")
         val cleanTitle = safeTitle.replace(Regex("[^a-zA-Z0-9.-]"), "_")
 
-        val baseAnyFilmDir = getDownloadStorageDir(context)
-        val showDir = File(baseAnyFilmDir, safeShowName)
+        val baseDMXplayDir = getDownloadStorageDir(context)
+        val showDir = File(baseDMXplayDir, safeShowName)
         if (!showDir.exists()) showDir.mkdirs()
         val epDir = getEpisodeStorageDir(context, safeShowName, cleanTitle)
         val targetFile = File(epDir, "$cleanTitle.mp4")
@@ -853,8 +853,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         val safeShowName = subject.name.trim().replace(Regex("[^a-zA-Z0-9.-]"), "_")
         val cleanTitle = safeTitle.replace(Regex("[^a-zA-Z0-9.-]"), "_")
 
-        val baseAnyFilmDir = getDownloadStorageDir(context)
-        val showDir = File(baseAnyFilmDir, safeShowName)
+        val baseDMXplayDir = getDownloadStorageDir(context)
+        val showDir = File(baseDMXplayDir, safeShowName)
         if (!showDir.exists()) showDir.mkdirs()
 
         val epDir = File(showDir, cleanTitle)

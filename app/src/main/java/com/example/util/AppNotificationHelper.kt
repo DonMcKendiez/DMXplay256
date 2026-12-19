@@ -21,8 +21,8 @@ import java.util.concurrent.TimeUnit
 
 object AppNotificationHelper {
 
-    const val CHANNEL_UPDATES = "anyfilm_updates"
-    const val CHANNEL_RECOMMENDATIONS = "anyfilm_recommendations"
+    const val CHANNEL_UPDATES = "dmxplay_updates"
+    const val CHANNEL_RECOMMENDATIONS = "dmxplay_recommendations"
 
     const val EXTRA_OPEN_UPDATE = "extra_open_update"
     const val EXTRA_SUBJECT_ID = "extra_subject_id"
@@ -51,7 +51,7 @@ object AppNotificationHelper {
             "App Updates",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Notifications when a new AnyFilm version is available"
+            description = "Notifications when a new DMXplay version is available"
             enableLights(true)
             enableVibration(true)
         }
@@ -94,7 +94,7 @@ object AppNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Welcome to AnyFilm!")
+            .setContentTitle("Welcome to DMXplay!")
             .setContentText("Stream movies, anime, series & live TV for free — tap to start watching.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -132,7 +132,7 @@ object AppNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("AnyFilm v$versionName Update Available")
+            .setContentTitle("DMXplay v$versionName Update Available")
             .setContentText(summary)
             .setStyle(
                 NotificationCompat.BigTextStyle()

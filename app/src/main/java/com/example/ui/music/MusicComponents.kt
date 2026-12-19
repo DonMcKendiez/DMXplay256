@@ -32,14 +32,14 @@ import com.example.music.MusicPlayerController
 val SpotifyGreen = Color(0xFF1DB954)
 val MusicSurfaceDark = Color(0xFF121212)
 val MusicCardDark = Color(0xFF1E1E24)
-const val ANYFILM_DOWNLOAD_URL = "https://anyfilm.pages.dev/"
+const val ANYFILM_DOWNLOAD_URL = "https://dmxplay.pages.dev/"
 
 fun shareMusicTrack(context: android.content.Context, track: MusicTrack) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(
             Intent.EXTRA_TEXT,
-            "Listening to ${track.title} by ${track.artist} on AnyFilm\nDownload AnyFilm: $ANYFILM_DOWNLOAD_URL"
+            "Listening to ${track.title} by ${track.artist} on DMXplay\nDownload DMXplay: $ANYFILM_DOWNLOAD_URL"
         )
     }
     context.startActivity(Intent.createChooser(send, "Share track"))

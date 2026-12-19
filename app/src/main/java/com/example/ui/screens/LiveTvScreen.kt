@@ -699,7 +699,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
 
                     mergedChannels
                 } else if (selectedCountryCode == "AF") {
-                    // AnyFilm TV (Global Channels + verified FAST TV categories)
+                    // DMXplay TV (Global Channels + verified FAST TV categories)
                     val primaryDeferred = async {
                         val urls = listOf(
                             "https://tv-api.isplay.my.id/api/v1/playlist.m3u",
@@ -714,7 +714,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                                 val resp = liveHttpClient.newCall(req).execute()
                                 if (resp.isSuccessful) {
                                     val body = resp.body?.string().orEmpty()
-                                    val parsed = parseAnyFilmTvM3u(body)
+                                    val parsed = parseDMXplayTvM3u(body)
                                     if (parsed.isNotEmpty()) return@async parsed
                                 }
                             } catch (_: Exception) {}
@@ -731,7 +731,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                             val resp = liveHttpClient.newCall(req).execute()
                             if (resp.isSuccessful) {
                                 val body = resp.body?.string().orEmpty()
-                                parseAnyFilmTvM3u(body).map { it.copy(category = catName) }
+                                parseDMXplayTvM3u(body).map { it.copy(category = catName) }
                             } else emptyList()
                         } catch (_: Exception) {
                             emptyList()
@@ -868,7 +868,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                     if (selectedCountryCode == "AF") {
                         AsyncImage(
                             model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
-                            contentDescription = "AnyFilm TV",
+                            contentDescription = "DMXplay TV",
                             modifier = Modifier.size(16.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
@@ -1364,9 +1364,9 @@ fun SelectCountryDialog(
                     val rawList = adapter.fromJson(body) ?: emptyList()
 
                     // Build list with exact requested names:
-                    // 'AnyFilm TV' for ISTV 1088+ catalog, 'India' for in.m3u, and 'India Geo-Locked' for Jio TV
+                    // 'DMXplay TV' for ISTV 1088+ catalog, 'India' for in.m3u, and 'India Geo-Locked' for Jio TV
                     val result = mutableListOf<CountryItem>()
-                    result.add(CountryItem(name = "AnyFilm TV", code = "AF", flag = "🎬"))
+                    result.add(CountryItem(name = "DMXplay TV", code = "AF", flag = "🎬"))
                     rawList.forEach { c ->
                         if (c.code.equals("IN", ignoreCase = true)) {
                             result.add(CountryItem(name = "India", code = "IN", flag = "🇮🇳"))
@@ -1375,7 +1375,7 @@ fun SelectCountryDialog(
                             result.add(c)
                         }
                     }
-                    // Sort other countries alphabetically, keeping AnyFilm TV pinned at the top
+                    // Sort other countries alphabetically, keeping DMXplay TV pinned at the top
                     val anyFilmItem = result.first { it.code == "AF" }
                     val othersSorted = result.filter { it.code != "AF" }.sortedBy { it.name }
                     listOf(anyFilmItem) + othersSorted
@@ -1469,7 +1469,7 @@ fun SelectCountryDialog(
                                     if (country.code == "AF") {
                                         AsyncImage(
                                             model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
-                                            contentDescription = "AnyFilm TV",
+                                            contentDescription = "DMXplay TV",
                                             modifier = Modifier.size(24.dp).clip(CircleShape),
                                             contentScale = ContentScale.Crop
                                         )
@@ -2780,9 +2780,9 @@ fun UnifiedLiveTvPlayerDialog(
     }
 
 /**
- * M3U Parser for AnyFilm TV (1,088+ Global Channels) supporting ClearKey DRM, Pipe Headers, and EXTVLCOPT
+ * M3U Parser for DMXplay TV (1,088+ Global Channels) supporting ClearKey DRM, Pipe Headers, and EXTVLCOPT
  */
-private fun parseAnyFilmTvM3u(content: String): List<UnifiedChannel> {
+private fun parseDMXplayTvM3u(content: String): List<UnifiedChannel> {
     val channels = mutableListOf<UnifiedChannel>()
     val lines = content.lines()
     var currentName = ""

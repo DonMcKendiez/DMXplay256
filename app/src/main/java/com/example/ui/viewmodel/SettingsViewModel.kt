@@ -203,8 +203,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             if (isManualCheck) isCheckingUpdate = true
             try {
                 val endpoints = listOf(
-                    String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL3NvbG8xMjM0NTY4OS9BbnlGaWxtQG1haW4vdmVyc2lvbi5qc29u", Base64.DEFAULT), Charsets.UTF_8).trim(),
-                    String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL3NvbG8xMjM0NTY4OS9BbnlGaWxtL21haW4vdmVyc2lvbi5qc29u", Base64.DEFAULT), Charsets.UTF_8).trim()
+                    String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGlAbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim(),
+                    String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGkvbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim()
                 )
 
                 val client = OkHttpClient.Builder()
@@ -218,7 +218,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         val finalUrl = if (targetUrl.contains("jsdelivr")) "$targetUrl?t=${System.currentTimeMillis()}" else targetUrl
                         val request = Request.Builder()
                             .url(finalUrl)
-                            .header("User-Agent", "AnyFilmApp")
+                            .header("User-Agent", "DMXplayApp")
                             .header("Cache-Control", "no-cache")
                             .build()
 
@@ -327,7 +327,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
                 val request = Request.Builder()
                     .url(downloadUrl)
-                    .header("User-Agent", "AnyFilmApp")
+                    .header("User-Agent", "DMXplayApp")
                     .build()
 
                 val response = client.newCall(request).execute()

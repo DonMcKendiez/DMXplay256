@@ -1,7 +1,7 @@
-# AnyFilm
+# DMXplay
 
 <p align="center">
-  <img src="assets/logo.png" alt="AnyFilm Logo" width="100" height="100" style="border-radius: 20px;"/>
+  <img src="assets/logo.png" alt="DMXplay Logo" width="100" height="100" style="border-radius: 20px;"/>
 </p>
 
 <p align="center">
@@ -9,15 +9,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/solo12345689/AnyFilm/releases"><img src="https://img.shields.io/badge/Version-v4.7-red.svg?style=for-the-badge&logo=android" alt="Version 4.7"/></a>
-  <a href="https://github.com/solo12345689/AnyFilm"><img src="https://img.shields.io/badge/Kotlin-2.0-blue.svg?style=for-the-badge&logo=kotlin" alt="Kotlin"/></a>
+  <a href="https://github.com/solo12345689/DMXplay/releases"><img src="https://img.shields.io/badge/Version-v4.7-red.svg?style=for-the-badge&logo=android" alt="Version 4.7"/></a>
+  <a href="https://github.com/solo12345689/DMXplay"><img src="https://img.shields.io/badge/Kotlin-2.0-blue.svg?style=for-the-badge&logo=kotlin" alt="Kotlin"/></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack_Compose-Material_3-green.svg?style=for-the-badge&logo=jetpackcompose" alt="Compose"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License"/></a>
 </p>
 
 ---
 
-**AnyFilm** is a next-generation Android entertainment hub built with **Jetpack Compose**, **Material 3**, and **Media3 ExoPlayer**. It unites multiple streaming providers, OTT platforms, live TV, sports broadcasts, and an advanced segmented download engine into a unified, silky-smooth, ad-free mobile experience.
+**DMXplay** is a next-generation Android entertainment hub built with **Jetpack Compose**, **Material 3**, and **Media3 ExoPlayer**. It unites multiple streaming providers, OTT platforms, live TV, sports broadcasts, and an advanced segmented download engine into a unified, silky-smooth, ad-free mobile experience.
 
 ---
 
@@ -83,7 +83,7 @@
 
 ## 🚀 Setup & Installation
 
-1. Download the latest release APK from the [Releases](https://github.com/solo12345689/AnyFilm/releases) page.
+1. Download the latest release APK from the [Releases](https://github.com/solo12345689/DMXplay/releases) page.
 2. Enable *"Install from unknown sources"* in your Android device settings if prompted.
 3. Open the app and enjoy!
 
@@ -97,8 +97,8 @@
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/solo12345689/AnyFilm-source.git
-cd AnyFilm-source
+git clone https://github.com/solo12345689/DMXplay-source.git
+cd DMXplay-source
 ```
 
 ### 2. Generate Debug APK
@@ -137,11 +137,11 @@ The signed release APK will be at:
 
 ## 📊 Star History
 
-<a href="https://www.star-history.com/?repos=solo12345689%2FAnyFilm&type=date&legend=top-left">
+<a href="https://www.star-history.com/?repos=solo12345689%2FDMXplay&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=solo12345689/AnyFilm&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=solo12345689/AnyFilm&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=solo12345689/AnyFilm&type=date&legend=top-left" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=solo12345689/DMXplay&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=solo12345689/DMXplay&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=solo12345689/DMXplay&type=date&legend=top-left" />
  </picture>
 </a>
 

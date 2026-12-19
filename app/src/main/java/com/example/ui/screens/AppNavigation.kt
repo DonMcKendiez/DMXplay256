@@ -160,7 +160,7 @@ fun SplashScreen(
             // Standalone App Logo sitting cleanly on dark background
             androidx.compose.foundation.Image(
                 painter = painterResource(id = R.drawable.ic_popup_logo),
-                contentDescription = "AnyFilm Logo",
+                contentDescription = "DMXplay Logo",
                 modifier = Modifier.size(110.dp)
             )
 
@@ -399,7 +399,7 @@ fun LockoutScreen(viewModel: MovieViewModel) {
 @Composable
 fun TelegramJoinDialog(
     onDismiss: () -> Unit,
-    telegramUrl: String = "https://t.me/AnyFilmOfficial"
+    telegramUrl: String = "https://t.me/DMXplayOfficial"
 ) {
     val context = LocalContext.current
 
@@ -429,7 +429,7 @@ fun TelegramJoinDialog(
                 // App Logo sitting cleanly on dark background
                 Image(
                     painter = painterResource(id = R.drawable.ic_popup_logo),
-                    contentDescription = "AnyFilm Logo",
+                    contentDescription = "DMXplay Logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(76.dp)
                 )
@@ -552,7 +552,7 @@ fun ForceUpdateFullScreen(
             // Standalone App Logo sitting cleanly on dark background
             Image(
                 painter = painterResource(id = R.drawable.ic_popup_logo),
-                contentDescription = "AnyFilm",
+                contentDescription = "DMXplay",
                 modifier = Modifier.size(100.dp)
             )
 
@@ -654,7 +654,7 @@ fun ForceUpdateFullScreen(
                         try {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://anyfilm.pages.dev/")
+                                android.net.Uri.parse("https://dmxplay.pages.dev/")
                             ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
                             updateSiteContext.startActivity(intent)
                         } catch (_: Exception) {}
@@ -857,7 +857,7 @@ fun AppUpdateDialog(
                             try {
                                 val intent = android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("https://anyfilm.pages.dev/")
+                                    android.net.Uri.parse("https://dmxplay.pages.dev/")
                                 ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
                                 updateSiteContext.startActivity(intent)
                             } catch (_: Exception) {}
@@ -1183,7 +1183,7 @@ fun MainContent(viewModel: MovieViewModel) {
                     prefs.edit().putLong("last_telegram_prompt_timestamp", System.currentTimeMillis()).apply()
                     showTelegramDialog = false
                 },
-                telegramUrl = "https://t.me/AnyFilmOfficial"
+                telegramUrl = "https://t.me/DMXplayOfficial"
             )
         }
     }

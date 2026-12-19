@@ -1030,7 +1030,7 @@ fun SettingsScreen(
                                                     fontSize = 14.sp,
                                                     fontWeight = if (isPhoneSelected) FontWeight.SemiBold else FontWeight.Normal
                                                 )
-                                                val sub = if (internalFree.isNotEmpty()) "Movies/AnyFilm ($internalFree)" else "Movies/AnyFilm"
+                                                val sub = if (internalFree.isNotEmpty()) "Movies/DMXplay ($internalFree)" else "Movies/DMXplay"
                                                 Text(sub, color = TextSecondary, fontSize = 11.sp)
                                             }
                                         }
@@ -1601,7 +1601,7 @@ fun SettingsScreen(
                 if (showSettingsTelegramDialog) {
                     TelegramJoinDialog(
                         onDismiss = { showSettingsTelegramDialog = false },
-                        telegramUrl = "https://t.me/AnyFilmOfficial"
+                        telegramUrl = "https://t.me/DMXplayOfficial"
                     )
                 }
 
@@ -1667,7 +1667,7 @@ fun SettingsScreen(
                                     try {
                                         val intent = android.content.Intent(
                                             android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse("https://anyfilm.pages.dev/")
+                                            android.net.Uri.parse("https://dmxplay.pages.dev/")
                                         )
                                         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         context.startActivity(intent)
@@ -1691,7 +1691,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Visit anyfilm.pages.dev",
+                                    text = "Visit dmxplay.pages.dev",
                                     color = TextSecondary,
                                     fontSize = 12.sp
                                 )

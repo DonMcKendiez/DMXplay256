@@ -2,14 +2,16 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Cinematic Obsidian Theme Colors
-val ObsidianDark = Color(0xFF090A10)
-val ObsidianCard = Color(0xFF141622)
-val CinematicRed = Color(0xFFE50914)
-val CrimsonRed = Color(0xFFB81D24)
-val AccentAmber = Color(0xFFFF8C00)
-val TextPrimary = Color(0xFFF5F5F7)
-val TextSecondary = Color(0xFF9E9EAF)
+// Cinematic Emerald / Forest Green Theme Colors (DMXplay Template)
+val ObsidianDark = Color(0xFF0A1410)
+val ObsidianCard = Color(0xFF12241C)
+val CinematicEmerald = Color(0xFF10B981)
+val CinematicRed = CinematicEmerald // Backward compatibility alias for emerald theme
+val EmeraldPrimary = Color(0xFF059669)
+val AccentAmber = Color(0xFFFFB020)
+val TextPrimary = Color(0xFFF4FBF7)
+val TextSecondary = Color(0xFF9CA9A3)
+val SurfaceVariantDark = Color(0xFF1B3B2B)
 
 // Legacy compatibility
 val Purple80 = Color(0xFFD0BCFF)

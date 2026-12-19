@@ -138,7 +138,7 @@ fun downloadVideo(
         val safeShowPrefix = safeShowName.replace(Regex("[^a-zA-Z0-9.-]"), "_")
 
         val moviesDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-        val anyFilmDir = java.io.File(moviesDir, "AnyFilm")
+        val anyFilmDir = java.io.File(moviesDir, "DMXplay")
         val showDir = java.io.File(anyFilmDir, safeShowPrefix)
         if (!showDir.exists()) showDir.mkdirs()
         val epDir = java.io.File(showDir, safeTitle)
@@ -283,11 +283,11 @@ fun downloadVideo(
             }
         } else null
         if (sdRoot != null) {
-            val destFile = java.io.File(java.io.File(sdRoot, "AnyFilm/$safeShowPrefix/$safeTitle"), fileName)
+            val destFile = java.io.File(java.io.File(sdRoot, "DMXplay/$safeShowPrefix/$safeTitle"), fileName)
             destFile.parentFile?.mkdirs()
             request.setDestinationUri(android.net.Uri.fromFile(destFile))
         } else {
-            request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "AnyFilm/$safeShowPrefix/$safeTitle/$fileName")
+            request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "DMXplay/$safeShowPrefix/$safeTitle/$fileName")
         }
         val enqueuedId = manager.enqueue(request)
         if (showToast) {
@@ -712,11 +712,11 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                 }
 
                 val candidateDirs = buildList {
-                    add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "AnyFilm"))
+                    add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "DMXplay"))
                     context.getExternalFilesDirs(android.os.Environment.DIRECTORY_MOVIES)?.forEach { extDir ->
-                        if (extDir != null) add(java.io.File(extDir, "AnyFilm"))
+                        if (extDir != null) add(java.io.File(extDir, "DMXplay"))
                     }
-                    add(java.io.File(context.filesDir, "AnyFilm"))
+                    add(java.io.File(context.filesDir, "DMXplay"))
                     add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Genga World"))
                 }.distinctBy { it.absolutePath }
                 val scanned = candidateDirs
@@ -805,7 +805,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                         items(activeDownloads) { active ->
                             val anyFilmDir = remember {
                                 val base = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-                                val primary = java.io.File(base, "AnyFilm")
+                                val primary = java.io.File(base, "DMXplay")
                                 if (primary.exists()) primary else java.io.File(base, "Genga World")
                             }
                             val safeActiveTitle = remember(active.title) { active.title.replace(Regex("[^a-zA-Z0-9.-]"), "_") }
@@ -816,8 +816,8 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                             val activePosterFile = remember(active.title) {
                                 val searchDirs = mutableListOf<java.io.File>()
                                 searchDirs.add(anyFilmDir)
-                                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { searchDirs.add(java.io.File(it, "AnyFilm")) }
-                                searchDirs.add(java.io.File(context.filesDir, "AnyFilm"))
+                                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { searchDirs.add(java.io.File(it, "DMXplay")) }
+                                searchDirs.add(java.io.File(context.filesDir, "DMXplay"))
 
                                 val extensions = listOf("jpg", "webp", "png", "jpeg")
                                 for (d in searchDirs.distinct()) {
@@ -957,7 +957,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                             val isExpanded = expandedShows.contains(showName)
                             val anyFilmDir = remember {
                                 val base = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-                                val primary = java.io.File(base, "AnyFilm")
+                                val primary = java.io.File(base, "DMXplay")
                                 if (primary.exists()) primary else java.io.File(base, "Genga World")
                             }
                             val safeShowPrefix = remember(showName) { showName.replace(Regex("[^a-zA-Z0-9.-]"), "_") }
@@ -968,8 +968,8 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                                 filesForShow.firstOrNull()?.parentFile?.parentFile?.let { searchDirs.add(it) }
                                 searchDirs.add(anyFilmDir)
                                 java.io.File(anyFilmDir, safeShowPrefix).let { if (it.exists()) searchDirs.add(it) }
-                                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { searchDirs.add(java.io.File(it, "AnyFilm")) }
-                                searchDirs.add(java.io.File(context.filesDir, "AnyFilm"))
+                                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { searchDirs.add(java.io.File(it, "DMXplay")) }
+                                searchDirs.add(java.io.File(context.filesDir, "DMXplay"))
 
                                 val extensions = listOf("jpg", "webp", "png", "jpeg")
 
@@ -1355,7 +1355,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                         modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
                     )
 
-                    // 1. AnyFilm Internal Player
+                    // 1. DMXplay Internal Player
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1371,7 +1371,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                         if (appIcon != null) {
                             AsyncImage(
                                 model = appIcon,
-                                contentDescription = "AnyFilm",
+                                contentDescription = "DMXplay",
                                 modifier = Modifier
                                     .size(46.dp)
                                     .clip(RoundedCornerShape(10.dp)),
@@ -1391,7 +1391,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "AnyFilm Player",
+                                    text = "DMXplay Player",
                                     color = TextPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold

@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
-    primary = CinematicRed,
+    primary = CinematicEmerald,
     onPrimary = Color.White,
     secondary = ObsidianCard,
     onSecondary = TextPrimary,
@@ -17,12 +17,12 @@ private val DarkColorScheme = darkColorScheme(
     surface = ObsidianCard,
     onSurface = TextPrimary,
     tertiary = AccentAmber,
-    surfaceVariant = Color(0xFF1F2235),
+    surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = TextSecondary
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = CinematicRed,
+private val LightColorScheme = darkColorScheme(
+    primary = CinematicEmerald,
     onPrimary = Color.White,
     secondary = ObsidianCard,
     onSecondary = TextPrimary,
@@ -31,17 +31,17 @@ private val LightColorScheme = lightColorScheme(
     surface = ObsidianCard,
     onSurface = TextPrimary,
     tertiary = AccentAmber,
-    surfaceVariant = Color(0xFF1F2235),
+    surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = TextSecondary
 )
 
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false, // Disable dynamic colors to enforce our cinematic brand styling
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = DarkColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,

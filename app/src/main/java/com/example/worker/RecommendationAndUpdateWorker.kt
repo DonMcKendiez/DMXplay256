@@ -39,9 +39,9 @@ class RecommendationAndUpdateWorker(
 
     companion object {
         private const val TAG = "RecUpdateWorker"
-        private const val LEGACY_UNIQUE_WORK_NAME = "anyfilm_periodic_notif_check"
-        private const val UNIQUE_WORK_NAME = "anyfilm_periodic_notif_check_v2"
-        private const val IMMEDIATE_WORK_NAME = "anyfilm_immediate_notif_check"
+        private const val LEGACY_UNIQUE_WORK_NAME = "dmxplay_periodic_notif_check"
+        private const val UNIQUE_WORK_NAME = "dmxplay_periodic_notif_check_v2"
+        private const val IMMEDIATE_WORK_NAME = "dmxplay_immediate_notif_check"
         private const val REC_COOLDOWN_MS = 3L * 60 * 60 * 1000 // every 3 hours
         private const val REC_JITTER_GRACE_MS = 15L * 60 * 1000 // tolerate WorkManager early execution
 
@@ -130,8 +130,8 @@ class RecommendationAndUpdateWorker(
     private fun checkAndNotifyAppUpdate(prefs: PreferencesManager) {
         try {
             val endpoints = listOf(
-                String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL3NvbG8xMjM0NTY4OS9BbnlGaWxtQG1haW4vdmVyc2lvbi5qc29u", Base64.DEFAULT), Charsets.UTF_8).trim(),
-                String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL3NvbG8xMjM0NTY4OS9BbnlGaWxtL21haW4vdmVyc2lvbi5qc29u", Base64.DEFAULT), Charsets.UTF_8).trim()
+                String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGlAbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim(),
+                String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGkvbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim()
             )
             val client = OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
@@ -144,7 +144,7 @@ class RecommendationAndUpdateWorker(
                     val finalUrl = if (url.contains("jsdelivr")) "$url?t=${System.currentTimeMillis()}" else url
                     val req = Request.Builder()
                         .url(finalUrl)
-                        .header("User-Agent", "AnyFilmApp")
+                        .header("User-Agent", "DMXplayApp")
                         .header("Cache-Control", "no-cache")
                         .build()
                     client.newCall(req).execute().use { resp ->
