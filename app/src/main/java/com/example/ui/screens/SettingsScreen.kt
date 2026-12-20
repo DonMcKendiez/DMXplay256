@@ -42,7 +42,8 @@ fun SettingsScreen(
     viewModel: MovieViewModel,
     onNavigateToHistory: () -> Unit = {},
     onNavigateToWatchlist: () -> Unit = {},
-    onNavigateToManageCategories: () -> Unit = {}
+    onNavigateToManageCategories: () -> Unit = {},
+    onNavigateToInbox: () -> Unit = {}
 ) {
     var showLoginForm by remember { mutableStateOf(false) }
     var showMxNoLoginDialog by remember { mutableStateOf(false) }
@@ -311,6 +312,78 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // DMXplay Premium Subscription Card
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.showSubscriptionScreen = true }
+                        .testTag("settings_subscription_card"),
+                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (viewModel.isPaidPremium) CyanAccent.copy(alpha = 0.65f) else ElectricBlue.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        ElectricBlue.copy(alpha = 0.22f),
+                                        CyanAccent.copy(alpha = 0.10f)
+                                    )
+                                )
+                            )
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WorkspacePremium,
+                                contentDescription = "DMXplay Premium",
+                                tint = CyanAccent,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = if (viewModel.isPaidPremium) {
+                                        viewModel.currentSubscription?.planName ?: "Premium Active"
+                                    } else {
+                                        "Upgrade to DMXplay Premium"
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (viewModel.isPaidPremium) {
+                                        "Ad-free • HD & 4K • All providers unlocked"
+                                    } else {
+                                        "From 3,000 UGX/week • No ads • Above 460p"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = "Manage subscription",
+                            tint = CyanAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
@@ -1583,7 +1656,10 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                com.example.ui.components.PersonalizationSettingsCard(
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
 
                 // Section Label: ABOUT & COMMUNITY
                 Text(
@@ -1596,12 +1672,12 @@ fun SettingsScreen(
                 )
 
                 // Group 3: Community & Updates
-                var showSettingsTelegramDialog by remember { mutableStateOf(false) }
+                var showSettingsWhatsAppDialog by remember { mutableStateOf(false) }
 
-                if (showSettingsTelegramDialog) {
-                    TelegramJoinDialog(
-                        onDismiss = { showSettingsTelegramDialog = false },
-                        telegramUrl = "https://t.me/DMXplayOfficial"
+                if (showSettingsWhatsAppDialog) {
+                    WhatsAppJoinDialog(
+                        onDismiss = { showSettingsWhatsAppDialog = false },
+                        whatsAppUrl = com.example.data.preferences.PreferencesManager.WHATSAPP_CHANNEL_URL
                     )
                 }
 
@@ -1612,34 +1688,33 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
 
-                        // Join Telegram Row
+                        // Join WhatsApp Channel Row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showSettingsTelegramDialog = true }
-                                .padding(14.dp),
+                                .clickable { showSettingsWhatsAppDialog = true }
+                                .padding(14.dp)
+                                .testTag("settings_whatsapp_row"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Filled.Send,
-                                    contentDescription = "Telegram",
-                                    tint = Color(0xFF0EA2DE),
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .rotate(-25f)
+                                    imageVector = Icons.Filled.Forum,
+                                    contentDescription = "WhatsApp Channel",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "Join Telegram Channel",
+                                        text = "Join WhatsApp Channel",
                                         fontSize = 15.sp,
                                         color = TextPrimary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Get early access, requests & updates",
+                                        text = "Get releases, requests & app updates",
                                         fontSize = 12.sp,
                                         color = TextSecondary
                                     )
@@ -1667,7 +1742,7 @@ fun SettingsScreen(
                                     try {
                                         val intent = android.content.Intent(
                                             android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse("https://dmxplay.pages.dev/")
+                                            android.net.Uri.parse("https://www.dmxplay.site/")
                                         )
                                         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                         context.startActivity(intent)
@@ -1679,7 +1754,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Filled.Language,
                                 contentDescription = "Website",
-                                tint = CinematicRed,
+                                tint = ElectricBlue,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(14.dp))
@@ -1691,7 +1766,52 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Visit dmxplay.pages.dev",
+                                    text = "Visit www.dmxplay.site",
+                                    color = TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = "Navigate",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.06f),
+                            thickness = 1.dp,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+
+                        // Encrypted Support Inbox Row (WhatsApp Business +256707756855 + AES-256-GCM)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onNavigateToInbox()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .testTag("settings_encrypted_inbox_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Encrypted Support Inbox",
+                                tint = CyanAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Encrypted Support Inbox",
+                                    color = TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "E2EE requests & WhatsApp Business (+256707756855)",
                                     color = TextSecondary,
                                     fontSize = 12.sp
                                 )
@@ -1825,9 +1945,9 @@ fun SettingsScreen(
                                                 if (!isMovieBox && viewModel.remoteAdsEnabled) {
                                                     if (isUnlocked) {
                                                         Text(
-                                                            text = "Unlocked (${viewModel.getRemainingUnlockTimeFormatted()})",
+                                                            text = if (viewModel.isPaidPremium) "Included with Premium" else "Unlocked (${viewModel.getRemainingUnlockTimeFormatted()})",
                                                             fontSize = 11.sp,
-                                                            color = Color(0xFF4CAF50),
+                                                            color = CyanAccent,
                                                             fontWeight = FontWeight.Medium
                                                         )
                                                     } else {
@@ -1840,7 +1960,7 @@ fun SettingsScreen(
                                                             )
                                                             Spacer(modifier = Modifier.width(3.dp))
                                                             Text(
-                                                                text = "12h Pass (Free)",
+                                                                text = "6h Pass (Watch 3 Ads)",
                                                                 fontSize = 11.sp,
                                                                 color = TextSecondary
                                                             )

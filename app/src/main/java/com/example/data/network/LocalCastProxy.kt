@@ -92,7 +92,7 @@ class LocalCastProxy(private val castOkHttpClient: OkHttpClient) {
         val requestBuilder = Request.Builder().url(targetUrl)
 
         // Domain defaults for MovieBox / AniFam servers
-        var defaultUserAgent = if (isAniFam) "okhttp/4.12.0" else "MovieBox/4.0.02 (Android 14; Pixel 6)"
+        var defaultUserAgent = if (isAniFam) "okhttp/4.12.0" else MovieBoxClientConfig.defaultUserAgent()
         var defaultReferer: String? = null
         var defaultOrigin: String? = null
 

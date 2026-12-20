@@ -11,14 +11,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -43,6 +49,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.MovieSubject
 import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.BorderGlow
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.SapphireElevated
+import com.example.ui.theme.SurfaceVariantDark
 import com.example.ui.theme.ObsidianDark
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -61,7 +72,7 @@ fun Modifier.shimmerEffect(): Modifier = composed {
         initialValue = -2 * size.width.toFloat(),
         targetValue = 2 * size.width.toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
+            animation = tween(700, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_offset"
@@ -70,9 +81,9 @@ fun Modifier.shimmerEffect(): Modifier = composed {
     background(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF1E1E22),
-                Color(0xFF2E2E32),
-                Color(0xFF1E1E22),
+                Color(0xFF0C1629),
+                Color(0xFF1A2F52),
+                Color(0xFF0C1629),
             ),
             start = Offset(startOffsetX, 0f),
             end = Offset(startOffsetX + size.width.toFloat(), size.height.toFloat())
@@ -233,7 +244,8 @@ fun MovieGridItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(ObsidianCard)
         ) {
             val optimalPosterUrl = androidx.compose.runtime.remember(movie.poster) {
                 com.example.util.ImageOptimizer.getOptimalUrl(movie.poster, 360)
@@ -246,6 +258,16 @@ fun MovieGridItem(
                     ?: androidx.compose.ui.graphics.painter.ColorPainter(placeholderColor)
             }
 
+            var isImgLoaded by remember(optimalPosterUrl) { mutableStateOf(false) }
+
+            if (!isImgLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shimmerEffect()
+                )
+            }
+
             AsyncImage(
                 model = coil.request.ImageRequest.Builder(LocalContext.current)
                     .data(optimalPosterUrl)
@@ -253,14 +275,40 @@ fun MovieGridItem(
                     .diskCacheKey(optimalPosterUrl)
                     .size(width = 330, height = 480)
                     .precision(coil.size.Precision.INEXACT)
-                    .crossfade(false)
+                    .crossfade(180)
                     .build(),
                 contentDescription = movie.name,
                 contentScale = ContentScale.Crop,
-                placeholder = placeholderPainter,
                 error = placeholderPainter,
+                onSuccess = { isImgLoaded = true },
+                onError = { isImgLoaded = true },
                 modifier = Modifier.fillMaxSize()
             )
+            if (showRating && !movie.rating.isNullOrBlank() && movie.rating != "0" && movie.rating != "0.0") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = AccentAmber,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = movie.rating,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
@@ -297,69 +345,86 @@ fun SupportUnlockDialog(
     onDismiss: () -> Unit,
     onUnlocked: () -> Unit
 ) {
-    val context = LocalContext.current
-    var dialogState by remember { mutableStateOf(SupportDialogState.INITIAL) }
-    var elapsedSeconds by remember { mutableStateOf(0L) }
-    var hasLaunchedBrowser by remember { mutableStateOf(false) }
-
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && hasLaunchedBrowser) {
-                hasLaunchedBrowser = false
-                val (success, seconds) = viewModel.verifySupportAd(13)
-                elapsedSeconds = seconds
-                if (success) {
-                    dialogState = SupportDialogState.SUCCESS
-                } else {
-                    dialogState = SupportDialogState.TOO_EARLY
-                }
-            }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper) {
+            if (ctx is android.app.Activity) break
+            ctx = ctx.baseContext
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+        ctx as? android.app.Activity
+    }
+    val isPaidPremium = viewModel.isPaidPremium
+    var adsWatched by remember { mutableStateOf(viewModel.rewardAdsWatched) }
+    var isPlayingAd by remember { mutableStateOf(false) }
+    var adSecondsLeft by remember { mutableStateOf(5) }
+    var isUnlocked by remember { mutableStateOf(isPaidPremium) }
+
+    LaunchedEffect(isPaidPremium) {
+        if (isPaidPremium) {
+            isUnlocked = true
         }
     }
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    LaunchedEffect(isPlayingAd) {
+        if (isPlayingAd) {
+            adSecondsLeft = 5
+            while (adSecondsLeft > 0) {
+                kotlinx.coroutines.delay(1000L)
+                adSecondsLeft--
+            }
+            isPlayingAd = false
+            viewModel.recordRewardAdCompleted { newCount, unlocked ->
+                adsWatched = newCount
+                if (unlocked) {
+                    isUnlocked = true
+                }
+            }
+        }
+    }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!isPlayingAd) onDismiss() }) {
         androidx.compose.material3.Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp),
-            shape = RoundedCornerShape(20.dp),
-            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = ObsidianCard)
+            shape = RoundedCornerShape(22.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = ObsidianCard),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceVariantDark)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
+                    .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Dynamic meme image
-                val imageRes = when (dialogState) {
-                    SupportDialogState.INITIAL -> R.drawable.img_support_puss
-                    SupportDialogState.TOO_EARLY -> R.drawable.img_support_before
-                    SupportDialogState.SUCCESS -> R.drawable.img_support_after
-                }
-
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = imageRes),
-                    contentDescription = "Support DMXplay",
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(14.dp)),
-                    contentScale = ContentScale.Crop
-                )
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                colors = listOf(ElectricBlue, CyanAccent)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isUnlocked) Icons.Default.CheckCircle else Icons.Default.PlayCircle,
+                        contentDescription = "Provider pass",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = when (dialogState) {
-                        SupportDialogState.INITIAL -> "Unlock Castle & AniFam"
-                        SupportDialogState.TOO_EARLY -> "Almost there! 🥺"
-                        SupportDialogState.SUCCESS -> "You're Awesome! 🎉"
+                    text = when {
+                        isPaidPremium -> "Included with Premium"
+                        isUnlocked -> "6-Hour Pass Unlocked"
+                        isPlayingAd -> "Playing Ad ${adsWatched + 1} of ${com.example.data.preferences.PreferencesManager.REQUIRED_REWARD_ADS}"
+                        else -> "Unlock Extra Providers"
                     },
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -370,27 +435,74 @@ fun SupportUnlockDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = when (dialogState) {
-                        SupportDialogState.INITIAL -> "Support DMXplay by staying on our sponsor's page for at least 13 seconds in your browser to unlock 12 hours of unlimited streaming & downloads!"
-                        SupportDialogState.TOO_EARLY -> "Please stay on the sponsor page for at least 13 seconds so our sponsor can verify your visit.\n(You only stayed for ${elapsedSeconds}s)"
-                        SupportDialogState.SUCCESS -> "12 Hours of unlimited Castle & AniFam access has been unlocked! Thank you for supporting DMXplay ❤️"
+                    text = when {
+                        isPaidPremium -> "Your DMXplay Premium plan includes instant, ad-free access to every provider."
+                        isUnlocked -> "You have 6 hours of access to AniFam, Castle, and Music on this profile."
+                        isPlayingAd -> "Please stay on this ad slot until the timer finishes (${adSecondsLeft}s remaining). Preview slot ready for ad SDK integration."
+                        else -> "Watch 3 short ads to unlock AniFam, Castle, and Music for 6 hours, or upgrade to DMXplay Premium for permanent ad-free access."
                     },
                     fontSize = 13.sp,
-                    color = if (dialogState == SupportDialogState.TOO_EARLY) CinematicRed else TextSecondary,
+                    color = TextSecondary,
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
 
+                if (!isUnlocked) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    // Progress indicator for 3 rewarded ads
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        repeat(com.example.data.preferences.PreferencesManager.REQUIRED_REWARD_ADS) { index ->
+                            val filled = index < adsWatched
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        if (filled) CyanAccent
+                                        else if (isPlayingAd && index == adsWatched) ElectricBlue
+                                        else SurfaceVariantDark
+                                    )
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "$adsWatched / ${com.example.data.preferences.PreferencesManager.REQUIRED_REWARD_ADS} ads completed",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CyanAccent
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (dialogState != SupportDialogState.SUCCESS) {
+                if (isUnlocked) {
+                    androidx.compose.material3.Button(
+                        onClick = onUnlocked,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("unlock_continue_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                    ) {
+                        Text("Continue", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         androidx.compose.material3.OutlinedButton(
                             onClick = onDismiss,
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            enabled = !isPlayingAd,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary)
@@ -400,25 +512,171 @@ fun SupportUnlockDialog(
 
                         androidx.compose.material3.Button(
                             onClick = {
-                                hasLaunchedBrowser = true
-                                viewModel.launchSupportAd(context)
+                                if (activity != null) {
+                                    com.example.ads.AdMobManager.showRewardedAd(
+                                        activity = activity,
+                                        onRewardEarned = {
+                                            viewModel.recordRewardAdCompleted { newCount, unlocked ->
+                                                adsWatched = newCount
+                                                if (unlocked) isUnlocked = true
+                                            }
+                                        },
+                                        onUnavailableOrFailed = {
+                                            isPlayingAd = true
+                                        }
+                                    )
+                                } else {
+                                    isPlayingAd = true
+                                }
                             },
-                            modifier = Modifier.weight(1.3f).height(46.dp),
+                            enabled = !isPlayingAd,
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(48.dp)
+                                .testTag("watch_reward_ad_button"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = CinematicRed)
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ElectricBlue)
                         ) {
-                            Text("❤️ Support", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
-                        }
-                    } else {
-                        androidx.compose.material3.Button(
-                            onClick = onUnlocked,
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
-                        ) {
-                            Text("🚀 Enjoy Streaming (12h)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+                            Text(
+                                text = if (isPlayingAd) "Wait ${adSecondsLeft}s..." else "Watch Ad (${adsWatched + 1}/3)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = Color.White
+                            )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            onDismiss()
+                            viewModel.showSubscriptionScreen = true
+                        },
+                        enabled = !isPlayingAd,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("go_premium_from_unlock_button")
+                    ) {
+                        Text(
+                            text = "Go Premium (Ad-Free & HD/4K)",
+                            color = CyanAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PreRollAdOverlay(
+    durationSeconds: Int = 5,
+    onCompleted: () -> Unit,
+    onGoPremium: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper) {
+            if (ctx is android.app.Activity) break
+            ctx = ctx.baseContext
+        }
+        ctx as? android.app.Activity
+    }
+    var secondsRemaining by remember { mutableStateOf(durationSeconds) }
+    var useFallbackCountdown by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (activity != null) {
+            com.example.ads.AdMobManager.showInterstitialAd(
+                activity = activity,
+                onFinished = onCompleted,
+                onUnavailable = { useFallbackCountdown = true }
+            )
+        } else {
+            useFallbackCountdown = true
+        }
+    }
+
+    LaunchedEffect(useFallbackCountdown) {
+        if (useFallbackCountdown) {
+            while (secondsRemaining > 0) {
+                kotlinx.coroutines.delay(1000L)
+                secondsRemaining--
+            }
+            onCompleted()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianDark)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.material3.Card(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = ObsidianCard),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceVariantDark)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "SPONSORED PREVIEW",
+                    color = CyanAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = "Your video starts in ${secondsRemaining}s",
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Free streams include a short pre-roll ad and play up to 460p. Upgrade to DMXplay Premium for instant ad-free HD & 4K playback.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 18.sp
+                )
+                LinearProgressIndicator(
+                    progress = { (durationSeconds - secondsRemaining).toFloat() / durationSeconds.coerceAtLeast(1) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = CyanAccent,
+                    trackColor = SurfaceVariantDark
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                androidx.compose.material3.Button(
+                    onClick = onGoPremium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("preroll_go_premium_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                ) {
+                    Text(
+                        text = "Remove Ads with Premium",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -433,6 +691,9 @@ fun DownloadQualityPickerSheet(
     qualities: List<com.example.data.model.StreamItem>,
     isLoading: Boolean = false,
     errorMessage: String? = null,
+    isPaidPremium: Boolean = false,
+    durationHint: String? = null,
+    onRequirePremium: () -> Unit = {},
     onSelectQuality: (com.example.data.model.StreamItem) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -440,12 +701,12 @@ fun DownloadQualityPickerSheet(
         onDismissRequest = onDismiss,
         containerColor = ObsidianCard,
         contentColor = TextPrimary,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 8.dp)
-                    .size(width = 40.dp, height = 4.dp)
+                    .size(width = 44.dp, height = 4.dp)
                     .background(TextSecondary.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
             )
         }
@@ -460,7 +721,7 @@ fun DownloadQualityPickerSheet(
             Text(
                 text = title,
                 color = TextPrimary,
-                fontSize = 18.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold
             )
             if (!subtitle.isNullOrBlank()) {
@@ -472,6 +733,22 @@ fun DownloadQualityPickerSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (!isPaidPremium) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ElectricBlue.copy(alpha = 0.16f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = "Free downloads up to 460p • Upgrade to Premium for HD 720p, 1080p & 4K",
+                        color = CyanAccent,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             HorizontalDivider(
@@ -488,13 +765,13 @@ fun DownloadQualityPickerSheet(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         CircularProgressIndicator(
-                            color = CinematicRed,
+                            color = ElectricBlue,
                             modifier = Modifier.size(32.dp),
                             strokeWidth = 2.5.dp
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Fetching available qualities...",
+                            text = "Fetching qualities & file sizes...",
                             color = TextSecondary,
                             fontSize = 13.sp
                         )
@@ -518,19 +795,35 @@ fun DownloadQualityPickerSheet(
                 else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         qualities.forEach { stream ->
-                            val sizeLabel = formatStreamSizeLabel(stream.size)
-                            val showSize = sizeLabel.isNotBlank() &&
-                                !sizeLabel.equals(stream.quality, ignoreCase = true) &&
-                                !sizeLabel.equals("Auto", ignoreCase = true)
+                            val height = parseQualityHeightValue(stream.quality)
+                            val isPremiumLocked = !isPaidPremium && height > 460
+                            val rawSize = formatStreamSizeLabel(stream.size)
+                            val sizeLabel = if (rawSize.isNotBlank() &&
+                                !rawSize.equals(stream.quality, ignoreCase = true) &&
+                                !rawSize.equals("Auto", ignoreCase = true) &&
+                                !rawSize.equals("1.2 GB", ignoreCase = true)
+                            ) {
+                                rawSize
+                            } else {
+                                estimateDownloadSizeLabel(height, durationHint)
+                            }
                             Surface(
-                                onClick = { onSelectQuality(stream) },
-                                color = ObsidianDark,
-                                shape = RoundedCornerShape(12.dp),
+                                onClick = {
+                                    if (isPremiumLocked) {
+                                        onRequirePremium()
+                                    } else {
+                                        onSelectQuality(stream)
+                                    }
+                                },
+                                color = if (isPremiumLocked) SapphireElevated.copy(alpha = 0.55f) else ObsidianDark,
+                                shape = RoundedCornerShape(20.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    Color.White.copy(alpha = 0.08f)
+                                    if (isPremiumLocked) AccentAmber.copy(alpha = 0.4f) else BorderGlow.copy(alpha = 0.7f)
                                 ),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("download_quality_${height}p")
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -540,27 +833,52 @@ fun DownloadQualityPickerSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stream.quality,
-                                            color = TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        if (showSize) {
-                                            Spacer(modifier = Modifier.height(2.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             Text(
-                                                text = sizeLabel,
-                                                color = TextSecondary,
-                                                fontSize = 12.sp
+                                                text = formatQualityDisplayName(stream.quality, height),
+                                                color = TextPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
                                             )
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (isPremiumLocked) AccentAmber.copy(alpha = 0.2f) else CyanAccent.copy(alpha = 0.16f)
+                                            ) {
+                                                Text(
+                                                    text = if (isPremiumLocked) "PREMIUM" else "FREE",
+                                                    color = if (isPremiumLocked) AccentAmber else CyanAccent,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = "Size: $sizeLabel",
+                                            color = TextSecondary,
+                                            fontSize = 12.5.sp
+                                        )
                                     }
-                                    Icon(
-                                        imageVector = Icons.Filled.Download,
-                                        contentDescription = "Download ${stream.quality}",
-                                        tint = CinematicRed,
-                                        modifier = Modifier.size(22.dp)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isPremiumLocked) AccentAmber.copy(alpha = 0.16f) else ElectricBlue.copy(alpha = 0.22f)
+                                            )
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPremiumLocked) Icons.Filled.Lock else Icons.Filled.Download,
+                                            contentDescription = if (isPremiumLocked) "Premium required" else "Download ${stream.quality}",
+                                            tint = if (isPremiumLocked) AccentAmber else CyanAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -568,6 +886,54 @@ fun DownloadQualityPickerSheet(
                 }
             }
         }
+    }
+}
+
+private fun parseQualityHeightValue(quality: String): Int {
+    val q = quality.lowercase()
+    return when {
+        q.contains("4k") || q.contains("2160") -> 2160
+        q.contains("2k") || q.contains("1440") -> 1440
+        else -> Regex("(\\d{3,4})").find(q)?.groupValues?.get(1)?.toIntOrNull() ?: 460
+    }
+}
+
+private fun formatQualityDisplayName(raw: String, height: Int): String {
+    return when {
+        height >= 2160 -> "4K Ultra HD"
+        height >= 1440 -> "2K QHD"
+        height >= 1080 -> "Full HD 1080p"
+        height >= 720 -> "HD 720p"
+        height >= 460 -> "${height}p SD"
+        height >= 360 -> "${height}p Data Saver"
+        else -> raw.ifBlank { "460p SD" }
+    }
+}
+
+private fun estimateDownloadSizeLabel(height: Int, durationHint: String?): String {
+    val minutes = Regex("(\\d+)").find(durationHint ?: "")?.groupValues?.get(1)?.toIntOrNull()
+        ?.let { parsed ->
+            val d = (durationHint ?: "").lowercase()
+            when {
+                d.contains("h") -> parsed * 60
+                else -> parsed
+            }
+        }?.coerceIn(20, 240) ?: 95
+    val mbPerMin = when {
+        height >= 2160 -> 42.0
+        height >= 1440 -> 24.0
+        height >= 1080 -> 14.5
+        height >= 720 -> 7.8
+        height >= 480 -> 4.6
+        height >= 460 -> 3.6
+        height >= 360 -> 2.4
+        else -> 1.8
+    }
+    val totalMb = (minutes * mbPerMin).toInt()
+    return if (totalMb >= 1024) {
+        String.format(java.util.Locale.US, "~%.2f GB", totalMb / 1024.0)
+    } else {
+        "~$totalMb MB"
     }
 }
 

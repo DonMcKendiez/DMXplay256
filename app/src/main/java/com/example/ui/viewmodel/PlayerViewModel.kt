@@ -59,24 +59,56 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         prefs.defaultStreamQuality = quality
     }
 
+    private fun parseQualityHeight(quality: String): Int {
+        val q = quality.lowercase()
+        return when {
+            q.contains("4k") || q.contains("2160") -> 2160
+            q.contains("1440") -> 1440
+            q.contains("1080") -> 1080
+            q.contains("720") -> 720
+            q.contains("480") -> 480
+            q.contains("460") -> 460
+            q.contains("360") -> 360
+            q.contains("240") -> 240
+            else -> q.filter { it.isDigit() }.toIntOrNull() ?: 0
+        }
+    }
+
+    private fun applyPlanQualityCap(streamList: List<StreamItem>): List<StreamItem> {
+        if (prefs.isPaidPremium || streamList.isEmpty()) return streamList
+        val withinCap = streamList.filter {
+            val h = parseQualityHeight(it.quality)
+            h in 1..460
+        }
+        if (withinCap.isNotEmpty()) return withinCap
+        val lowestNumeric = streamList
+            .filter { parseQualityHeight(it.quality) > 0 }
+            .minByOrNull { parseQualityHeight(it.quality) }
+        return if (lowestNumeric != null) listOf(lowestNumeric) else streamList
+    }
+
     fun selectStreamByPreference(streamList: List<StreamItem>, preference: String): StreamItem? {
         if (streamList.isEmpty()) return null
+        val allowed = applyPlanQualityCap(streamList)
+        if (!prefs.isPaidPremium) {
+            return allowed.maxByOrNull { parseQualityHeight(it.quality) } ?: allowed.firstOrNull()
+        }
         if (preference.equals("Auto", ignoreCase = true)) {
-            val autoStream = streamList.find { it.quality.equals("Auto", ignoreCase = true) }
+            val autoStream = allowed.find { it.quality.equals("Auto", ignoreCase = true) }
             if (autoStream != null) return autoStream
-            return selectHighestQualityStream(streamList)
+            return selectHighestQualityStream(allowed)
         }
         if (preference.equals("Highest", ignoreCase = true)) {
-            return selectHighestQualityStream(streamList)
+            return selectHighestQualityStream(allowed)
         }
         val prefDigits = preference.filter { it.isDigit() }.toIntOrNull()
-        val exact = streamList.find {
+        val exact = allowed.find {
             val qDigits = it.quality.filter { c -> c.isDigit() }.toIntOrNull()
             qDigits == prefDigits
         }
         if (exact != null) return exact
         if (prefDigits != null) {
-            val nonAutoStreams = streamList.filter { it.quality.filter { c -> c.isDigit() }.isNotEmpty() }
+            val nonAutoStreams = allowed.filter { it.quality.filter { c -> c.isDigit() }.isNotEmpty() }
             if (nonAutoStreams.isNotEmpty()) {
                 return nonAutoStreams.minByOrNull {
                     val q = it.quality.filter { c -> c.isDigit() }.toIntOrNull() ?: 1080
@@ -84,22 +116,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        return streamList.firstOrNull()
+        return allowed.firstOrNull()
     }
 
     fun selectHighestQualityStream(streamList: List<StreamItem>): StreamItem? {
         if (streamList.isEmpty()) return null
-        return streamList.maxByOrNull { stream ->
-            val q = stream.quality.lowercase()
-            when {
-                q.contains("4k") || q.contains("2160") -> 2160
-                q.contains("1080") -> 1080
-                q.contains("720") -> 720
-                q.contains("480") -> 480
-                q.contains("360") -> 360
-                else -> q.filter { it.isDigit() }.toIntOrNull() ?: 0
-            }
-        } ?: streamList.firstOrNull()
+        val allowed = applyPlanQualityCap(streamList)
+        return allowed.maxByOrNull { parseQualityHeight(it.quality) } ?: allowed.firstOrNull()
     }
 
     fun updatePlaybackProgress(
@@ -157,7 +180,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         season = if (targetSubject.isTvShow) currentEpisode?.seasonNumber ?: 1 else 0,
                         episode = if (targetSubject.isTvShow) currentEpisode?.episodeNumber ?: 1 else 0,
                         seeTime = positionMs,
-                        totalTime = durationMs
+                        totalTime = durationMs,
+                        ownerUserId = prefs.activeUserId
                     )
                 )
 

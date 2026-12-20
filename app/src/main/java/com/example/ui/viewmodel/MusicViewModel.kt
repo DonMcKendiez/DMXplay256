@@ -34,6 +34,7 @@ import org.json.JSONObject
 import java.io.File
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = com.example.data.preferences.PreferencesManager(application)
     private val musicDao = MovieDatabase.getDatabase(application).musicDao()
 
     val userPlaylists: StateFlow<List<MusicPlaylistEntity>> = musicDao.getAllPlaylists()
@@ -47,6 +48,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val recentHistory: StateFlow<List<MusicHistoryEntity>> = musicDao.getRecentHistory()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    fun scopedPlaylists(all: List<MusicPlaylistEntity>): List<MusicPlaylistEntity> =
+        all.filter { it.ownerUserId == prefs.activeUserId }
+
+    fun scopedLikedTracks(all: List<MusicLikedTrackEntity>): List<MusicLikedTrackEntity> =
+        all.filter { it.ownerUserId == prefs.activeUserId }
+
+    fun scopedHistory(all: List<MusicHistoryEntity>): List<MusicHistoryEntity> =
+        all.filter { it.ownerUserId == prefs.activeUserId }
 
     var activeSource by mutableStateOf(MusicSource.YTMUSIC)
         private set

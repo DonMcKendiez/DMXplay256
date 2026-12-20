@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -30,8 +31,8 @@ class MovieBoxTokenSigner(
     companion object {
         private const val STOCK_CERT_SHA256 = "03d4b741632d136bc23e2de4c6adcdb7712f1980b619c183221801730bbd0410"
         private const val BUILD_TAG_SALT = "oneroom"
-        private const val CLIENT_VERSION_NAME = "4.0.03.0930.03"
-        private const val CLIENT_VERSION_CODE = 50020132
+        private const val CLIENT_VERSION_NAME = MovieBoxClientConfig.VERSION_NAME
+        private const val CLIENT_VERSION_CODE = MovieBoxClientConfig.VERSION_CODE
 
         private data class DeviceProfile(
             val brand: String,
@@ -68,20 +69,20 @@ class MovieBoxTokenSigner(
             "15" to "AP3A.241005.015"
         )
 
-        private val HOST_POOL = listOf(
-            "https://apig.inmoviebox.com",
-            "https://api6.aoneroom.com",
-            "https://api5.aoneroom.com",
-            "https://api4.aoneroom.com",
-            "https://api4sg.aoneroom.com",
-            "https://api3.aoneroom.com",
-            "https://api6sg.aoneroom.com",
-            "https://api.inmoviebox.com"
-        )
-        private val RETRY_STATUS_CODES = setOf(403, 406, 407, 429, 500, 502, 503, 504)
+        private val RETRY_STATUS_CODES = setOf(403, 404, 405, 406, 407, 408, 429, 500, 502, 503, 504)
+        private const val BOOTSTRAP_RETRY_COOLDOWN_MS = 30_000L
+        private const val HOST_CIRCUIT_BREAKER_MS = 45_000L
+        private const val MAX_MEM_CACHE_ENTRIES = 256
+        private const val MAX_DISK_ENTRY_CHARS = 65_536
+        private const val SHORT_CACHE_TTL_MS = 120_000L
+        private const val LONG_CACHE_TTL_MS = 600_000L
 
         @Volatile
-        private var activeHostIdx = 0
+        private var activeHostUrl: String? = null
+
+        private val lastBootstrapFailureMs = ConcurrentHashMap<String, Long>()
+        private val hostFailureUntilMs = ConcurrentHashMap<String, Long>()
+        private val inFlightRequests = ConcurrentHashMap<String, CompletableFuture<String>>()
     }
 
     private fun getOrCreateDeviceProfile(prefs: SharedPreferences): DeviceProfile {
@@ -124,33 +125,33 @@ class MovieBoxTokenSigner(
         endpoint: String,
         queryParams: Map<String, String> = emptyMap(),
         bodyString: String = "",
-        targetRegion: String = ""
+        targetRegion: String = "",
+        bypassCache: Boolean = false
+    ): String = makeOfficialRequestInternal(
+        method = method,
+        endpoint = endpoint,
+        queryParams = queryParams,
+        bodyString = bodyString,
+        targetRegion = targetRegion,
+        retryDepth = 0,
+        skipSpoofedIp = false,
+        bypassCache = bypassCache
+    )
+
+    private fun makeOfficialRequestInternal(
+        method: String,
+        endpoint: String,
+        queryParams: Map<String, String> = emptyMap(),
+        bodyString: String = "",
+        targetRegion: String = "",
+        retryDepth: Int = 0,
+        skipSpoofedIp: Boolean = false,
+        bypassCache: Boolean = false
     ): String {
         val prefs = context.getSharedPreferences("moviebox_prefs", Context.MODE_PRIVATE)
         val spCode = prefs.getString("sp_code", "")?.takeIf { it.isNotEmpty() } ?: "404"
         val region = if (targetRegion.isNotEmpty()) targetRegion.uppercase() else (prefs.getString("custom_local_iso", "")?.takeIf { it.isNotEmpty() }?.uppercase() ?: "IN")
-
-        val timezone = when (region) {
-            "AU" -> "Australia/Sydney"
-            "DE" -> "Europe/Berlin"
-            "NL" -> "Europe/Amsterdam"
-            "FR" -> "Europe/Paris"
-            "IT" -> "Europe/Rome"
-            "MX" -> "America/Mexico_City"
-            "ID" -> "Asia/Jakarta"
-            "PH" -> "Asia/Manila"
-            "MY" -> "Asia/Kuala_Lumpur"
-            "BR" -> "America/Sao_Paulo"
-            "RU" -> "Europe/Moscow"
-            "KE" -> "Africa/Nairobi"
-            "NG" -> "Africa/Lagos"
-            "CI" -> "Africa/Abidjan"
-            "DZ" -> "Africa/Algiers"
-            "PK" -> "Asia/Karachi"
-            "BD" -> "Asia/Dhaka"
-            "US" -> "Australia/Sydney"
-            else -> "Asia/Kolkata"
-        }
+        val timezone = MovieBoxClientConfig.timezoneForRegion(region)
 
         val isCacheable = (method == "GET" && !endpoint.contains("profile") && !endpoint.contains("see-list-v2")) ||
                 endpoint.contains("/subject-api/get") ||
@@ -162,29 +163,66 @@ class MovieBoxTokenSigner(
                 endpoint.contains("/subject-api/play-info") ||
                 endpoint.contains("/subject-api/get-ext-captions")
 
+        val cacheTtlMs = if (endpoint.contains("play-info") || endpoint.contains("resource-position") || endpoint.contains("resource/v2")) {
+            SHORT_CACHE_TTL_MS
+        } else {
+            LONG_CACHE_TTL_MS
+        }
         val cacheKey = "$method|$endpoint|${queryParams.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }}|$bodyString|$region|$spCode"
 
-        if (isCacheable) {
+        if (isCacheable && !bypassCache) {
             val now = System.currentTimeMillis()
             val cached = responseCache[cacheKey]
-            if (cached != null && (now - cached.first) < 300000) {
-                return cached.second
+            if (cached != null) {
+                if ((now - cached.first) < cacheTtlMs && isValidCacheableResponse(cached.second)) {
+                    return cached.second
+                } else if (!isValidCacheableResponse(cached.second)) {
+                    responseCache.remove(cacheKey)
+                }
             }
 
             val cachedDiskStr = diskCachePrefs.getString(cacheKey, null)
             if (cachedDiskStr != null) {
                 val pipeIndex = cachedDiskStr.indexOf('|')
                 if (pipeIndex != -1) {
-                    val timeStr = cachedDiskStr.substring(0, pipeIndex)
+                    val timeVal = cachedDiskStr.substring(0, pipeIndex).toLongOrNull() ?: 0L
                     val body = cachedDiskStr.substring(pipeIndex + 1)
-                    val timeVal = timeStr.toLongOrNull() ?: 0L
-                    if ((now - timeVal) < 300000) {
-                        responseCache[cacheKey] = Pair(timeVal, body)
+                    if (!isValidCacheableResponse(body)) {
+                        diskCachePrefs.edit().remove(cacheKey).apply()
+                    } else if ((now - timeVal) < cacheTtlMs) {
+                        if (responseCache.size < MAX_MEM_CACHE_ENTRIES) {
+                            responseCache[cacheKey] = Pair(timeVal, body)
+                        }
                         return body
                     }
+                } else {
+                    diskCachePrefs.edit().remove(cacheKey).apply()
                 }
             }
+        } else if (isCacheable && bypassCache && retryDepth == 0) {
+            responseCache.remove(cacheKey)
+            diskCachePrefs.edit().remove(cacheKey).apply()
         }
+
+        // Coalesce concurrent identical cacheable requests so only 1 upstream HTTP call executes
+        var ownsInFlight = false
+        var inFlightFuture: CompletableFuture<String>? = null
+        var coalescedResult = ""
+        if (isCacheable && retryDepth == 0 && !bypassCache) {
+            val freshFuture = CompletableFuture<String>()
+            val existing = inFlightRequests.putIfAbsent(cacheKey, freshFuture)
+            if (existing != null) {
+                return try {
+                    existing.get(12, java.util.concurrent.TimeUnit.SECONDS)
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+            ownsInFlight = true
+            inFlightFuture = freshFuture
+        }
+
+        try {
 
         val nowMs = System.currentTimeMillis()
         val timestamp = nowMs.toString()
@@ -209,26 +247,14 @@ class MovieBoxTokenSigner(
             RequestBody.create(mediaType, bodyString)
         } else null
 
-        val lang = when (region) {
-            "BR" -> "pt"
-            "RU" -> "ru"
-            "FR", "CI" -> "fr"
-            "IT" -> "it"
-            "MX" -> "es"
-            "ID" -> "id"
-            "DE" -> "de"
-            "NL" -> "nl"
-            "MY" -> "ms"
-            "DZ" -> "ar"
-            "PK" -> "ur"
-            "BD" -> "bn"
-            else -> "en"
-        }
+        val lang = MovieBoxClientConfig.languageForRegion(region)
 
         val deviceProfile = getOrCreateDeviceProfile(prefs)
-        val userAgent = "com.community.oneroom/$CLIENT_VERSION_CODE " +
-            "(Linux; U; Android ${deviceProfile.osVersion}; en_US; ${deviceProfile.model}; " +
-            "Build/${deviceProfile.buildId}; Cronet/135.0.7012.3)"
+        val userAgent = MovieBoxClientConfig.defaultUserAgent(
+            osVersion = deviceProfile.osVersion,
+            model = deviceProfile.model,
+            buildId = deviceProfile.buildId
+        )
 
         val clientInfoMap = mapOf(
             "package_name" to "com.community.oneroom",
@@ -279,27 +305,56 @@ class MovieBoxTokenSigner(
         val isUserLoggedIn = !userToken.isNullOrEmpty() && !isTokenExpired(userToken)
         var activeToken = if (isUserLoggedIn) userToken else (regionalGuestTokens[region] ?: prefs.getString("visitor_token_$region", null))
 
+        val isVisitorLoginEndpoint = endpoint == MovieBoxClientConfig.VISITOR_LOGIN_MOBILE ||
+            endpoint == MovieBoxClientConfig.VISITOR_LOGIN_TV ||
+            endpoint.contains("visitor-login")
+
         if (activeToken.isNullOrEmpty() || isTokenExpired(activeToken)) {
-            if (endpoint != "/wefeed-mobile-bff/user-api/visitor-login") {
+            if (!isVisitorLoginEndpoint) {
                 regionalGuestTokens.remove(region)
                 prefs.edit().remove("visitor_token_$region").apply()
-                bootstrapGuestToken(region)
+                if (!isInBootstrapCooldown(region)) {
+                    bootstrapGuestToken(region)
+                }
                 activeToken = regionalGuestTokens[region] ?: prefs.getString("visitor_token_$region", null)
             } else {
                 activeToken = null
             }
         }
 
-        val regionalIp = getRegionalIp(region)
-        val startIdx = activeHostIdx
+        val regionalIp = if (skipSpoofedIp) "" else getRegionalIp(region)
         var finalResBody = ""
-        var lastBuiltRequest: Request? = null
         var lastResponseCode = 0
 
-        for (offset in HOST_POOL.indices) {
-            val hostIdx = (startIdx + offset) % HOST_POOL.size
-            val baseUrl = HOST_POOL[hostIdx]
-            val fullUrlWithoutQuery = "$baseUrl$endpoint"
+        val nowCheckMs = System.currentTimeMillis()
+        var hostPool = MovieBoxClientConfig.dynamicHostPool()
+        val hasHealthyHost = hostPool.any { (hostFailureUntilMs[it] ?: 0L) <= nowCheckMs }
+        if (!hasHealthyHost && !isVisitorLoginEndpoint) {
+            hostPool = MovieBoxClientConfig.refreshMirrorsViaGslb(
+                okHttpClient = okHttpClient,
+                deviceId = getDeviceId(region),
+                region = region,
+                model = deviceProfile.model
+            )
+        }
+        val preferred = activeHostUrl
+        val orderedHosts = if (preferred != null && preferred in hostPool) {
+            buildList {
+                add(preferred)
+                hostPool.forEach { if (it != preferred) add(it) }
+            }
+        } else {
+            hostPool
+        }
+
+        val healedAltEndpoint = if (endpoint.startsWith("/wefeed-mobile-bff/")) {
+            endpoint.removePrefix("/wefeed-mobile-bff")
+        } else if (!endpoint.startsWith("/wefeed-")) {
+            "/wefeed-mobile-bff$endpoint"
+        } else null
+
+        fun buildSignedRequest(baseUrl: String, targetEndpoint: String): Request {
+            val fullUrlWithoutQuery = "$baseUrl$targetEndpoint"
             val urlBuilder = fullUrlWithoutQuery.toHttpUrl().newBuilder()
             val hostNetloc = baseUrl.removePrefix("https://").removePrefix("http://")
 
@@ -320,7 +375,7 @@ class MovieBoxTokenSigner(
 
             var signatureHeader = ""
             try {
-                val keyStr = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
+                val keyStr = MovieBoxClientConfig.SIGN_KEY
                 val keyBytes = try {
                     Base64.decode(keyStr, Base64.DEFAULT)
                 } catch (_: Exception) {
@@ -341,7 +396,7 @@ class MovieBoxTokenSigner(
                 .header("Content-Type", contentType)
                 .header("X-M-Version", CLIENT_VERSION_NAME)
                 .header("X-Sign-Version", "2.0")
-                .header("appid", "4U01pxRu278GqCZKY9")
+                .header("appid", MovieBoxClientConfig.APP_ID)
                 .header("region", region)
                 .header("lang", lang)
                 .header("os", "android")
@@ -355,10 +410,9 @@ class MovieBoxTokenSigner(
                 .header("X-Idle-Data", "1")
                 .header("X-Client-Info", clientInfoJson)
 
+            // Do NOT send CF-Connecting-IP (triggers Cloudflare WAF 403 Error 1000 from clients).
             if (regionalIp.isNotEmpty()) {
                 reqBuilder.header("X-Forwarded-For", regionalIp)
-                reqBuilder.header("X-Real-IP", regionalIp)
-                reqBuilder.header("CF-Connecting-IP", regionalIp)
             }
 
             if (!activeToken.isNullOrEmpty()) {
@@ -369,78 +423,191 @@ class MovieBoxTokenSigner(
             }
 
             reqBuilder.method(method, requestBody)
-            val builtRequest = reqBuilder.build()
-            lastBuiltRequest = builtRequest
+            return reqBuilder.build()
+        }
+
+        fun captureXUserHeader(response: okhttp3.Response) {
+            val xUser = response.header("x-user") ?: response.header("X-User")
+            if (!xUser.isNullOrEmpty()) {
+                try {
+                    val uData = LocalServerJsonUtils.parseJsonToMap(xUser)
+                    val t = uData["token"]?.toString()
+                    if (!t.isNullOrEmpty()) {
+                        if (isUserLoggedIn) {
+                            prefs.edit().putString("user_auth_token", t).putString("auth_token", t).apply()
+                        } else {
+                            regionalGuestTokens[region] = t
+                            prefs.edit().putString("visitor_token_$region", t).putString("visitor_token", t).putString("auth_token", t).apply()
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        for (baseUrl in orderedHosts) {
+            if (hasHealthyHost && (hostFailureUntilMs[baseUrl] ?: 0L) > nowCheckMs) {
+                continue
+            }
 
             try {
-                val response = okHttpClient.newCall(builtRequest).execute()
-                lastResponseCode = response.code
-                val resBody = response.body?.string() ?: ""
-
-                // Dynamic Token Refresh via x-user response header
-                val xUser = response.header("x-user") ?: response.header("X-User")
-                if (!xUser.isNullOrEmpty()) {
-                    try {
-                        val uData = LocalServerJsonUtils.parseJsonToMap(xUser)
-                        val t = uData["token"]?.toString()
-                        if (!t.isNullOrEmpty()) {
-                            if (isUserLoggedIn) {
-                                prefs.edit().putString("user_auth_token", t).putString("auth_token", t).apply()
-                            } else {
-                                regionalGuestTokens[region] = t
-                                prefs.edit().putString("visitor_token_$region", t).putString("visitor_token", t).putString("auth_token", t).apply()
-                            }
-                        }
-                    } catch (_: Exception) {}
+                var responseCode = 0
+                var resBody = ""
+                okHttpClient.newCall(buildSignedRequest(baseUrl, endpoint)).execute().use { response ->
+                    responseCode = response.code
+                    resBody = response.body?.string() ?: ""
+                    captureXUserHeader(response)
                 }
 
-                response.close()
-                finalResBody = resBody
+                // Smart Path Healing from DonMcKendiez/2moviebox-internal-api on HTTP 404
+                if (healedAltEndpoint != null && (responseCode == 404 || resBody.contains("404 page not found"))) {
+                    okHttpClient.newCall(buildSignedRequest(baseUrl, healedAltEndpoint)).execute().use { altResp ->
+                        val altBody = altResp.body?.string() ?: ""
+                        if (altResp.code !in RETRY_STATUS_CODES && altBody.isNotBlank()) {
+                            responseCode = altResp.code
+                            resBody = altBody
+                            captureXUserHeader(altResp)
+                        }
+                    }
+                }
 
-                if (lastResponseCode !in RETRY_STATUS_CODES) {
-                    activeHostIdx = hostIdx
+                lastResponseCode = responseCode
+                if (resBody.isNotBlank()) {
+                    finalResBody = resBody
+                }
+
+                if (lastResponseCode !in RETRY_STATUS_CODES && resBody.isNotBlank()) {
+                    activeHostUrl = baseUrl
+                    MovieBoxClientConfig.promoteFastestHost(baseUrl)
+                    hostFailureUntilMs.remove(baseUrl)
                     break
                 }
-                Log.w("MovieBoxTokenSigner", "Host $baseUrl returned HTTP $lastResponseCode, failing over...")
+                if (lastResponseCode in RETRY_STATUS_CODES || resBody.isBlank()) {
+                    hostFailureUntilMs[baseUrl] = System.currentTimeMillis() + HOST_CIRCUIT_BREAKER_MS
+                }
+                val reason = if (resBody.isBlank()) "empty body (HTTP $lastResponseCode)" else "HTTP $lastResponseCode"
+                Log.w("MovieBoxTokenSigner", "Host $baseUrl returned $reason, failing over...")
             } catch (e: Exception) {
+                hostFailureUntilMs[baseUrl] = System.currentTimeMillis() + HOST_CIRCUIT_BREAKER_MS
                 Log.w("MovieBoxTokenSigner", "Host $baseUrl failed (${e.message}), failing over...")
             }
         }
 
         var resBody = finalResBody
 
-        // Auto-recover from 401/403 JWT Token Expired by generating a fresh guest token and retrying immediately
-        if ((lastResponseCode == 401 || lastResponseCode == 403 || resBody.contains("JWT token has expired") || resBody.contains("\"code\":401") || resBody.contains("\"code\": 401")) && lastBuiltRequest != null) {
-            Log.w("MovieBoxTokenSigner", "$lastResponseCode Expired/Rejected Token encountered for $region: bootstrapping a fresh guest token...")
-            if (isUserLoggedIn) {
-                prefs.edit().remove("user_auth_token").remove("user_info_json").apply()
+        // Auto-recover from 401/403 JWT expiry, or HTTP-200 error/empty bodies caused by spoofed X-Forwarded-For
+        val isTokenError = lastResponseCode == 401 || lastResponseCode == 403 ||
+            resBody.contains("JWT token has expired") ||
+            resBody.contains("\"code\":401") || resBody.contains("\"code\": 401") ||
+            resBody.contains("\"code\":403") || resBody.contains("\"code\": 403")
+        val isEmptyOrErrorBody = !isVisitorLoginEndpoint && !isValidCacheableResponse(resBody)
+
+        if (retryDepth == 0 && !isVisitorLoginEndpoint && (isTokenError || (isEmptyOrErrorBody && !skipSpoofedIp))) {
+            if (isTokenError && !isInBootstrapCooldown(region)) {
+                Log.w("MovieBoxTokenSigner", "$lastResponseCode expired/rejected token for $region: bootstrapping a fresh guest token...")
+                if (isUserLoggedIn) {
+                    prefs.edit().remove("user_auth_token").remove("user_info_json").apply()
+                }
+                regionalGuestTokens.remove(region)
+                prefs.edit().remove("visitor_token_$region").remove("visitor_token").remove("auth_token").apply()
+                bootstrapGuestToken(region)
             }
-            regionalGuestTokens.remove(region)
-            prefs.edit().remove("visitor_token_$region").remove("visitor_token").remove("auth_token").apply()
-            bootstrapGuestToken(region)
-            val freshToken = regionalGuestTokens[region] ?: prefs.getString("visitor_token_$region", null)
-            if (!freshToken.isNullOrEmpty()) {
-                val retryReq = lastBuiltRequest.newBuilder()
-                    .header("Authorization", "Bearer $freshToken")
-                    .header("X-Client-Status", "0")
-                    .build()
-                try {
-                    okHttpClient.newCall(retryReq).execute().use { retryResp ->
-                        resBody = retryResp.body?.string() ?: ""
-                    }
-                } catch (_: Exception) {}
+            val freshBody = makeOfficialRequestInternal(
+                method = method,
+                endpoint = endpoint,
+                queryParams = queryParams,
+                bodyString = bodyString,
+                targetRegion = region,
+                retryDepth = 1,
+                skipSpoofedIp = true,
+                bypassCache = bypassCache
+            )
+            if (freshBody.isNotBlank() && (isValidCacheableResponse(freshBody) || resBody.isBlank())) {
+                resBody = freshBody
             }
         }
 
-        if (isCacheable && resBody.isNotEmpty() && !resBody.contains("Internal Server Error") && !resBody.contains("JWT token has expired")) {
+        if (isCacheable && isValidCacheableResponse(resBody)) {
             val now = System.currentTimeMillis()
+            if (responseCache.size >= MAX_MEM_CACHE_ENTRIES) {
+                responseCache.clear()
+            }
             responseCache[cacheKey] = Pair(now, resBody)
-            diskCachePrefs.edit()
-                .putString(cacheKey, "$now|$resBody")
-                .apply()
+            if (resBody.length <= MAX_DISK_ENTRY_CHARS) {
+                diskCachePrefs.edit()
+                    .putString(cacheKey, "$now|$resBody")
+                    .apply()
+            }
+        } else if (isCacheable && resBody.isNotEmpty()) {
+            // Never keep poisoned or empty responses in cache
+            responseCache.remove(cacheKey)
+            diskCachePrefs.edit().remove(cacheKey).apply()
         }
 
+        coalescedResult = resBody
         return resBody
+        } finally {
+            if (ownsInFlight && inFlightFuture != null) {
+                inFlightFuture.complete(coalescedResult)
+                inFlightRequests.remove(cacheKey, inFlightFuture)
+            }
+        }
+    }
+
+    private fun isValidCacheableResponse(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || !trimmed.startsWith("{")) return false
+        if (trimmed.contains("Internal Server Error", ignoreCase = true) ||
+            trimmed.contains("JWT token has expired", ignoreCase = true) ||
+            trimmed.contains("<html", ignoreCase = true) ||
+            trimmed.contains("404 page not found", ignoreCase = true)
+        ) return false
+        return try {
+            val root = org.json.JSONObject(trimmed)
+            if (root.has("code")) {
+                val code = root.optInt("code", -1)
+                if (code != 0 && code != 200) return false
+            }
+            val dataOpt = root.opt("data") ?: return false
+            if (dataOpt == org.json.JSONObject.NULL) return false
+            when (dataOpt) {
+                is org.json.JSONArray -> dataOpt.length() > 0
+                is org.json.JSONObject -> {
+                    if (dataOpt.length() == 0) return false
+                    // Reject envelopes whose only collection fields are empty arrays
+                    val collectionKeys = listOf("items", "list", "sections", "subjects", "operatingList")
+                    val presentKeys = collectionKeys.filter { dataOpt.has(it) }
+                    if (presentKeys.isNotEmpty()) {
+                        val anyNonEmpty = presentKeys.any { k ->
+                            val arr = dataOpt.optJSONArray(k)
+                            arr != null && arr.length() > 0
+                        }
+                        if (!anyNonEmpty) {
+                            // Allow detail responses that carry non-empty metadata fields (e.g., subject/subjectId/seasons)
+                            val hasDetailObject = dataOpt.has("subject") || dataOpt.has("subjectId") || dataOpt.has("seasons") || dataOpt.has("streams")
+                            if (!hasDetailObject) return false
+                        }
+                    }
+                    true
+                }
+                else -> true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun refreshMirrorsForce(region: String = "IN") {
+        val prefs = context.getSharedPreferences("moviebox_prefs", Context.MODE_PRIVATE)
+        val profile = getOrCreateDeviceProfile(prefs)
+        MovieBoxClientConfig.refreshMirrorsViaGslb(
+            okHttpClient = okHttpClient,
+            deviceId = getDeviceId(region),
+            region = region,
+            model = profile.model,
+            forceRefresh = true
+        )
+        hostFailureUntilMs.clear()
+        lastBootstrapFailureMs.remove(region)
     }
 
     fun isTokenExpired(jwt: String?): Boolean {
@@ -491,6 +658,32 @@ class MovieBoxTokenSigner(
         }
     }
 
+    private fun isInBootstrapCooldown(region: String): Boolean {
+        val lastFail = lastBootstrapFailureMs[region] ?: return false
+        return (System.currentTimeMillis() - lastFail) < BOOTSTRAP_RETRY_COOLDOWN_MS
+    }
+
+    private fun extractTokenFromResponse(rawResponse: String): String? {
+        if (rawResponse.isBlank()) return null
+        return try {
+            val map = LocalServerJsonUtils.parseJsonToMap(rawResponse)
+            val data = map["data"] as? Map<*, *>
+            val nestedUser = data?.get("user") as? Map<*, *>
+            listOf(
+                data?.get("token"),
+                data?.get("accessToken"),
+                data?.get("authToken"),
+                nestedUser?.get("token"),
+                map["token"],
+                map["accessToken"]
+            ).firstNotNullOfOrNull { candidate ->
+                candidate?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun bootstrapGuestToken(targetRegion: String = "") {
         val prefs = context.getSharedPreferences("moviebox_prefs", Context.MODE_PRIVATE)
         val region = if (targetRegion.isNotEmpty()) targetRegion.uppercase() else (prefs.getString("custom_local_iso", "")?.takeIf { it.isNotEmpty() }?.uppercase() ?: "IN")
@@ -503,39 +696,63 @@ class MovieBoxTokenSigner(
                 return
             }
 
+            if (isInBootstrapCooldown(region)) {
+                return
+            }
+
             try {
                 Log.i("MovieBoxTokenSigner", "Bootstrapping dynamic guest token via visitor-login for region $region...")
                 val devId = getDeviceId(region)
-                val visitorPayload = LocalServerJsonUtils.toJsonString(mapOf("device_id" to devId, "deviceId" to devId))
+                val devicePayload = LocalServerJsonUtils.toJsonString(mapOf("device_id" to devId, "deviceId" to devId))
 
-                val rawResponse = makeOfficialRequest(
-                    method = "POST",
-                    endpoint = "/wefeed-mobile-bff/user-api/visitor-login",
-                    queryParams = emptyMap(),
-                    bodyString = visitorPayload,
-                    targetRegion = region
+                // Try documented mobile + TV BFF visitor-login routes and payloads
+                val loginAttempts = listOf(
+                    Triple(MovieBoxClientConfig.VISITOR_LOGIN_MOBILE, "{}", false),
+                    Triple(MovieBoxClientConfig.VISITOR_LOGIN_MOBILE, devicePayload, true),
+                    Triple(MovieBoxClientConfig.VISITOR_LOGIN_TV, "{}", true)
                 )
 
-                val map = LocalServerJsonUtils.parseJsonToMap(rawResponse)
-                val data = map["data"] as? Map<String, Any?>
-                val token = data?.get("token")?.toString()
+                var resolvedToken: String? = null
+                var lastRawResponse = ""
+                for ((loginEndpoint, loginBody, skipIp) in loginAttempts) {
+                    val rawResponse = makeOfficialRequestInternal(
+                        method = "POST",
+                        endpoint = loginEndpoint,
+                        queryParams = emptyMap(),
+                        bodyString = loginBody,
+                        targetRegion = region,
+                        retryDepth = 1,
+                        skipSpoofedIp = skipIp
+                    )
+                    lastRawResponse = rawResponse
+                    val candidate = regionalGuestTokens[region]?.takeIf { it.isNotBlank() && !isTokenExpired(it) }
+                        ?: extractTokenFromResponse(rawResponse)
+                    if (!candidate.isNullOrEmpty()) {
+                        resolvedToken = candidate
+                        Log.i("MovieBoxTokenSigner", "Bootstrapped visitor token for $region via $loginEndpoint")
+                        break
+                    }
+                }
 
-                if (!token.isNullOrEmpty()) {
-                    regionalGuestTokens[region] = token
+                if (!resolvedToken.isNullOrEmpty()) {
+                    lastBootstrapFailureMs.remove(region)
+                    regionalGuestTokens[region] = resolvedToken
                     prefs.edit()
-                        .putString("visitor_token_$region", token)
-                        .putString("visitor_token", token)
+                        .putString("visitor_token_$region", resolvedToken)
+                        .putString("visitor_token", resolvedToken)
                         .apply()
 
                     if (prefs.getString("user_auth_token", null).isNullOrEmpty()) {
-                        prefs.edit().putString("auth_token", token).apply()
+                        prefs.edit().putString("auth_token", resolvedToken).apply()
                     }
-                    Log.i("MovieBoxTokenSigner", "Successfully bootstrapped dynamic visitor token for $region: $token")
                 } else {
-                    Log.e("MovieBoxTokenSigner", "visitor-login did not return a token: $rawResponse")
+                    lastBootstrapFailureMs[region] = System.currentTimeMillis()
+                    val detail = if (lastRawResponse.isBlank()) "empty response (backing off 45s)" else lastRawResponse.take(180)
+                    Log.w("MovieBoxTokenSigner", "visitor-login unavailable for $region: $detail")
                 }
             } catch (e: Exception) {
-                Log.e("MovieBoxTokenSigner", "Error bootstrapping visitor token", e)
+                lastBootstrapFailureMs[region] = System.currentTimeMillis()
+                Log.w("MovieBoxTokenSigner", "visitor-login failed for $region (${e.message}), backing off 45s")
             }
         }
     }

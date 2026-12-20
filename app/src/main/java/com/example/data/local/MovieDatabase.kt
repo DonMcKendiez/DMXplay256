@@ -15,14 +15,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MusicPlaylistEntity::class,
         MusicPlaylistTrackEntity::class,
         MusicLikedTrackEntity::class,
-        MusicHistoryEntity::class
+        MusicHistoryEntity::class,
+        UserAccountEntity::class,
+        UserSubscriptionEntity::class,
+        PaymentRecordEntity::class,
+        RewardAccessEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MovieDatabase : RoomDatabase() {
     abstract fun movieDao(): MovieDao
     abstract fun musicDao(): MusicDao
+    abstract fun subscriptionDao(): SubscriptionDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -78,6 +83,69 @@ abstract class MovieDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `ownerUserId` TEXT NOT NULL DEFAULT 'guest'")
+                db.execSQL("ALTER TABLE `watch_history` ADD COLUMN `ownerUserId` TEXT NOT NULL DEFAULT 'guest'")
+                db.execSQL("ALTER TABLE `music_playlists` ADD COLUMN `ownerUserId` TEXT NOT NULL DEFAULT 'guest'")
+                db.execSQL("ALTER TABLE `music_liked_tracks` ADD COLUMN `ownerUserId` TEXT NOT NULL DEFAULT 'guest'")
+                db.execSQL("ALTER TABLE `music_history` ADD COLUMN `ownerUserId` TEXT NOT NULL DEFAULT 'guest'")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `user_accounts` (
+                        `userId` TEXT NOT NULL,
+                        `email` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `passwordHash` TEXT NOT NULL,
+                        `passwordSalt` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastLoginAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`)
+                    )"""
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_user_accounts_email` ON `user_accounts` (`email`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `user_subscriptions` (
+                        `userId` TEXT NOT NULL,
+                        `planId` TEXT NOT NULL,
+                        `planName` TEXT NOT NULL,
+                        `priceUgx` INTEGER NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `expiresAt` INTEGER,
+                        `isActive` INTEGER NOT NULL,
+                        `isLifetime` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        PRIMARY KEY(`userId`)
+                    )"""
+                )
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `payment_records` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `planId` TEXT NOT NULL,
+                        `amountUgx` INTEGER NOT NULL,
+                        `method` TEXT NOT NULL,
+                        `referenceCode` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_payment_records_userId` ON `payment_records` (`userId`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `reward_access` (
+                        `userId` TEXT NOT NULL,
+                        `adsWatched` INTEGER NOT NULL,
+                        `unlockedUntil` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`)
+                    )"""
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MovieDatabase? = null
 
@@ -88,7 +156,7 @@ abstract class MovieDatabase : RoomDatabase() {
                     MovieDatabase::class.java,
                     "moviebox_database"
                 )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

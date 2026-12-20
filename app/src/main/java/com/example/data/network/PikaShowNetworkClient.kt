@@ -51,8 +51,10 @@ object PikaShowNetworkClient {
             "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1.1 Mobile/15E148 Safari/604.1"
     private val EXOPLAYER_UA = "null/2611111 (Linux;Android 13) ExoPlayerLib/2.18.1"
 
-    private val gaid: String = UUID.randomUUID().toString()
-    private val uuid: String = UUID.randomUUID().toString()
+    @Volatile
+    private var gaid: String = UUID.randomUUID().toString()
+    @Volatile
+    private var uuid: String = UUID.randomUUID().toString()
     private val bgScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     @Volatile
@@ -61,18 +63,29 @@ object PikaShowNetworkClient {
     @Volatile
     private var hasReportedInit: Boolean = false
 
+    @Volatile
+    private var lastReportInitFailMs: Long = 0L
+
     private val sectionCache = ConcurrentHashMap<String, Pair<Long, List<MovieSubject>>>()
     private val rawItemMap = ConcurrentHashMap<String, Pair<Boolean, JSONObject>>() // id -> (isTvShow, json)
 
     private val client = OkHttpClient.Builder()
         .dns(AppDohDns)
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectionPool(AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES)))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     fun init(context: Context) {
         if (cacheDir == null) {
+            val prefs = context.applicationContext.getSharedPreferences("pikashow_prefs", Context.MODE_PRIVATE)
+            gaid = prefs.getString("gaid", null)?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString().also { prefs.edit().putString("gaid", it).apply() }
+            uuid = prefs.getString("uuid", null)?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString().also { prefs.edit().putString("uuid", it).apply() }
             cacheDir = context.applicationContext.cacheDir
             prefetchSearchCatalogsInBackground()
         }
@@ -101,15 +114,21 @@ object PikaShowNetworkClient {
 
     private fun ensureReportInit() {
         if (hasReportedInit) return
+        if ((System.currentTimeMillis() - lastReportInitFailMs) < 60_000L) return
         try {
             val path = "/v1/api/report"
             val url = "$BASE_URL$path?event=init&uuid=$uuid&gaid=$gaid&version=$BUILD_VER&channel=pikashow"
             val reqBuilder = Request.Builder().url(url)
             buildV1Headers("GET", path).forEach { (k, v) -> reqBuilder.header(k, v) }
-            client.newCall(reqBuilder.build()).execute().use {
-                hasReportedInit = true
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    hasReportedInit = true
+                } else {
+                    lastReportInitFailMs = System.currentTimeMillis()
+                }
             }
         } catch (e: Exception) {
+            lastReportInitFailMs = System.currentTimeMillis()
             Log.w(TAG, "Report init failed: ${e.message}")
         }
     }
@@ -240,24 +259,34 @@ object PikaShowNetworkClient {
         return list
     }
 
-    suspend fun searchSeries(query: String): List<MovieSubject> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, isTvShow: Boolean? = null): List<MovieSubject> = withContext(Dispatchers.IO) {
         val q = query.trim().lowercase()
         if (q.isBlank()) return@withContext emptyList()
+        val normQ = q.replace(Regex("[^a-z0-9]"), "")
 
         val allItems = coroutineScope {
-            val dSeries = async { getSectionCatalog("series", isTvShow = true) }
-            val dBolly = async { getSectionCatalog("bollywood", isTvShow = false) }
-            val dHolly = async { getSectionCatalog("hollywood", isTvShow = false) }
-            awaitAll(dSeries, dBolly, dHolly).flatten()
+            val deferreds = buildList {
+                if (isTvShow != false) add(async { getSectionCatalog("series", isTvShow = true) })
+                if (isTvShow != true) {
+                    add(async { getSectionCatalog("bollywood", isTvShow = false) })
+                    add(async { getSectionCatalog("hollywood", isTvShow = false) })
+                }
+            }
+            deferreds.awaitAll().flatten()
         }
 
         allItems
             .filter {
-                it.name.lowercase().contains(q) ||
+                val n = it.name.lowercase()
+                val normN = n.replace(Regex("[^a-z0-9]"), "")
+                n.contains(q) ||
+                    (normQ.isNotEmpty() && (normN.contains(normQ) || normQ.contains(normN))) ||
                     it.genres.any { g -> g.lowercase().contains(q) }
             }
             .distinctBy { it.id }
     }
+
+    suspend fun searchSeries(query: String): List<MovieSubject> = search(query, isTvShow = null)
 
     private suspend fun ensureLoadedForId(subjectId: String) {
         if (rawItemMap.containsKey(subjectId)) return

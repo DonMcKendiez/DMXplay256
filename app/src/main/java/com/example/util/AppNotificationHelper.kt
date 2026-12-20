@@ -205,6 +205,76 @@ object AppNotificationHelper {
         NotificationManagerCompat.from(context).notify(RECOMMENDATION_NOTIFICATION_ID, builder.build())
     }
 
+    fun showProgrammeReminderNotification(
+        context: Context,
+        notificationId: Int,
+        programmeTitle: String,
+        channelName: String,
+        startLabel: String
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Starting Soon: $programmeTitle")
+            .setContentText("On $channelName • $startLabel")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    }
+
+    fun showTrackedReleaseNotification(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        message: String,
+        subjectId: String,
+        posterUrl: String,
+        isTvShow: Boolean
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_SUBJECT_ID, subjectId)
+            putExtra(EXTRA_SUBJECT_NAME, title)
+            putExtra(EXTRA_SUBJECT_POSTER, posterUrl)
+            putExtra(EXTRA_SUBJECT_IS_TV, isTvShow)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("New Release: $title")
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    }
+
     private fun fetchPosterBitmap(url: String): Bitmap? {
         if (url.isBlank()) return null
         return try {

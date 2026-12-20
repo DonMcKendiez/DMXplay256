@@ -26,17 +26,22 @@ data class OttPlatform(
 
 object TmdbOttService {
     private val plainClient = OkHttpClient.Builder()
+        .connectionPool(okhttp3.ConnectionPool(2, 2, TimeUnit.MINUTES))
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
     private val dohDns = object : Dns {
-        private val fallbackIps = listOf(
-            InetAddress.getByName("3.175.86.50"),
-            InetAddress.getByName("3.175.86.37"),
-            InetAddress.getByName("3.175.86.103"),
-            InetAddress.getByName("3.175.86.67")
-        )
+        private val fallbackIps by lazy {
+            listOfNotNull(
+                runCatching { InetAddress.getByName("3.175.86.50") }.getOrNull(),
+                runCatching { InetAddress.getByName("3.175.86.37") }.getOrNull(),
+                runCatching { InetAddress.getByName("3.175.86.103") }.getOrNull(),
+                runCatching { InetAddress.getByName("3.175.86.67") }.getOrNull()
+            )
+        }
 
         override fun lookup(hostname: String): List<InetAddress> {
             try {
@@ -85,8 +90,12 @@ object TmdbOttService {
 
     private val client = OkHttpClient.Builder()
         .dns(dohDns)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool(6, 3, TimeUnit.MINUTES))
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private val API_KEYS = listOf(
@@ -227,14 +236,71 @@ object TmdbOttService {
 
     val allPlatforms: List<OttPlatform> get() = movieBoxPlatforms
 
+    private const val RESPONSE_CACHE_TTL_MS = 5L * 60_000L
+    private const val KEY_COOLDOWN_MS = 60_000L
+    private const val MAX_CACHE_ENTRIES = 64
+
+    private data class CachedResponse(val body: String, val storedAtMs: Long)
+
+    private val responseCache = java.util.concurrent.ConcurrentHashMap<String, CachedResponse>()
+    private val keyCooldownUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun extractApiKey(url: String): String? =
+        Regex("[?&]api_key=([^&]+)").find(url)?.groupValues?.getOrNull(1)
+
+    private fun isKeyCoolingDown(key: String): Boolean {
+        val until = keyCooldownUntilMs[key] ?: return false
+        return if (System.currentTimeMillis() < until) true else {
+            keyCooldownUntilMs.remove(key)
+            false
+        }
+    }
+
+    private fun orderedActiveKeys(): List<String> {
+        val active = API_KEYS.filterNot(::isKeyCoolingDown)
+        return active.ifEmpty {
+            keyCooldownUntilMs.clear()
+            API_KEYS
+        }
+    }
+
     private fun makeRequest(url: String): String? {
+        val cacheKey = url.replace(Regex("api_key=[^&]+&?"), "")
+        val now = System.currentTimeMillis()
+        responseCache[cacheKey]?.let { entry ->
+            if ((now - entry.storedAtMs) < RESPONSE_CACHE_TTL_MS) {
+                return entry.body
+            } else {
+                responseCache.remove(cacheKey)
+            }
+        }
+        val apiKey = extractApiKey(url)
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .header("User-Agent", "DMXplay/4.9 (Android)")
+            .header("Accept", "application/json")
             .build()
         return try {
             client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) response.body?.string() else null
+                when {
+                    response.isSuccessful -> {
+                        val body = response.body?.string()
+                        if (!body.isNullOrBlank()) {
+                            if (responseCache.size >= MAX_CACHE_ENTRIES) {
+                                responseCache.clear()
+                            }
+                            responseCache[cacheKey] = CachedResponse(body, now)
+                        }
+                        body
+                    }
+                    response.code == 429 || response.code == 401 || response.code == 403 -> {
+                        if (apiKey != null) {
+                            keyCooldownUntilMs[apiKey] = now + KEY_COOLDOWN_MS
+                        }
+                        null
+                    }
+                    else -> null
+                }
             }
         } catch (_: Exception) {
             null
@@ -243,7 +309,7 @@ object TmdbOttService {
 
     private fun queryTmdb(endpoint: String, params: String): List<MovieSubject> {
         var json: String? = null
-        for (key in API_KEYS) {
+        for (key in orderedActiveKeys()) {
             val url = "https://api.themoviedb.org/3/$endpoint?api_key=$key&$params"
             json = makeRequest(url)
             if (json != null) break
@@ -374,7 +440,7 @@ object TmdbOttService {
         val encoded = java.net.URLEncoder.encode(cleanTitle, "UTF-8")
         val endpoint = if (isTv) "search/tv" else "search/movie"
         var json: String? = null
-        for (key in API_KEYS) {
+        for (key in orderedActiveKeys()) {
             val url = "https://api.themoviedb.org/3/$endpoint?api_key=$key&query=$encoded&language=en-US&page=1"
             json = makeRequest(url)
             if (json != null) break
@@ -398,7 +464,7 @@ object TmdbOttService {
         val encoded = java.net.URLEncoder.encode(cleanTitle, "UTF-8")
         val endpoint = if (isTv) "search/tv" else "search/movie"
         var json: String? = null
-        for (key in API_KEYS) {
+        for (key in orderedActiveKeys()) {
             val url = "https://api.themoviedb.org/3/$endpoint?api_key=$key&query=$encoded&language=en-US&page=1"
             json = makeRequest(url)
             if (json != null) break
@@ -488,14 +554,14 @@ object TmdbOttService {
         val encoded = java.net.URLEncoder.encode(cleaned, "UTF-8")
         val endpoint = if (isTvShow) "search/tv" else "search/movie"
         var json: String? = null
-        for (key in API_KEYS) {
+        for (key in orderedActiveKeys()) {
             val url = "https://api.themoviedb.org/3/$endpoint?api_key=$key&query=$encoded&language=en-US&include_adult=false&page=1"
             json = makeRequest(url)
             if (json != null) break
         }
         if (json == null) {
             // Fallback to multi search if tv/movie specific returned null
-            for (key in API_KEYS) {
+            for (key in orderedActiveKeys()) {
                 val url = "https://api.themoviedb.org/3/search/multi?api_key=$key&query=$encoded&language=en-US&include_adult=false&page=1"
                 json = makeRequest(url)
                 if (json != null) break
@@ -525,7 +591,7 @@ object TmdbOttService {
         if (clean.isEmpty()) return@withContext emptyList()
         val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
         var json: String? = null
-        for (key in API_KEYS) {
+        for (key in orderedActiveKeys()) {
             val url = "https://api.themoviedb.org/3/search/multi?api_key=$key&query=$encoded&language=en-US&include_adult=false&page=1"
             json = makeRequest(url)
             if (json != null) break
@@ -580,5 +646,93 @@ object TmdbOttService {
             }
         } catch (_: Exception) {}
         titles
+    }
+
+    data class TmdbPersonProfile(
+        val name: String,
+        val knownFor: String = "Acting",
+        val biography: String = "",
+        val birthday: String = "",
+        val placeOfBirth: String = "",
+        val profileUrl: String = "",
+        val credits: List<MovieSubject> = emptyList()
+    )
+
+    suspend fun fetchPersonProfile(personName: String): TmdbPersonProfile? = withContext(Dispatchers.IO) {
+        val clean = personName.trim()
+        if (clean.isEmpty()) return@withContext null
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        var searchJson: String? = null
+        var activeKey: String? = null
+        for (key in orderedActiveKeys()) {
+            val url = "https://api.themoviedb.org/3/search/person?api_key=$key&query=$encoded&language=en-US&include_adult=false&page=1"
+            val resp = makeRequest(url)
+            if (resp != null) {
+                searchJson = resp
+                activeKey = key
+                break
+            }
+        }
+        if (searchJson == null || activeKey == null) return@withContext null
+
+        try {
+            val results = JSONObject(searchJson).optJSONArray("results") ?: return@withContext null
+            if (results.length() == 0) return@withContext null
+            val first = results.getJSONObject(0)
+            val personId = first.optLong("id", 0L)
+            if (personId <= 0L) return@withContext null
+
+            val detailUrl = "https://api.themoviedb.org/3/person/$personId?api_key=$activeKey&language=en-US&append_to_response=combined_credits"
+            val detailJson = makeRequest(detailUrl) ?: return@withContext null
+            val detail = JSONObject(detailJson)
+
+            val profilePath = detail.optString("profile_path", "")
+            val profileUrl = if (profilePath.isNotBlank()) "https://image.tmdb.org/t/p/w780$profilePath" else ""
+
+            val castArray = detail.optJSONObject("combined_credits")?.optJSONArray("cast")
+            val creditItems = mutableListOf<MovieSubject>()
+            val seen = mutableSetOf<String>()
+            if (castArray != null) {
+                val sorted = (0 until castArray.length())
+                    .mapNotNull { castArray.optJSONObject(it) }
+                    .sortedByDescending { it.optDouble("popularity", 0.0) }
+                for (item in sorted) {
+                    val mediaType = item.optString("media_type", "movie")
+                    if (mediaType != "movie" && mediaType != "tv") continue
+                    val title = if (mediaType == "tv") item.optString("name") else item.optString("title")
+                    if (title.isBlank() || !seen.add(title.lowercase())) continue
+                    val posterPath = item.optString("poster_path", "")
+                    val backdropPath = item.optString("backdrop_path", "")
+                    val date = if (mediaType == "tv") item.optString("first_air_date") else item.optString("release_date")
+                    val year = date.take(4).takeIf { it.length == 4 }
+                    val vote = item.optDouble("vote_average", 0.0)
+                    creditItems.add(
+                        MovieSubject(
+                            id = "${mediaType}_${item.optLong("id")}",
+                            name = title,
+                            poster = if (posterPath.isNotBlank()) "https://image.tmdb.org/t/p/w500$posterPath" else "",
+                            backdrop = if (backdropPath.isNotBlank()) "https://image.tmdb.org/t/p/w780$backdropPath" else null,
+                            description = item.optString("overview", ""),
+                            rating = if (vote > 0) String.format(java.util.Locale.US, "%.1f", vote) else null,
+                            year = year,
+                            isTvShow = mediaType == "tv"
+                        )
+                    )
+                    if (creditItems.size >= 18) break
+                }
+            }
+
+            TmdbPersonProfile(
+                name = detail.optString("name", clean),
+                knownFor = detail.optString("known_for_department", "Acting"),
+                biography = detail.optString("biography", ""),
+                birthday = detail.optString("birthday", ""),
+                placeOfBirth = detail.optString("place_of_birth", ""),
+                profileUrl = profileUrl,
+                credits = creditItems
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 }

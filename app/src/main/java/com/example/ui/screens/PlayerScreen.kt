@@ -258,6 +258,22 @@ object VideoCacheManager {
     }
 }
 
+internal fun buildStreamRequestHeaders(
+    streamUrl: String,
+    rawCookie: String,
+    isAniFam: Boolean,
+    isCastle: Boolean,
+    fallbackAttempt: Int = 0
+): com.example.data.network.ResolvedStreamHeaders {
+    return com.example.data.network.StreamReliabilityHelper.buildStreamRequestHeaders(
+        streamUrl = streamUrl,
+        rawCookie = rawCookie,
+        isAniFam = isAniFam,
+        isCastle = isCastle,
+        fallbackAttempt = fallbackAttempt
+    )
+}
+
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -268,28 +284,21 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
     val selectedStream = viewModel.selectedStream
     val rawUrl = selectedStream?.url ?: ""
-    val streamUrl = if (rawUrl == "https://macdn.aoneroom.com/other/2026/09/04/b164fbfb4347792950bdfbfb563d39d9.mp4") "" else rawUrl
+    val streamUrl = if (com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(rawUrl)) rawUrl else ""
     val selectedCookie = selectedStream?.cookie ?: ""
     val subtitleUrl = viewModel.selectedSubtitle?.url
 
-    val previewHeaders = remember(rawUrl, selectedCookie, viewModel.isAniFam) {
-        val map = mutableMapOf<String, String>()
-        map["User-Agent"] = if (viewModel.isAniFam) "okhttp/4.12.0" else "MovieBoxPro/16.2.1 (Android 14; com.community.mbox.in)"
-        if (viewModel.isAniFam || rawUrl.contains("dramahot.top") || rawUrl.contains("zokoanime") || rawUrl.contains("hakunaymatata")) {
-            map["Referer"] = "https://zokoanime.video/"
-            map["Origin"] = "https://zokoanime.video"
+    val previewHeaders = remember(rawUrl, selectedCookie, viewModel.isAniFam, viewModel.isCastle) {
+        val resolved = buildStreamRequestHeaders(
+            streamUrl = rawUrl,
+            rawCookie = selectedCookie,
+            isAniFam = viewModel.isAniFam,
+            isCastle = viewModel.isCastle
+        )
+        mutableMapOf<String, String>().apply {
+            put("User-Agent", resolved.userAgent)
+            putAll(resolved.requestHeaders)
         }
-        if (selectedCookie.isNotEmpty()) {
-            if (selectedCookie.contains("=") && (selectedCookie.contains("Referer=") || selectedCookie.contains("Origin=") || selectedCookie.contains("User-Agent="))) {
-                selectedCookie.split(";").forEach { pair ->
-                    val parts = pair.split("=", limit = 2)
-                    if (parts.size == 2) map[parts[0].trim()] = parts[1].trim()
-                }
-            } else {
-                map["Cookie"] = selectedCookie
-            }
-        }
-        map
     }
 
     var activeSheet by remember { mutableStateOf<String?>(null) }
@@ -305,9 +314,25 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     var isControllerVisible by remember { mutableStateOf(true) }
     var isScreenLocked by remember { mutableStateOf(false) }
     var isNightMode by remember { mutableStateOf(false) }
+    var isAudioOnlyMode by remember { mutableStateOf(false) }
     var isHardwareDecoder by remember { mutableStateOf(true) }
     var currentResizeMode by remember { mutableStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var mainPlayerViewRef by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
+
+    val playerCoroutineScope = rememberCoroutineScope()
+    LaunchedEffect(playInfo.subTitleList, subject.id) {
+        if (com.example.util.SubtitleAutoMatcher.isAutoMatchEnabled(context)) {
+            val best = com.example.util.SubtitleAutoMatcher.pickBestSubtitle(context, playInfo.subTitleList)
+            if (best != null && viewModel.selectedSubtitle == null) {
+                val cached = com.example.util.SubtitleAutoMatcher.cacheSubtitleLocally(context, best)
+                viewModel.selectedSubtitle = if (cached != null) {
+                    best.copy(url = android.net.Uri.fromFile(cached).toString())
+                } else {
+                    best
+                }
+            }
+        }
+    }
 
     val audioManager = remember(context) {
         context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
@@ -524,6 +549,11 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             volume = 0f
             playWhenReady = false
             setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    android.util.Log.w("PlayerScreen", "Preview player skipped frame: ${error.errorCodeName}")
+                }
+            })
         }
     }
     DisposableEffect(previewPlayer) {
@@ -538,6 +568,18 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     var seekPositionMs by remember { mutableStateOf(0L) }
     var seekFraction by remember { mutableStateOf(0f) }
     var lastSeekFinishedTime by remember { mutableStateOf(0L) }
+
+    var headerRetryAttempt by remember(subject.id, viewModel.currentEpisode?.episodeId, streamUrl) { mutableStateOf(0) }
+    val failedStreamUrls = remember(subject.id, viewModel.currentEpisode?.episodeId) { androidx.compose.runtime.mutableStateListOf<String>() }
+    var hasRefreshedPlayInfo by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf(false) }
+    var hasTriedSecondaryFailover by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf(false) }
+    var previewPreparedForUrl by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf<String?>(null) }
+    var activeMediaSourceFactory by remember { mutableStateOf<androidx.media3.exoplayer.source.DefaultMediaSourceFactory?>(null) }
+    var activeMediaItem by remember { mutableStateOf<MediaItem?>(null) }
+
+    val latestStreamUrl by rememberUpdatedState(streamUrl)
+    val latestHeaderRetryAttempt by rememberUpdatedState(headerRetryAttempt)
+    val latestPlayInfo by rememberUpdatedState(viewModel.playInfo)
 
     // Sync native playlist next/prev buttons transitions with ViewModel selections & W2G Live Sync
     DisposableEffect(exoPlayer) {
@@ -560,6 +602,19 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     }
                     currentProgressMs = exoPlayer.currentPosition
 
+                    // Prepare read-only preview player only AFTER main player succeeds to avoid duplicate 403/cache races
+                    val factory = activeMediaSourceFactory
+                    val item = activeMediaItem
+                    if (factory != null && item != null && latestStreamUrl.isNotEmpty() && previewPreparedForUrl != latestStreamUrl) {
+                        previewPreparedForUrl = latestStreamUrl
+                        try {
+                            previewPlayer.setMediaSource(factory.createMediaSource(item))
+                            previewPlayer.prepare()
+                        } catch (e: Throwable) {
+                            android.util.Log.w("PlayerScreen", "Failed to prepare preview player: ${e.message}")
+                        }
+                    }
+
                     if (viewModel.isAniFam && viewModel.activeW2GRoom != null) {
                         val initialPosMs = (viewModel.activeW2GRoom?.state?.positionSeconds ?: 0) * 1000L
                         if (initialPosMs > 0 && exoPlayer.currentPosition < 1000L) {
@@ -572,6 +627,102 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             viewModel.isPlaying = hostPlaying
                         }
                     }
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val url = latestStreamUrl
+                if (url.isBlank()) return
+                val cause = error.cause
+                val httpCode = (cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val isRecoverableError = httpCode == 403 || httpCode == 401 || httpCode == 404 || httpCode == 410 ||
+                    (httpCode != null && httpCode >= 500) ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                    error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+
+                if (!isRecoverableError) {
+                    android.util.Log.w("PlayerScreen", "Playback error (${error.errorCodeName}): ${error.message}")
+                    return
+                }
+
+                // 1. Handle behind-live-window quickly by re-seeking to default position
+                if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    return
+                }
+
+                val errLabel = httpCode?.let { "HTTP $it" } ?: error.errorCodeName
+                // 2. Retry with alternate header/User-Agent profile (bypassing cache)
+                if (latestHeaderRetryAttempt < 2) {
+                    val nextAttempt = latestHeaderRetryAttempt + 1
+                    android.util.Log.w("PlayerScreen", "Stream $errLabel; retrying with header profile #$nextAttempt")
+                    viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
+                    headerRetryAttempt = nextAttempt
+                    return
+                }
+
+                // 3. Mark URL as failed and switch to another mirror/quality if available
+                if (!failedStreamUrls.contains(url)) {
+                    failedStreamUrls.add(url)
+                }
+                val fallbackStream = latestPlayInfo?.streamList?.firstOrNull { candidate ->
+                    com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(candidate.url) &&
+                        candidate.url != url &&
+                        !failedStreamUrls.contains(candidate.url)
+                }
+                if (fallbackStream != null) {
+                    android.util.Log.w("PlayerScreen", "Switching to fallback stream ${fallbackStream.quality} after $errLabel")
+                    viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
+                    viewModel.selectedStream = fallbackStream
+                    headerRetryAttempt = 0
+                    return
+                }
+
+                // 4. All current URLs failed — silently refresh signed URLs once, then failover across secondary providers
+                val resumePos = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
+                if (!hasRefreshedPlayInfo) {
+                    hasRefreshedPlayInfo = true
+                    android.util.Log.w("PlayerScreen", "Refreshing signed stream URLs after $errLabel")
+                    viewModel.refreshCurrentStream(resumePos) { refreshed ->
+                        if (refreshed) {
+                            failedStreamUrls.clear()
+                            headerRetryAttempt = 0
+                        } else if (!hasTriedSecondaryFailover) {
+                            hasTriedSecondaryFailover = true
+                            viewModel.trySecondaryProviderFailover(resumePos) { switched ->
+                                if (switched) {
+                                    failedStreamUrls.clear()
+                                    headerRetryAttempt = 0
+                                } else {
+                                    Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } else if (!hasTriedSecondaryFailover) {
+                    hasTriedSecondaryFailover = true
+                    android.util.Log.w("PlayerScreen", "Trying silent secondary provider failover after $errLabel")
+                    viewModel.trySecondaryProviderFailover(resumePos) { switched ->
+                        if (switched) {
+                            failedStreamUrls.clear()
+                            headerRetryAttempt = 0
+                        } else {
+                            Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } else {
+                    Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -627,53 +778,35 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     }
 
     // Update stream and subtitle configuration
-    LaunchedEffect(streamUrl, subtitleUrl, viewModel.currentEpisode?.episodeId) {
+    LaunchedEffect(streamUrl, subtitleUrl, viewModel.currentEpisode?.episodeId, headerRetryAttempt) {
         if (streamUrl.isNotEmpty()) {
-            val defaultUa = when {
-                viewModel.isCastle || streamUrl.contains("fcxmb.com") -> "okhttp/4.9.0"
-                viewModel.isAniFam -> "okhttp/4.12.0"
-                else -> "MovieBoxPro/16.2.1 (Android 14; com.community.mbox.in)"
-            }
-            val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                .setUserAgent(defaultUa)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(20000)
-                .setAllowCrossProtocolRedirects(true)
-            
-            val requestHeaders = mutableMapOf<String, String>()
-            if (viewModel.isAniFam || streamUrl.contains("dramahot.top") || streamUrl.contains("zokoanime")) {
-                requestHeaders["Referer"] = "https://zokoanime.video/"
-                requestHeaders["Origin"] = "https://zokoanime.video"
-            }
-            if (selectedCookie.isNotEmpty()) {
-                if (selectedCookie.contains("=") && (selectedCookie.contains("Referer=") || selectedCookie.contains("Origin=") || selectedCookie.contains("User-Agent="))) {
-                    selectedCookie.split(";").forEach { pair ->
-                        val parts = pair.split("=", limit = 2)
-                        if (parts.size == 2) {
-                            requestHeaders[parts[0].trim()] = parts[1].trim()
-                        }
-                    }
-                    requestHeaders["User-Agent"]?.let { ua ->
-                        httpDataSourceFactory.setUserAgent(ua)
-                    }
-                } else {
-                    requestHeaders["Cookie"] = selectedCookie
-                }
-            }
-            if (requestHeaders.isNotEmpty()) {
-                httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-            }
+            val resolvedHeaders = buildStreamRequestHeaders(
+                streamUrl = streamUrl,
+                rawCookie = selectedCookie,
+                isAniFam = viewModel.isAniFam,
+                isCastle = viewModel.isCastle,
+                fallbackAttempt = headerRetryAttempt
+            )
+            val httpDataSourceFactory = com.example.data.network.OkHttpStreamDataSourceFactory(
+                client = com.example.data.network.StreamReliabilityHelper.sharedStreamOkHttpClient,
+                userAgent = resolvedHeaders.userAgent,
+                defaultRequestProperties = resolvedHeaders.requestHeaders
+            )
 
-            // 1. Wrap base HTTP DataSource with on-disk LRU media cache for zero-stutter seeks and zero repeated downloads
-            val cacheDataSourceFactory = androidx.media3.datasource.cache.CacheDataSource.Factory()
-                .setCache(VideoCacheManager.getCache(context))
-                .setUpstreamDataSourceFactory(httpDataSourceFactory)
-                .setCacheKeyFactory { VideoCacheManager.getCacheKey(it.uri) }
-                .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            // 1. Wrap base HTTP DataSource with on-disk LRU media cache (bypass cache on header retry attempts)
+            val baseUpstreamFactory: androidx.media3.datasource.DataSource.Factory = if (headerRetryAttempt == 0) {
+                androidx.media3.datasource.cache.CacheDataSource.Factory()
+                    .setCache(VideoCacheManager.getCache(context))
+                    .setUpstreamDataSourceFactory(httpDataSourceFactory)
+                    .setCacheKeyFactory { VideoCacheManager.getCacheKey(it.uri) }
+                    .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            } else {
+                httpDataSourceFactory
+            }
 
             // 2. Option B (RAM DataSource): Intercepts preview .m3u8 requests in RAM without touching disk or local proxy
             val effectiveDataSourceFactory = androidx.media3.datasource.DataSource.Factory {
-                val upstream = cacheDataSourceFactory.createDataSource()
+                val upstream = baseUpstreamFactory.createDataSource()
                 object : androidx.media3.datasource.DataSource {
                     private var activeSource: androidx.media3.datasource.DataSource = upstream
 
@@ -717,6 +850,9 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             }
 
             val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
+            com.example.data.network.StreamReliabilityHelper.inferMimeType(streamUrl)?.let { inferredMime ->
+                mediaItemBuilder.setMimeType(inferredMime)
+            }
             if (!subtitleUrl.isNullOrEmpty() && !subtitleUrl.startsWith("hls_text:")) {
                 val mimeType = if (subtitleUrl.endsWith(".vtt", ignoreCase = true)) {
                     MimeTypes.TEXT_VTT
@@ -736,31 +872,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 androidx.media3.extractor.DefaultExtractorsFactory()
             )
             val mediaSource = mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
-
-            val currentEpisode = viewModel.currentEpisode
-            val episodes = viewModel.episodesList
-            if (subject.isTvShow && episodes.isNotEmpty() && currentEpisode != null) {
-                val currentIndex = episodes.indexOfFirst { it.episodeId == currentEpisode.episodeId }
-                if (currentIndex != -1) {
-                    val mediaSources = episodes.map { ep ->
-                        if (ep.episodeId == currentEpisode.episodeId) {
-                            mediaSource
-                        } else {
-                            mediaSourceFactory.createMediaSource(
-                                MediaItem.Builder()
-                                    .setMediaId(ep.episodeId)
-                                    .setUri(Uri.parse("http://dummy.mp4"))
-                                    .build()
-                            )
-                        }
-                    }
-                    exoPlayer.setMediaSources(mediaSources, currentIndex, viewModel.playbackProgressMs)
-                } else {
-                    exoPlayer.setMediaSource(mediaSource)
-                }
-            } else {
-                exoPlayer.setMediaSource(mediaSource)
-            }
+            exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             val startPos = viewModel.playbackProgressMs.coerceAtLeast(0L)
             exoPlayer.seekTo(startPos)
@@ -769,14 +881,9 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 exoPlayer.play()
             }
 
-            // Prepare read-only preview player for live scrubbing
-            try {
-                val previewMediaSource = mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
-                previewPlayer.setMediaSource(previewMediaSource)
-                previewPlayer.prepare()
-            } catch (e: Throwable) {
-                android.util.Log.e("PlayerScreen", "Failed to prepare preview player", e)
-            }
+            // Store media source factory & item so previewPlayer prepares only after main player reaches STATE_READY
+            activeMediaSourceFactory = mediaSourceFactory
+            activeMediaItem = mediaItemBuilder.build()
         }
     }
 
@@ -789,7 +896,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
 
 
-    // Buffering listener
+    // Buffering listener + 12s stall watchdog so streams never spin forever
     var isBuffering by remember { mutableStateOf(false) }
     DisposableEffect(exoPlayer) {
         val listener = object : androidx.media3.common.Player.Listener {
@@ -800,6 +907,97 @@ fun PlayerScreen(viewModel: MovieViewModel) {
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+        }
+    }
+
+    // Automatic silent failover if PlayerScreen opens with no usable stream URL
+    LaunchedEffect(subject.id, viewModel.currentEpisode?.episodeId, streamUrl) {
+        if (streamUrl.isEmpty() && !viewModel.isPlaybackLoading && !hasTriedSecondaryFailover) {
+            val nextCandidate = latestPlayInfo?.streamList?.firstOrNull { candidate ->
+                com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(candidate.url) &&
+                    !failedStreamUrls.contains(candidate.url)
+            }
+            if (nextCandidate != null) {
+                viewModel.selectedStream = nextCandidate
+                headerRetryAttempt = 0
+                return@LaunchedEffect
+            }
+            hasTriedSecondaryFailover = true
+            viewModel.trySecondaryProviderFailover(viewModel.playbackProgressMs) { switched ->
+                if (switched) {
+                    failedStreamUrls.clear()
+                    headerRetryAttempt = 0
+                } else {
+                    Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    // 12-second buffering stall watchdog: rotate headers -> mirror -> refresh -> secondary failover
+    LaunchedEffect(isBuffering, streamUrl, headerRetryAttempt, viewModel.isPlaying, isSeeking) {
+        if (!isBuffering || streamUrl.isBlank() || !viewModel.isPlaying || isSeeking) return@LaunchedEffect
+        val startPos = exoPlayer.currentPosition
+        delay(12_000L)
+        if (!isBuffering || exoPlayer.playbackState != androidx.media3.common.Player.STATE_BUFFERING) return@LaunchedEffect
+        if (exoPlayer.currentPosition > startPos + 1500L) return@LaunchedEffect
+
+        if (headerRetryAttempt < 2) {
+            android.util.Log.w("PlayerScreen", "Buffering stall >12s; rotating header profile #${headerRetryAttempt + 1}")
+            viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
+            headerRetryAttempt += 1
+            return@LaunchedEffect
+        }
+
+        if (!failedStreamUrls.contains(streamUrl)) {
+            failedStreamUrls.add(streamUrl)
+        }
+        val fallbackStream = latestPlayInfo?.streamList?.firstOrNull { candidate ->
+            com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(candidate.url) &&
+                candidate.url != streamUrl &&
+                !failedStreamUrls.contains(candidate.url)
+        }
+        if (fallbackStream != null) {
+            android.util.Log.w("PlayerScreen", "Buffering stall >12s; switching to mirror ${fallbackStream.quality}")
+            viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
+            viewModel.selectedStream = fallbackStream
+            headerRetryAttempt = 0
+            return@LaunchedEffect
+        }
+
+        val resumePos = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
+        if (!hasRefreshedPlayInfo) {
+            hasRefreshedPlayInfo = true
+            viewModel.refreshCurrentStream(resumePos) { refreshed ->
+                if (refreshed) {
+                    failedStreamUrls.clear()
+                    headerRetryAttempt = 0
+                } else if (!hasTriedSecondaryFailover) {
+                    hasTriedSecondaryFailover = true
+                    viewModel.trySecondaryProviderFailover(resumePos) { switched ->
+                        if (switched) {
+                            failedStreamUrls.clear()
+                            headerRetryAttempt = 0
+                        } else {
+                            Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } else {
+                    Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else if (!hasTriedSecondaryFailover) {
+            hasTriedSecondaryFailover = true
+            viewModel.trySecondaryProviderFailover(resumePos) { switched ->
+                if (switched) {
+                    failedStreamUrls.clear()
+                    headerRetryAttempt = 0
+                } else {
+                    Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -935,18 +1133,37 @@ fun PlayerScreen(viewModel: MovieViewModel) {
         }
     }
 
-    DisposableEffect(Unit) {
-        val activity = context as? android.app.Activity
-        if (!subject.isTvShow) {
-            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            activity?.window?.decorView?.systemUiVisibility = (
+    var showPreRollAd by remember(subject.id, viewModel.currentEpisode?.episodeNumber, viewModel.isPaidPremium) {
+        mutableStateOf(viewModel.requiresPreRollAd())
+    }
+    val currentConfig = androidx.compose.ui.platform.LocalConfiguration.current
+
+    LaunchedEffect(showPreRollAd, viewModel.isPaidPremium) {
+        if (viewModel.isPaidPremium) {
+            showPreRollAd = false
+        }
+        if (showPreRollAd) {
+            try { exoPlayer.playWhenReady = false } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(currentConfig.orientation) {
+        val act = context as? android.app.Activity
+        if (currentConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            act?.window?.decorView?.systemUiVisibility = (
                 android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
                 or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
         } else {
-            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            act?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
         }
+    }
+
+    DisposableEffect(Unit) {
+        val activity = context as? android.app.Activity
+        // Auto-rotate by default whenever the user tilts the phone
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         onDispose {
             exoPlayer.release()
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -1093,6 +1310,16 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                         mainPlayerViewRef = null
                         view.player = null
                     },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            if (isAudioOnlyMode) {
+                com.example.ui.components.AudioOnlyOverlayCard(
+                    title = subject.name,
+                    subtitle = viewModel.currentEpisode?.title?.ifBlank { subject.genres.joinToString(" • ") }
+                        ?: subject.genres.joinToString(" • "),
+                    onSwitchBackToVideo = { isAudioOnlyMode = false },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -1955,7 +2182,14 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                         }
                                     )
 
-                                    // 7. Episodes Button
+                                    // 7. Audio-Only (Headphones) Mode
+                                    FullscreenQuickActionButton(
+                                        icon = if (isAudioOnlyMode) Icons.Filled.Videocam else Icons.Filled.Headphones,
+                                        label = if (isAudioOnlyMode) "Video" else "Audio Only",
+                                        onClick = { isAudioOnlyMode = !isAudioOnlyMode }
+                                    )
+
+                                    // 8. Episodes Button
                                     if (subject.isTvShow || viewModel.episodesList.isNotEmpty()) {
                                         FullscreenQuickActionButton(
                                             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
@@ -2356,6 +2590,50 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
         // Portrait Details panel scroll container at bottom (only in portrait mode)
         if (!isFullscreen && !isInPip) {
+            if (activeSheet == null) {
+                com.example.ui.components.EmbeddedPlayerQuickBar(
+                    subject = subject,
+                    isAudioOnly = isAudioOnlyMode,
+                    onToggleAudioOnly = { isAudioOnlyMode = !isAudioOnlyMode },
+                    onAutoMatchSubtitles = {
+                        playerCoroutineScope.launch {
+                            val pool = playInfo.subTitleList.ifEmpty {
+                                com.example.util.SubtitleAutoMatcher.searchExternalSubtitles(subject.name)
+                            }
+                            val best = com.example.util.SubtitleAutoMatcher.pickBestSubtitle(context, pool)
+                            if (best != null) {
+                                val cached = com.example.util.SubtitleAutoMatcher.cacheSubtitleLocally(context, best)
+                                viewModel.selectedSubtitle = if (cached != null) {
+                                    best.copy(url = android.net.Uri.fromFile(cached).toString())
+                                } else {
+                                    best
+                                }
+                                android.widget.Toast.makeText(context, "Matched ${best.language} subtitles", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                android.widget.Toast.makeText(context, "No matching subtitles found", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onAddToList = {
+                        viewModel.toggleFavorite(subject)
+                        android.widget.Toast.makeText(context, "Updated your list", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onShare = {
+                        val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, "Watch ${subject.name} on DMXplay: https://www.dmxplay.site/")
+                        }
+                        context.startActivity(android.content.Intent.createChooser(sendIntent, "Share ${subject.name}"))
+                    },
+                    onDownload = {
+                        showPlayerDownloadQualitySheet = true
+                        viewModel.fetchMovieDownloadQualities(subject)
+                    },
+                    onOpenDownloads = {
+                        android.widget.Toast.makeText(context, "Saved in Downloads/DMXplay", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2586,14 +2864,30 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                                                 }
                                                             }
                                                             "quality" -> {
-                                                                val prevPos = exoPlayer.currentPosition
-                                                                if (prevPos > 0) {
-                                                                    viewModel.playbackProgressMs = prevPos
-                                                                }
                                                                 val streamItem = item as com.example.data.model.StreamItem
-                                                                viewModel.selectedStream = streamItem
-                                                                viewModel.setDefaultStreamQualityPref(streamItem.quality)
-                                                                android.widget.Toast.makeText(context, "Quality: ${streamItem.quality}", android.widget.Toast.LENGTH_SHORT).show()
+                                                                val qLower = streamItem.quality.lowercase()
+                                                                val qHeight = when {
+                                                                    qLower.contains("4k") || qLower.contains("2160") -> 2160
+                                                                    qLower.contains("1440") -> 1440
+                                                                    qLower.contains("1080") -> 1080
+                                                                    qLower.contains("720") -> 720
+                                                                    qLower.contains("480") -> 480
+                                                                    qLower.contains("460") -> 460
+                                                                    qLower.contains("360") -> 360
+                                                                    else -> qLower.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                                                }
+                                                                if (!viewModel.isPaidPremium && qHeight > 460) {
+                                                                    android.widget.Toast.makeText(context, "Upgrade to DMXplay Premium for ${streamItem.quality} streaming", android.widget.Toast.LENGTH_SHORT).show()
+                                                                    viewModel.showSubscriptionScreen = true
+                                                                } else {
+                                                                    val prevPos = exoPlayer.currentPosition
+                                                                    if (prevPos > 0) {
+                                                                        viewModel.playbackProgressMs = prevPos
+                                                                    }
+                                                                    viewModel.selectedStream = streamItem
+                                                                    viewModel.setDefaultStreamQualityPref(streamItem.quality)
+                                                                    android.widget.Toast.makeText(context, "Quality: ${streamItem.quality}", android.widget.Toast.LENGTH_SHORT).show()
+                                                                }
                                                             }
                                                             "speed" -> {
                                                                 val speedVal = when (item as String) {
@@ -3129,7 +3423,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            "Watching ${subject.name} on DMXplay\nDownload DMXplay: https://dmxplay.pages.dev/"
+                                            "Watching ${subject.name} on DMXplay\nDownload DMXplay: https://www.dmxplay.site/"
                                         )
                                     }
                                     context.startActivity(Intent.createChooser(send, "Share"))
@@ -4378,14 +4672,30 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                                         }
                                                     }
                                                     "quality" -> {
-                                                        val prevPos = exoPlayer.currentPosition
-                                                        if (prevPos > 0) {
-                                                            viewModel.playbackProgressMs = prevPos
-                                                        }
                                                         val streamItem = item as com.example.data.model.StreamItem
-                                                        viewModel.selectedStream = streamItem
-                                                        viewModel.setDefaultStreamQualityPref(streamItem.quality)
-                                                        android.widget.Toast.makeText(context, "Quality: ${streamItem.quality}", android.widget.Toast.LENGTH_SHORT).show()
+                                                        val qLower = streamItem.quality.lowercase()
+                                                        val qHeight = when {
+                                                            qLower.contains("4k") || qLower.contains("2160") -> 2160
+                                                            qLower.contains("1440") -> 1440
+                                                            qLower.contains("1080") -> 1080
+                                                            qLower.contains("720") -> 720
+                                                            qLower.contains("480") -> 480
+                                                            qLower.contains("460") -> 460
+                                                            qLower.contains("360") -> 360
+                                                            else -> qLower.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                                        }
+                                                        if (!viewModel.isPaidPremium && qHeight > 460) {
+                                                            android.widget.Toast.makeText(context, "Upgrade to DMXplay Premium for ${streamItem.quality} streaming", android.widget.Toast.LENGTH_SHORT).show()
+                                                            viewModel.showSubscriptionScreen = true
+                                                        } else {
+                                                            val prevPos = exoPlayer.currentPosition
+                                                            if (prevPos > 0) {
+                                                                viewModel.playbackProgressMs = prevPos
+                                                            }
+                                                            viewModel.selectedStream = streamItem
+                                                            viewModel.setDefaultStreamQualityPref(streamItem.quality)
+                                                            android.widget.Toast.makeText(context, "Quality: ${streamItem.quality}", android.widget.Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                     "speed" -> {
                                                         val speedVal = when (item as String) {
@@ -4475,6 +4785,19 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 )
             },
             onDismiss = { showPlayerDownloadQualitySheet = false }
+        )
+    }
+
+    if (showPreRollAd && !viewModel.isPaidPremium) {
+        com.example.ui.components.PreRollAdOverlay(
+            durationSeconds = 5,
+            onCompleted = {
+                showPreRollAd = false
+                try { exoPlayer.playWhenReady = true } catch (_: Exception) {}
+            },
+            onGoPremium = {
+                viewModel.showSubscriptionScreen = true
+            }
         )
     }
 }
@@ -4934,12 +5257,7 @@ fun OfflinePlayerScreen(
     }
 
     DisposableEffect(fileToPlay) {
-        offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        offlineActivity?.window?.decorView?.systemUiVisibility = (
-            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-            or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        )
+        offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isOfflineBuffering = (state == androidx.media3.common.Player.STATE_BUFFERING)
@@ -4978,15 +5296,10 @@ fun OfflinePlayerScreen(
         }
     }
 
-    // Keep orientation strictly locked to horizontal landscape & keep system bars hidden
+    // Allow auto-rotate by default during offline playback
     LaunchedEffect(Unit) {
         if (offlineActivity != null) {
-            offlineActivity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            offlineActivity.window.decorView.systemUiVisibility = (
-                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            )
+            offlineActivity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         }
     }
 

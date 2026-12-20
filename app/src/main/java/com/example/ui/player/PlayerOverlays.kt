@@ -263,7 +263,7 @@ fun SeekPreviewPopup(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // 2. Floating Time Badge Pill (YouTube/Netflix style)
+            // 2. Floating Time Badge Pill
             Box(
                 modifier = Modifier
                     .background(Color.Black.copy(alpha = 0.90f), RoundedCornerShape(5.dp))

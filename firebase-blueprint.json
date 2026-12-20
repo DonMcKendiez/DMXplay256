@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, subscription tier, and ad-reward access window synced via Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Optional user email address." },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL." },
+        "planId": { "type": "string", "enum": ["free", "weekly", "monthly", "semi_annual", "lifetime"] },
+        "planName": { "type": "string", "description": "Readable plan label." },
+        "paidPremium": { "type": "boolean", "description": "Whether user has active paid subscription." },
+        "lifetime": { "type": "boolean", "description": "Whether user has lifetime subscription." },
+        "expiresAtMillis": { "type": "integer", "description": "Subscription expiry epoch milliseconds (0 if none)." },
+        "rewardAdsWatched": { "type": "integer", "description": "Rewarded ads completed in current 6h pass cycle (0..3)." },
+        "rewardUnlockUntilMillis": { "type": "integer", "description": "Epoch milliseconds until current 6h reward pass expires." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "planId", "planName", "paidPremium", "lifetime", "expiresAtMillis", "rewardAdsWatched", "rewardUnlockUntilMillis", "createdAt", "updatedAt"]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "Saved favorite movie or series scoped under the user.",
+      "type": "object",
+      "properties": {
+        "subjectId": { "type": "string" },
+        "title": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "tvShow": { "type": "boolean" },
+        "provider": { "type": "string" },
+        "rating": { "type": "string" },
+        "year": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["subjectId", "title", "tvShow", "provider", "createdAt", "updatedAt"]
+    },
+    "WatchHistoryItem": {
+      "title": "WatchHistoryItem",
+      "description": "Playback progress and Continue Watching state scoped under the user.",
+      "type": "object",
+      "properties": {
+        "subjectId": { "type": "string" },
+        "title": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "tvShow": { "type": "boolean" },
+        "season": { "type": "integer" },
+        "episode": { "type": "integer" },
+        "seeTimeMs": { "type": "integer" },
+        "totalTimeMs": { "type": "integer" },
+        "provider": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["subjectId", "title", "tvShow", "season", "episode", "seeTimeMs", "totalTimeMs", "provider", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Immutable subscription payment receipt record owned by the user.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "enum": ["weekly", "monthly", "semi_annual", "lifetime"] },
+        "planName": { "type": "string" },
+        "amountUgx": { "type": "integer" },
+        "method": { "type": "string" },
+        "referenceCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["planId", "planName", "amountUgx", "method", "referenceCode", "status", "createdAt"]
+    },
+    "EncryptedThread": {
+      "title": "EncryptedThread",
+      "description": "End-to-end encrypted support conversation thread linked to WhatsApp Business (+256707756855).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "subject": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REPLIED", "CLOSED"] },
+        "keyFingerprint": { "type": "string", "description": "SHA-256 prefix verifying both sides hold the same AES-256-GCM key without storing the key." },
+        "whatsappLinked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerUid", "ownerName", "subject", "status", "keyFingerprint", "whatsappLinked", "createdAt", "updatedAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "Client-side AES-256-GCM encrypted message body. Plaintext and encryption keys are never persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["USER", "SUPPORT"] },
+        "ciphertext": { "type": "string", "description": "Base64 AES-256-GCM encrypted message payload." },
+        "iv": { "type": "string", "description": "Base64 12-byte GCM initialization vector." },
+        "keyFingerprint": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerUid", "senderUid", "senderRole", "ciphertext", "iv", "keyFingerprint", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and subscription status document."
+    },
+    "/users/{userId}/favorites/{itemId}": {
+      "schema": { "$ref": "#/entities/FavoriteItem" },
+      "description": "User favorite movies and shows."
+    },
+    "/users/{userId}/history/{itemId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryItem" },
+      "description": "User watch progress and Continue Watching entries."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Immutable UGX subscription payment records."
+    },
+    "/encryptedThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/EncryptedThread" },
+      "description": "Metadata for individual E2EE support threads between users and DMXplay support."
+    },
+    "/encryptedThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/EncryptedMessage" },
+      "description": "AES-256-GCM encrypted messages within a support thread."
+    }
+  }
+}

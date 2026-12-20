@@ -104,9 +104,19 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun setParallelDownloads(value: Int) = downloadsViewModel.setParallelDownloads(value)
     fun setConcurrentConnections(value: Int) = downloadsViewModel.setConcurrentConnections(value)
 
-    // 12-Hour Premium Provider Unlock Delegations
+    // 6-Hour Provider Pass & Subscription Delegations
     val remoteAdsEnabled: Boolean get() = settingsViewModel.remoteAdsEnabled
     val isPremiumUnlocked: Boolean get() = settingsViewModel.isPremiumUnlocked
+    val isPaidPremium: Boolean get() = settingsViewModel.isPaidPremium
+    val rewardAdsWatched: Int get() = settingsViewModel.rewardAdsWatched
+    val activeUserId: String get() = settingsViewModel.activeUserId
+    val currentLocalAccount get() = settingsViewModel.currentLocalAccount
+    val currentSubscription get() = settingsViewModel.currentSubscription
+    val paymentHistory get() = settingsViewModel.paymentHistory
+
+    var showSubscriptionScreen: Boolean
+        get() = settingsViewModel.showSubscriptionScreen
+        set(value) { settingsViewModel.showSubscriptionScreen = value }
 
     var lastSupportAdClickTime: Long
         get() = settingsViewModel.lastSupportAdClickTime
@@ -120,11 +130,25 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         get() = settingsViewModel.pendingProviderSwitch
         set(value) { settingsViewModel.pendingProviderSwitch = value }
 
+    fun requiresPreRollAd(): Boolean = settingsViewModel.requiresPreRollAd()
+    fun maxAllowedQualityHeight(): Int = settingsViewModel.maxAllowedQualityHeight()
     fun refreshPremiumUnlockStatus(): Boolean = settingsViewModel.refreshPremiumUnlockStatus()
     private fun fetchRemoteAdConfig() = settingsViewModel.fetchRemoteAdConfig()
     fun getRemainingUnlockTimeFormatted(): String = settingsViewModel.getRemainingUnlockTimeFormatted()
+    fun recordRewardAdCompleted(onResult: (Int, Boolean) -> Unit = { _, _ -> }) = settingsViewModel.recordRewardAdCompleted(onResult)
     fun launchSupportAd(context: android.content.Context) = settingsViewModel.launchSupportAd(context)
-    fun verifySupportAd(requiredSeconds: Int = 13): Pair<Boolean, Long> = settingsViewModel.verifySupportAd(requiredSeconds)
+    fun verifySupportAd(requiredSeconds: Int = 5): Pair<Boolean, Long> = settingsViewModel.verifySupportAd(requiredSeconds)
+    fun signUpLocalAccount(name: String, email: String, password: String, onDone: (Boolean, String) -> Unit) =
+        settingsViewModel.signUpLocalAccount(name, email, password, onDone)
+    fun signInLocalAccount(email: String, password: String, onDone: (Boolean, String) -> Unit) =
+        settingsViewModel.signInLocalAccount(email, password, onDone)
+    fun signOutLocalAccount() = settingsViewModel.signOutLocalAccount()
+    fun submitSubscriptionPlan(
+        planId: String,
+        method: com.example.data.repository.PaymentMethod,
+        referenceCode: String,
+        onDone: (Boolean, String) -> Unit
+    ) = settingsViewModel.submitSubscriptionPlan(planId, method, referenceCode, onDone)
 
     fun setDefaultStreamQualityPref(quality: String) = playerViewModel.setDefaultStreamQualityPref(quality)
     fun setDefaultDownloadQualityPref(quality: String) = downloadsViewModel.setDefaultDownloadQualityPref(quality)
@@ -233,40 +257,47 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val favoritesList: StateFlow<List<FavoriteEntity>> = combine(
-        combine(snapshotFlow { isLoggedIn }, snapshotFlow { activeProvider }) { loggedIn, provider -> loggedIn to provider },
+        combine(
+            snapshotFlow { isLoggedIn },
+            snapshotFlow { activeProvider },
+            snapshotFlow { activeUserId }
+        ) { loggedIn, provider, uid -> Triple(loggedIn, provider, uid) },
         _cloudFavoritesMovieBox,
         _cloudFavoritesAniFam,
         _cloudFavoritesCastle,
         repository.favorites
-    ) { (loggedIn, provider), cloudMbox, cloudAni, cloudCastle, localFavs ->
+    ) { (loggedIn, provider, uid), cloudMbox, cloudAni, cloudCastle, localFavs ->
+        val scopedFavs = localFavs.filter { it.ownerUserId == uid }
         when (provider) {
             PreferencesManager.PROVIDER_CASTLE -> {
                 if (loggedIn) cloudCastle
-                else localFavs.filter { it.id.startsWith("castle_") }
+                else scopedFavs.filter { it.id.startsWith("castle_") }
             }
             PreferencesManager.PROVIDER_ANIFAM -> {
                 if (loggedIn) cloudAni
-                else localFavs.filter { it.id.startsWith("anifam_") }
+                else scopedFavs.filter { it.id.startsWith("anifam_") }
             }
             PreferencesManager.PROVIDER_MXPLAYER -> {
-                localFavs.filter { it.id.startsWith("mxplayer_") }
+                scopedFavs.filter { it.id.startsWith("mxplayer_") }
             }
             else -> {
                 if (loggedIn) cloudMbox
-                else localFavs.filter { !it.id.startsWith("anifam_") && !it.id.startsWith("castle_") && !it.id.startsWith("mxplayer_") }
+                else scopedFavs.filter { !it.id.startsWith("anifam_") && !it.id.startsWith("castle_") && !it.id.startsWith("mxplayer_") }
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val historyList: StateFlow<List<HistoryEntity>> = combine(
         repository.history,
-        snapshotFlow { activeProvider }
-    ) { list, provider ->
+        snapshotFlow { activeProvider },
+        snapshotFlow { activeUserId }
+    ) { list, provider, uid ->
+        val scoped = list.filter { it.ownerUserId == uid }
         when (provider) {
-            PreferencesManager.PROVIDER_CASTLE -> list.filter { it.id.startsWith("castle_") || it.subjectId.startsWith("castle_") }
-            PreferencesManager.PROVIDER_ANIFAM -> list.filter { it.id.startsWith("anifam_") || it.subjectId.startsWith("anifam_") }
-            PreferencesManager.PROVIDER_MXPLAYER -> list.filter { it.id.startsWith("mxplayer_") || it.subjectId.startsWith("mxplayer_") }
-            else -> list.filter {
+            PreferencesManager.PROVIDER_CASTLE -> scoped.filter { it.id.startsWith("castle_") || it.subjectId.startsWith("castle_") }
+            PreferencesManager.PROVIDER_ANIFAM -> scoped.filter { it.id.startsWith("anifam_") || it.subjectId.startsWith("anifam_") }
+            PreferencesManager.PROVIDER_MXPLAYER -> scoped.filter { it.id.startsWith("mxplayer_") || it.subjectId.startsWith("mxplayer_") }
+            else -> scoped.filter {
                 !it.id.startsWith("anifam_") && !it.id.startsWith("castle_") && !it.id.startsWith("mxplayer_") &&
                 !it.subjectId.startsWith("anifam_") && !it.subjectId.startsWith("castle_") && !it.subjectId.startsWith("mxplayer_")
             }
@@ -1410,7 +1441,14 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     val isSearchLoadingMore: Boolean get() = homeViewModel.isSearchLoadingMore
     val canSearchLoadMore: Boolean get() = homeViewModel.canSearchLoadMore
 
-    fun searchMovies(query: String, immediate: Boolean = false) = homeViewModel.searchMovies(query, immediate)
+    fun searchMovies(query: String, immediate: Boolean = false) {
+        if (query.trim().length >= 2) {
+            try {
+                com.example.util.UserSignalsAndRegionManager.recordSearch(getApplication(), query)
+            } catch (_: Exception) {}
+        }
+        homeViewModel.searchMovies(query, immediate)
+    }
     fun loadMoreSearchResults() = homeViewModel.loadMoreSearchResults()
     private fun setupSubjectWithDetail(detail: MovieSubject) {
         selectedSubject = detail
@@ -1633,23 +1671,128 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 playbackProgressMs = resumePos
                 mediaDurationMs = existingProgress?.totalTime ?: 0L
 
-                val resolvedPlayInfo = repository.getPlayInfo(
+                var resolvedPlayInfo = repository.getPlayInfo(
                     subject.id,
                     episode.seasonNumber,
                     episode.episodeNumber,
                     resourceId = selectedResource?.resourceId
                 )
+                val usablePrimary = resolvedPlayInfo.streamList.filter {
+                    com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url)
+                }
+                if (usablePrimary.isNotEmpty()) {
+                    resolvedPlayInfo = resolvedPlayInfo.copy(streamList = usablePrimary)
+                } else {
+                    val failoverInfo = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                        subjectTitle = subject.name,
+                        isTvShow = true,
+                        season = episode.seasonNumber,
+                        episode = episode.episodeNumber,
+                        excludeCastle = isCastle,
+                        excludeMxPlayer = isMxPlayer,
+                        excludePikaShow = subject.id.startsWith("pikashow_")
+                    )
+                    if (failoverInfo != null) {
+                        resolvedPlayInfo = failoverInfo.copy(
+                            subTitleList = failoverInfo.subTitleList.ifEmpty { resolvedPlayInfo.subTitleList }
+                        )
+                    } else {
+                        resolvedPlayInfo = resolvedPlayInfo.copy(streamList = emptyList())
+                    }
+                }
 
                 applyMxPlayerAudioTracks(subject)
                 selectedStream = selectStreamByPreference(resolvedPlayInfo.streamList, defaultStreamQuality)
                 val isDubSelected = selectedResource?.name?.contains("dub", ignoreCase = true) == true
                 selectedSubtitle = if (isDubSelected) null else (resolvedPlayInfo.subTitleList.find { it.language.contains("eng", ignoreCase = true) } ?: resolvedPlayInfo.subTitleList.firstOrNull())
-                isPlaying = true
+                isPlaying = resolvedPlayInfo.streamList.isNotEmpty()
                 playInfo = resolvedPlayInfo
             } catch (e: Exception) {
                 android.util.Log.e("MovieViewModel", "Failed to fetch episode play info", e)
             } finally {
                 isPlaybackLoading = false
+            }
+        }
+    }
+
+    fun refreshCurrentStream(resumePosMs: Long, onResult: (Boolean) -> Unit = {}) {
+        val subject = selectedSubject ?: run {
+            onResult(false)
+            return
+        }
+        val ep = currentEpisode
+        val resId = selectedResource?.resourceId
+        val activeSubjectId = if (!isAniFam && resId?.startsWith("dub_") == true) {
+            resId.substringAfter("dub_")
+        } else {
+            selectedSubject?.id ?: originalSubjectDetail?.id ?: subject.id
+        }
+        val seNum = if (subject.isTvShow) (ep?.seasonNumber ?: 1) else 0
+        val epNum = if (subject.isTvShow) (ep?.episodeNumber ?: 1) else 0
+        viewModelScope.launch {
+            try {
+                val resolvedPlayInfo = repository.getPlayInfo(
+                    activeSubjectId,
+                    seNum,
+                    epNum,
+                    resourceId = selectedResource?.resourceId
+                )
+                if (resolvedPlayInfo.streamList.isNotEmpty()) {
+                    playbackProgressMs = resumePosMs.coerceAtLeast(0L)
+                    val refreshedStream = selectStreamByPreference(resolvedPlayInfo.streamList, defaultStreamQuality)
+                    selectedStream = refreshedStream
+                    playInfo = resolvedPlayInfo
+                    isPlaying = true
+                    onResult(true)
+                } else {
+                    onResult(false)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MovieViewModel", "Stream refresh failed: ${e.message}")
+                onResult(false)
+            }
+        }
+    }
+
+    /**
+     * Silently tries matching the current title on secondary providers
+     * (Castle -> MxPlayer -> PikaShow) when all primary mirrors return 403/404.
+     */
+    fun trySecondaryProviderFailover(resumePosMs: Long, onResult: (Boolean) -> Unit = {}) {
+        val subject = selectedSubject ?: run {
+            onResult(false)
+            return
+        }
+        val ep = currentEpisode
+        val isTv = subject.isTvShow
+        val seNum = if (isTv) (ep?.seasonNumber ?: 1) else 0
+        val epNum = if (isTv) (ep?.episodeNumber ?: 1) else 0
+
+        viewModelScope.launch {
+            val fbPlayInfo = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                subjectTitle = subject.name,
+                isTvShow = isTv,
+                season = seNum,
+                episode = epNum,
+                excludeCastle = isCastle,
+                excludeMxPlayer = isMxPlayer,
+                excludePikaShow = subject.id.startsWith("pikashow_")
+            )
+            if (fbPlayInfo != null && fbPlayInfo.streamList.any { com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url) }) {
+                val usable = fbPlayInfo.streamList.filter { com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url) }
+                val mergedSubs = (fbPlayInfo.subTitleList + (playInfo?.subTitleList ?: emptyList()))
+                    .filter { it.url.isNotBlank() }
+                    .distinctBy { it.url.trim().lowercase() }
+                playbackProgressMs = resumePosMs.coerceAtLeast(0L)
+                selectedStream = selectStreamByPreference(usable, defaultStreamQuality)
+                if (selectedSubtitle == null) {
+                    selectedSubtitle = mergedSubs.find { it.language.contains("eng", ignoreCase = true) } ?: mergedSubs.firstOrNull()
+                }
+                playInfo = fbPlayInfo.copy(streamList = usable, subTitleList = mergedSubs)
+                isPlaying = true
+                onResult(true)
+            } else {
+                onResult(false)
             }
         }
     }
@@ -1695,10 +1838,20 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         targetQuality = targetQuality
     )
 
+    fun fetchEpisodeDownloadQualities(subject: MovieSubject, episode: Episode) =
+        downloadsViewModel.fetchEpisodeDownloadQualities(
+            subject = subject,
+            episode = episode,
+            selectedResource = selectedResource,
+            defaultStreamQuality = defaultStreamQuality,
+            isAniFam = isAniFam
+        )
+
     fun downloadSingleEpisode(
         context: android.content.Context,
         subject: MovieSubject,
-        episode: Episode
+        episode: Episode,
+        targetQuality: String? = null
     ) = downloadsViewModel.downloadSingleEpisode(
         context = context,
         subject = subject,
@@ -1707,7 +1860,8 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         currentPlayInfo = playInfo,
         currentEpisode = currentEpisode,
         defaultStreamQuality = defaultStreamQuality,
-        isAniFam = isAniFam
+        isAniFam = isAniFam,
+        targetQuality = targetQuality
     )
 
     fun startDownload(
@@ -1816,12 +1970,35 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                val resolvedPlayInfo = repository.getPlayInfo(
+                var resolvedPlayInfo = repository.getPlayInfo(
                     subject.id,
                     0,
                     0,
                     resourceId = selectedResource?.resourceId
                 )
+                val usablePrimary = resolvedPlayInfo.streamList.filter {
+                    com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url)
+                }
+                if (usablePrimary.isNotEmpty()) {
+                    resolvedPlayInfo = resolvedPlayInfo.copy(streamList = usablePrimary)
+                } else {
+                    val failoverInfo = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                        subjectTitle = subject.name,
+                        isTvShow = false,
+                        season = 0,
+                        episode = 0,
+                        excludeCastle = isCastle,
+                        excludeMxPlayer = isMxPlayer,
+                        excludePikaShow = subject.id.startsWith("pikashow_")
+                    )
+                    if (failoverInfo != null) {
+                        resolvedPlayInfo = failoverInfo.copy(
+                            subTitleList = failoverInfo.subTitleList.ifEmpty { resolvedPlayInfo.subTitleList }
+                        )
+                    } else {
+                        resolvedPlayInfo = resolvedPlayInfo.copy(streamList = emptyList())
+                    }
+                }
                 // Fetch history before setting playInfo to prevent race condition with ExoPlayer
                 val cleanSubjectId = subject.id.removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
                 val prefix = when {
@@ -1844,7 +2021,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 selectedStream = selectStreamByPreference(resolvedPlayInfo.streamList, defaultStreamQuality)
                 val isDubSelected = selectedResource?.name?.contains("dub", ignoreCase = true) == true
                 selectedSubtitle = if (isDubSelected) null else (resolvedPlayInfo.subTitleList.find { it.language.contains("eng", ignoreCase = true) } ?: resolvedPlayInfo.subTitleList.firstOrNull())
-                isPlaying = true
+                isPlaying = resolvedPlayInfo.streamList.isNotEmpty()
                 playInfo = resolvedPlayInfo
             } catch (e: Exception) {
                 android.util.Log.e("MovieViewModel", "Failed to fetch movie play info", e)
@@ -1908,10 +2085,27 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 val seNum = currentEpisode?.seasonNumber ?: 1
 
                 val previousSubs = playInfo?.subTitleList ?: emptyList()
-                val resolvedPlayInfo = if (originalSubject.isTvShow) {
+                var resolvedPlayInfo = if (originalSubject.isTvShow) {
                     repository.getPlayInfo(activeSubjectId, seNum, epNum, resourceId = resource.resourceId)
                 } else {
                     repository.getPlayInfo(activeSubjectId, 0, 0, resourceId = resource.resourceId)
+                }
+                val usablePrimary = resolvedPlayInfo.streamList.filter {
+                    com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url)
+                }
+                if (usablePrimary.isNotEmpty()) {
+                    resolvedPlayInfo = resolvedPlayInfo.copy(streamList = usablePrimary)
+                } else {
+                    val failoverInfo = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                        subjectTitle = originalSubject.name,
+                        isTvShow = originalSubject.isTvShow,
+                        season = seNum,
+                        episode = epNum,
+                        excludeCastle = isCastle,
+                        excludeMxPlayer = isMxPlayer,
+                        excludePikaShow = activeSubjectId.startsWith("pikashow_")
+                    )
+                    resolvedPlayInfo = failoverInfo ?: resolvedPlayInfo.copy(streamList = emptyList())
                 }
                 val mergedSubs = (resolvedPlayInfo.subTitleList + previousSubs)
                     .filter { it.url.isNotBlank() }
@@ -1921,7 +2115,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 selectedStream = selectStreamByPreference(finalPlayInfo.streamList, defaultStreamQuality)
                 val isDubSelected = selectedResource?.name?.contains("dub", ignoreCase = true) == true
                 selectedSubtitle = if (isDubSelected) null else (finalPlayInfo.subTitleList.find { it.language.contains("eng", ignoreCase = true) } ?: finalPlayInfo.subTitleList.firstOrNull())
-                isPlaying = true
+                isPlaying = finalPlayInfo.streamList.isNotEmpty()
             } catch (e: Exception) {
                 android.util.Log.e("MovieViewModel", "Failed to change resource", e)
             } finally {

@@ -42,10 +42,20 @@ class PreferencesManager(context: Context) {
         const val DOH_ADGUARD = "adguard"
         const val DOH_QUAD9 = "quad9"
         const val DOH_CUSTOM = "custom"
+        const val WHATSAPP_CHANNEL_URL = "https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i"
+        const val PROVIDER_UNLOCK_HOURS = 6
+        const val REQUIRED_REWARD_ADS = 3
+        const val GUEST_USER_ID = "guest"
+        const val KEY_ACTIVE_USER_ID = "active_user_id"
+        const val KEY_REWARD_ADS_WATCHED = "reward_ads_watched"
+        const val KEY_PAID_PREMIUM_EXPIRES_AT = "paid_premium_expires_at"
+        const val KEY_PAID_PREMIUM_PLAN_ID = "paid_premium_plan_id"
+        const val KEY_LAST_WHATSAPP_PROMPT_TS = "last_whatsapp_prompt_timestamp"
+        const val DEFAULT_FREE_MAX_QUALITY = "460p"
     }
 
     var dohProvider: String
-        get() = prefs.getString(KEY_DOH_PROVIDER, DOH_CLOUDFLARE) ?: DOH_CLOUDFLARE
+        get() = prefs.getString(KEY_DOH_PROVIDER, DOH_OFF) ?: DOH_OFF
         set(value) = prefs.edit().putString(KEY_DOH_PROVIDER, value).apply()
 
     var dohCustomUrl: String
@@ -218,24 +228,67 @@ class PreferencesManager(context: Context) {
         get() = prefs.getInt("player_next_ep_custom_minutes", 5)
         set(value) = prefs.edit().putInt("player_next_ep_custom_minutes", value).apply()
 
-    var premiumUnlockTimestamp: Long
-        get() = prefs.getLong("premium_unlock_timestamp", 0L)
-        set(value) = prefs.edit().putLong("premium_unlock_timestamp", value).apply()
+    var activeUserId: String
+        get() = prefs.getString(KEY_ACTIVE_USER_ID, GUEST_USER_ID) ?: GUEST_USER_ID
+        set(value) = prefs.edit().putString(KEY_ACTIVE_USER_ID, value.ifBlank { GUEST_USER_ID }).apply()
 
-    fun isPremiumUnlocked(durationHours: Int = 12): Boolean {
+    var lastWhatsAppPromptTimestamp: Long
+        get() = prefs.getLong(KEY_LAST_WHATSAPP_PROMPT_TS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_WHATSAPP_PROMPT_TS, value).apply()
+
+    var paidPremiumExpiresAt: Long
+        get() = prefs.getLong("${KEY_PAID_PREMIUM_EXPIRES_AT}_$activeUserId", 0L)
+        set(value) = prefs.edit().putLong("${KEY_PAID_PREMIUM_EXPIRES_AT}_$activeUserId", value).apply()
+
+    var paidPremiumPlanId: String?
+        get() = prefs.getString("${KEY_PAID_PREMIUM_PLAN_ID}_$activeUserId", null)
+        set(value) = prefs.edit().putString("${KEY_PAID_PREMIUM_PLAN_ID}_$activeUserId", value).apply()
+
+    val isPaidPremium: Boolean
+        get() {
+            val plan = paidPremiumPlanId
+            if (plan == "lifetime") return true
+            return paidPremiumExpiresAt > System.currentTimeMillis()
+        }
+
+    var rewardAdsWatched: Int
+        get() = prefs.getInt("${KEY_REWARD_ADS_WATCHED}_$activeUserId", 0)
+        set(value) = prefs.edit().putInt("${KEY_REWARD_ADS_WATCHED}_$activeUserId", value.coerceIn(0, REQUIRED_REWARD_ADS)).apply()
+
+    var premiumUnlockTimestamp: Long
+        get() = prefs.getLong("premium_unlock_timestamp_$activeUserId", 0L)
+        set(value) = prefs.edit().putLong("premium_unlock_timestamp_$activeUserId", value).apply()
+
+    fun isPremiumUnlocked(durationHours: Int = PROVIDER_UNLOCK_HOURS): Boolean {
+        if (isPaidPremium) return true
         val elapsed = System.currentTimeMillis() - premiumUnlockTimestamp
-        return elapsed < (durationHours * 3600 * 1000L)
+        return premiumUnlockTimestamp > 0L && elapsed < (durationHours * 3600 * 1000L)
     }
 
     fun unlockPremium() {
         premiumUnlockTimestamp = System.currentTimeMillis()
+        rewardAdsWatched = 0
     }
 
-    fun getRemainingUnlockTimeFormatted(durationHours: Int = 12): String {
+    fun recordRewardAdCompleted(): Boolean {
+        val next = (rewardAdsWatched + 1).coerceAtMost(REQUIRED_REWARD_ADS)
+        return if (next >= REQUIRED_REWARD_ADS) {
+            unlockPremium()
+            true
+        } else {
+            rewardAdsWatched = next
+            false
+        }
+    }
+
+    fun getRemainingUnlockTimeFormatted(durationHours: Int = PROVIDER_UNLOCK_HOURS): String {
+        if (isPaidPremium) {
+            return if (paidPremiumPlanId == "lifetime") "Lifetime Premium" else "Premium Active"
+        }
         val elapsed = System.currentTimeMillis() - premiumUnlockTimestamp
         val totalMs = durationHours * 3600 * 1000L
         val remainingMs = totalMs - elapsed
-        if (remainingMs <= 0) return "Expired"
+        if (premiumUnlockTimestamp <= 0L || remainingMs <= 0) return "Expired"
         val hours = remainingMs / (3600 * 1000L)
         val mins = (remainingMs % (3600 * 1000L)) / (60 * 1000L)
         return if (hours > 0) "${hours}h ${mins}m left" else "${mins}m left"

@@ -349,7 +349,7 @@ token = ts + "," + h""",
                     codeBlock = """{
   "package_name": "com.community.oneroom",
   "version_name": "3.0.03.0529.03",
-  "version_code": 50020042,
+  "version_code": 50020145,
   "os": "android",
   "os_version": "12",
   "device_id": "4b689a7f30018b3d68e1a69a2d8a4f8c",

@@ -9,6 +9,7 @@ import com.example.data.model.MusicSource
 import com.example.data.model.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,26 +25,34 @@ object JioSaavnNetworkClient {
 
     private val client = OkHttpClient.Builder()
         .dns(AppDohDns)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private fun callApi(endpoint: String, params: Map<String, String>): String? {
-        val urlBuilder = BASE_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("__call", endpoint)
-            .addQueryParameter("_format", "json")
-            .addQueryParameter("_marker", "0")
-            .addQueryParameter("api_version", "4")
-            .addQueryParameter("ctx", "web6dot0")
-        params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
+        return try {
+            val urlBuilder = BASE_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("__call", endpoint)
+                .addQueryParameter("_format", "json")
+                .addQueryParameter("_marker", "0")
+                .addQueryParameter("api_version", "4")
+                .addQueryParameter("ctx", "web6dot0")
+            params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
 
-        val req = Request.Builder()
-            .url(urlBuilder.build())
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-            .header("Accept", "application/json")
-            .build()
-        return client.newCall(req).execute().use { resp ->
-            if (resp.isSuccessful) resp.body?.string() else null
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 

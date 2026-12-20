@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DMXplay Encrypted Reply Link</title>
+  <meta name="description" content="Client-side encrypted support link helper for DMXplay. Your thread key stays in the URL fragment and is never sent to any server.">
+  <meta name="theme-color" content="#060B16">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="./index.html" aria-label="DMXplay Home">
+        <img class="brand-logo" src="./assets/logo.png" alt="DMXplay logo">
+        <span class="brand-text">DMX<span>play</span></span>
+      </a>
+      <a class="btn btn-ghost btn-sm" href="./index.html">Back to Home</a>
+    </div>
+  </header>
+
+  <main class="inbox-shell">
+    <div class="container">
+      <div class="inbox-card">
+        <div class="pill-badge">
+          <span class="dot"></span>
+          <span>End-to-End Encrypted</span>
+        </div>
+        <h1 style="font-size: clamp(1.7rem, 3.2vw, 2.3rem);">DMXplay Encrypted Support Link</h1>
+        <p class="lead" style="margin-bottom: 1.25rem;">
+          Replies in your DMXplay support inbox are encrypted with AES-256-GCM before leaving your phone. The decryption key lives strictly inside the URL fragment after <code>#</code>, so browsers never send it to any server.
+        </p>
+
+        <div id="link-details" hidden>
+          <div class="kv-box">
+            <div class="kv-label">Thread ID</div>
+            <div id="thread-id-val"></div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">Full Encrypted Link (paste inside DMXplay &rarr; Settings &rarr; Encrypted Support Inbox)</div>
+            <div id="full-link-val"></div>
+          </div>
+          <div class="cta-actions" style="margin-top: 1.25rem;">
+            <button type="button" class="btn btn-primary" id="copy-link-btn">Copy Link for App</button>
+            <a class="btn btn-ghost" href="https://wa.me/256707756855" target="_blank" rel="noopener">Open WhatsApp Business</a>
+          </div>
+          <p class="release-meta" id="copy-status"></p>
+        </div>
+
+        <div id="no-link-state">
+          <div class="kv-box">
+            <div class="kv-label">How it works</div>
+            <p style="margin: 0.25rem 0 0; color: var(--muted);">
+              1. Open <strong>DMXplay &rarr; Settings &rarr; Encrypted Support Inbox</strong> and sign in with Google.<br>
+              2. Create a private support thread to generate your unique <code>#t=...&amp;k=...</code> link.<br>
+              3. Send that link to our WhatsApp Business desk (+256 707 756 855) to receive private, encrypted replies right inside the app.
+            </p>
+          </div>
+          <div class="cta-actions" style="margin-top: 1.25rem;">
+            <a class="btn btn-primary" href="https://wa.me/256707756855" target="_blank" rel="noopener">Message +256 707 756 855</a>
+            <a class="btn btn-outline" href="./index.html">Download DMXplay</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var hash = (window.location.hash || "").replace(/^#/, "");
+      var params = new URLSearchParams(hash);
+      var threadId = params.get("t") || "";
+      var key = params.get("k") || "";
+      if (threadId && key) {
+        document.getElementById("no-link-state").hidden = true;
+        document.getElementById("link-details").hidden = false;
+        document.getElementById("thread-id-val").textContent = threadId;
+        var fullUrl = window.location.href;
+        document.getElementById("full-link-val").textContent = fullUrl;
+        document.getElementById("copy-link-btn").addEventListener("click", function () {
+          var status = document.getElementById("copy-status");
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(fullUrl).then(function () {
+              status.textContent = "Copied. Paste this link inside DMXplay -> Encrypted Support Inbox.";
+            }).catch(function () {
+              status.textContent = "Copy failed. Please select and copy the link above manually.";
+            });
+          } else {
+            status.textContent = "Please select and copy the link above manually.";
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

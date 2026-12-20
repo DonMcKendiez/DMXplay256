@@ -1,159 +1,69 @@
 # DMXplay
 
-<p align="center">
-  <img src="assets/logo.png" alt="DMXplay Logo" width="100" height="100" style="border-radius: 20px;"/>
-</p>
+DMXplay is an Android media streaming application built with Kotlin, Jetpack Compose, Material 3, Media3 (ExoPlayer), Firebase Firestore, and Firebase AI Logic. It brings movies, series, anime, live TV, and music together inside a dark sapphire and electric-blue interface designed for both phones and tablets.
 
-<p align="center">
-  <strong>The Ultimate All-in-One Entertainment Streaming Client for Android</strong>
-</p>
+**Official Website:** [https://www.dmxplay.site](https://www.dmxplay.site)
 
-<p align="center">
-  <a href="https://github.com/solo12345689/DMXplay/releases"><img src="https://img.shields.io/badge/Version-v4.7-red.svg?style=for-the-badge&logo=android" alt="Version 4.7"/></a>
-  <a href="https://github.com/solo12345689/DMXplay"><img src="https://img.shields.io/badge/Kotlin-2.0-blue.svg?style=for-the-badge&logo=kotlin" alt="Kotlin"/></a>
-  <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack_Compose-Material_3-green.svg?style=for-the-badge&logo=jetpackcompose" alt="Compose"/></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License"/></a>
-</p>
+## Key Features
 
----
+- **Adaptive Phone & Tablet Layout**: Phones use a floating glassmorphic pill navigation bar that automatically hides during scroll; tablets and wide screens switch to a dark-sapphire sidebar rail with a **Continue Watching** mini-list.
+- **Unified Catalog & Multi-Source Playback**: Browse and search across MovieBox (v4.x client metadata), AniFam, Castle, and Music providers from one place.
+- **DMX AI Discovery (Gemini)**:
+  - Conversational movie & series chat with smart recommendations
+  - Natural language mood search
+  - Spoiler-free plot guides directly from any title detail page
+  - AI-curated music playlists and track suggestions
+- **Adaptive Video Player**: Opens with sensor-driven auto-rotation (`SCREEN_ORIENTATION_FULL_SENSOR`), immersive landscape controls, subtitle switching, audio tracks, playback speed controls, Chromecast casting, and offline playback.
+- **Offline Downloads**: Queue movies and episodes with selectable quality levels and manage downloaded files offline.
+- **Private Accounts & Cloud Sync**: Watch history, favorites, playlists, reward passes, and payment records are isolated per user. Google Sign-In via Credential Manager unlocks encrypted Firestore cloud sync.
+- **Encrypted Support Inbox & WhatsApp Business**:
+  - Send support messages or title requests directly to WhatsApp Business (`+256 707 756 855`).
+  - Receive individual **AES-256-GCM end-to-end encrypted** replies inside the app via `https://www.dmxplay.site/inbox#t=<threadId>&k=<key>`.
+- **Automatic Update Alerts**: Checks `DonMcKendiez/DMXplay256` (`version.json`) and notifies users on their device when a newer version is published.
+- **Flexible Access & Plans (UGX)**:
+  - **Free**: Pre-roll ad before playback, video capped at 460p, and a 6-hour unlock pass for additional providers after watching 3 rewarded ads.
+  - **Weekly Pass (3,000 UGX / 7 days)**: Ad-free streaming, HD/4K quality above 460p, and all providers unlocked.
+  - **Monthly Plan (8,000 UGX / 30 days)**: Full month of ad-free HD/4K streaming across every provider.
+  - **6-Month Bundle (35,000 UGX / 180 days)**: Six months of uninterrupted streaming with full resolution playback (Save 27%).
+  - **Lifetime Access (50,000 UGX one-time)**: Permanent ad-free access and instant provider switching.
 
-**DMXplay** is a next-generation Android entertainment hub built with **Jetpack Compose**, **Material 3**, and **Media3 ExoPlayer**. It unites multiple streaming providers, OTT platforms, live TV, sports broadcasts, and an advanced segmented download engine into a unified, silky-smooth, ad-free mobile experience.
+## Community & Support
 
----
+- **Website:** https://www.dmxplay.site
+- **WhatsApp Channel:** https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i
+- **WhatsApp Business Support:** https://wa.me/256707756855
 
-## 📱 Screenshots
+## GitHub Pages Site
 
-<p align="center">
-  <img src="assets/screenshots/home-screen.png" alt="Home Screen" width="28%" />
-  <img src="assets/screenshots/search-screen.png" alt="Search Screen" width="28%" />
-  <img src="assets/screenshots/livetv-screen.png" alt="Live TV Screen" width="28%" />
-</p>
-<p align="center">
-  <img src="assets/screenshots/player-screen.png" alt="Video Player Screen" width="80%" />
-</p>
+Static hosting files for `www.dmxplay.site` live under [`docs/`](docs/):
 
----
+- `docs/CNAME` — custom domain binding (`www.dmxplay.site`)
+- `docs/index.html` — landing page with live release version lookup from `DonMcKendiez/DMXplay256`
+- `docs/inbox.html` — client-side E2EE URL fragment helper (keys remain after `#` in the browser)
+- `docs/styles.css` & `docs/app.js` — responsive theme styling and GitHub metadata loader
+- `docs/assets/` — official DMXplay logo and favicon
 
-## 🌟 Key Features
+Enable **Settings -> Pages -> Deploy from a branch (`main` / `/docs`)** in GitHub to publish.
 
-### 🎬 Multi-Source Provider Ecosystem
-* **Multi-Provider Switching**: Effortlessly toggle between **MovieBox**, **Castle**, and **AniFam** directly from settings with zero configuration.
-* **Regional & Localization Controls**: Full regional support (Indonesia, United States, United Kingdom, India, and more) to access region-tailored catalogues.
-* **Local Micro-Engine**: Built-in on-device proxy server that handles dynamic token handshakes, feed routing, and encrypted streaming endpoints seamlessly.
+## Architecture
 
-### 📺 OTT Hub & Category Discovery
-* **Unified OTT Explorer**: Browse trending and popular titles curated across **Netflix, Prime Video, Disney+, Apple TV+, HBO Max, Crunchyroll, and MX Player**.
-* **Personalized Category Management**: Fully customize, reorder, or toggle genre and category rows on your Home screen.
-* **Rich Search & Filmography**: Instant search with trending keywords, category filters, actor filmographies, and multi-provider results.
+- **UI**: Jetpack Compose + Material 3 (`ObsidianDark`, `SapphireElevated`, `ElectricBlue`, `CyanAccent`), MVVM with `StateFlow`.
+- **Cloud & Security**: Firebase Authentication (Google Sign-In via Credential Manager), Cloud Firestore with owner-scoped security rules (`firestore.rules`), Firebase App Check, and Android Keystore-wrapped `AES-256-GCM` keys for encrypted support threads.
+- **Local Cache**: Room (`moviebox_database` v3) with migrations `1 -> 2` and `2 -> 3`, scoped by `ownerUserId`.
+- **Networking**: OkHttp + Retrofit with optional DoH (`AppDohDns`) and centralized v4.x MovieBox headers (`MovieBoxClientConfig`).
+- **Media**: AndroidX Media3 ExoPlayer with PiP, background playback, and subtitle support.
+- **Background Updates**: WorkManager (`RecommendationAndUpdateWorker`) checking `DonMcKendiez/DMXplay256/main/version.json` with semantic version comparison.
 
-### 📡 Live TV & Live Sports
-* **Live TV Channels**: High-availability HLS/DASH streaming across categories: *Sports, Movies, Entertainment, News, Kids, Music, and Documentaries*.
-* **Live Sports Hub**: Up-to-the-minute sports match listings, event schedules, and direct low-latency live streams for football, cricket, basketball, and more.
+## Building
 
-### ⚡ Advanced Media3 Video Player
-* **Intuitive Touch Gestures**: Swipe vertical left/right for smooth brightness and volume control; horizontal swipe for high-precision time seeking.
-* **Resolution & Stream Control**: Switch between multiple stream qualities (360p, 480p, 720p, 1080p, and 4K UHD).
-* **Multi-Audio & Dubs**: Seamless switching between native audio tracks and localized dubs (Hindi, English, etc.).
-* **Canvas-Rendered Subtitles**: Native anti-aliased canvas subtitles with crisp typography and sync offset adjustment.
-* **Cast & PiP**: Full Picture-in-Picture (PiP) multitasking and Google Cast / DLNA background streaming support.
+1. Open the project in Android Studio (JDK 17+).
+2. Confirm `app/google-services.json` and `app/src/main/res/values/firebase_applet_config.xml` match your Firebase project.
+3. Build and run:
 
-### 📥 High-Speed Segmented Download Engine
-* **Parallel Downloads**: Concurrently download multiple episodes and movies (customizable 1–10 simultaneous downloads).
-* **Segmented Connections**: Multi-thread chunked connection accelerator (1–32 connections) for maximum bandwidth saturation.
-* **Offline Library**: Integrated in-app downloads library with background progress notifications, pause/resume, and instant offline playback.
-
-### 🎨 Design & Personalization
-* **Dark Cinematic Theme**: Deep OLED-optimized dark theme with accent customizations (Cinematic Red, Obsidian, Amber, Neon Emerald).
-* **Watchlist & Millisecond History**: Automatically saves playback down to the exact millisecond using Room Database for uninterrupted resumption.
-
----
-
-## 🛠️ Technology Stack
-
-| Layer | Technologies |
-|---|---|
-| **UI & Architecture** | 100% Kotlin, Jetpack Compose, Material 3, MVVM + Coroutines & Flow |
-| **Media & Playback** | AndroidX Media3 ExoPlayer, Canvas Subtitle Engine, Picture-in-Picture |
-| **Networking & HTTP** | Retrofit 2, OkHttp 4, Local In-App HTTP Proxy Server (`LocalMovieBoxServer`) |
-| **Local Persistence** | AndroidX Room Database, AndroidX Preferences DataStore |
-| **Image Loading** | Coil Compose |
-| **Security & Optimization** | R8 Minification, Resource Shrinking, Runtime Integrity Checks |
-
----
-
-## 🚀 Setup & Installation
-
-1. Download the latest release APK from the [Releases](https://github.com/solo12345689/DMXplay/releases) page.
-2. Enable *"Install from unknown sources"* in your Android device settings if prompted.
-3. Open the app and enjoy!
-
----
-
-## 🔨 Build from Source (Generate APK)
-
-### Prerequisites
-* **JDK 11+** (or Android Studio's bundled JBR)
-* **Android SDK** (API 36)
-
-### 1. Clone the Repository
 ```bash
-git clone https://github.com/solo12345689/DMXplay-source.git
-cd DMXplay-source
+./gradlew assembleDebug
 ```
 
-### 2. Generate Debug APK
-* **Windows (PowerShell / CMD):**
-  ```powershell
-  .\gradlew.bat assembleDebug
-  ```
-* **macOS / Linux:**
-  ```bash
-  ./gradlew assembleDebug
-  ```
-The generated APK will be at:
-`app/build/outputs/apk/debug/app-debug.apk`
+## License
 
-### 3. Generate Release APK
-1. Create a `key.properties` file in the root directory with your keystore details:
-   ```properties
-   storeFile=release-key.jks
-   storePassword=YOUR_STORE_PASSWORD
-   keyAlias=YOUR_KEY_ALIAS
-   keyPassword=YOUR_KEY_PASSWORD
-   ```
-2. Run the release build:
-   * **Windows:**
-     ```powershell
-     .\gradlew.bat assembleRelease
-     ```
-   * **macOS / Linux:**
-     ```bash
-     ./gradlew assembleRelease
-     ```
-The signed release APK will be at:
-`app/build/outputs/apk/release/app-release.apk`
-
----
-
-## 📊 Star History
-
-<a href="https://www.star-history.com/?repos=solo12345689%2FDMXplay&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=solo12345689/DMXplay&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=solo12345689/DMXplay&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=solo12345689/DMXplay&type=date&legend=top-left" />
- </picture>
-</a>
-
----
-
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE).  
-You are free to use, fork, and modify this project, provided that proper credit and copyright notice to the original creator (**solo12345689**) are included in all copies or substantial portions of the software.
-
----
-
-<p align="center">
-  Made with ❤️ by <a href="https://github.com/solo12345689">solo12345689</a>
-</p>
+Licensed under the MIT License. See [LICENSE](LICENSE) for details.

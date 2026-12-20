@@ -113,10 +113,10 @@ fun WatchlistScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 16.dp)
+            modifier = Modifier.statusBarsPadding().padding(bottom = 16.dp)
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text("My Watchlist", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
@@ -155,8 +155,9 @@ fun WatchlistScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                                 )
                                 viewModel.selectSubject(subject)
                             }
-                            .background(ObsidianCard, RoundedCornerShape(8.dp))
-                            .padding(8.dp),
+                            .background(ObsidianCard, RoundedCornerShape(22.dp))
+                            .border(1.dp, BorderGlow.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                            .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
@@ -164,8 +165,8 @@ fun WatchlistScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                             contentDescription = movie.name,
                             contentScale = ContentScale.Crop, placeholder = androidx.compose.ui.graphics.painter.ColorPainter(androidx.compose.ui.graphics.Color.DarkGray), error = androidx.compose.ui.graphics.painter.ColorPainter(androidx.compose.ui.graphics.Color.DarkGray),
                             modifier = Modifier
-                                .size(width = 50.dp, height = 75.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .size(width = 56.dp, height = 82.dp)
+                                .clip(RoundedCornerShape(16.dp))
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -222,10 +223,10 @@ fun HistoryScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 16.dp)
+            modifier = Modifier.statusBarsPadding().padding(bottom = 16.dp)
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text("Continue Watching", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
@@ -250,8 +251,9 @@ fun HistoryScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(ObsidianCard, RoundedCornerShape(8.dp))
-                            .padding(8.dp)
+                            .background(ObsidianCard, RoundedCornerShape(22.dp))
+                            .border(1.dp, BorderGlow.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                            .padding(10.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -279,7 +281,7 @@ fun HistoryScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                                 contentScale = ContentScale.Crop, placeholder = androidx.compose.ui.graphics.painter.ColorPainter(androidx.compose.ui.graphics.Color.DarkGray), error = androidx.compose.ui.graphics.painter.ColorPainter(androidx.compose.ui.graphics.Color.DarkGray),
                                 modifier = Modifier
                                     .size(width = 60.dp, height = 90.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                             )
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -366,10 +368,9 @@ fun HistoryScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                                             )
                                         }
                                         IconButton(
-                                            onClick = { viewModel.deleteHistoryItem(epItem.id) },
-                                            modifier = Modifier.size(32.dp)
+                                            onClick = { viewModel.deleteHistoryItem(epItem.id) }
                                         ) {
-                                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = TextSecondary, modifier = Modifier.size(20.dp))
                                         }
                                     }
                                 }

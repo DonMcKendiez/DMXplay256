@@ -29,17 +29,17 @@ import com.example.data.local.MusicPlaylistTrackEntity
 import com.example.data.model.MusicTrack
 import com.example.music.MusicPlayerController
 
-val SpotifyGreen = Color(0xFF1DB954)
-val MusicSurfaceDark = Color(0xFF121212)
-val MusicCardDark = Color(0xFF1E1E24)
-const val ANYFILM_DOWNLOAD_URL = "https://dmxplay.pages.dev/"
+val MusicAccent = com.example.ui.theme.CyanAccent
+val MusicSurfaceDark = com.example.ui.theme.ObsidianDark
+val MusicCardDark = com.example.ui.theme.ObsidianCard
+const val DMXPLAY_DOWNLOAD_URL = "https://www.dmxplay.site/"
 
 fun shareMusicTrack(context: android.content.Context, track: MusicTrack) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(
             Intent.EXTRA_TEXT,
-            "Listening to ${track.title} by ${track.artist} on DMXplay\nDownload DMXplay: $ANYFILM_DOWNLOAD_URL"
+            "Listening to ${track.title} by ${track.artist} on DMXplay\nDownload DMXplay: $DMXPLAY_DOWNLOAD_URL"
         )
     }
     context.startActivity(Intent.createChooser(send, "Share track"))
@@ -142,7 +142,7 @@ fun MusicMiniPlayer(
                 Icon(
                     imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = "Like",
-                    tint = if (isLiked) SpotifyGreen else Color.White,
+                    tint = if (isLiked) MusicAccent else Color.White,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -202,7 +202,7 @@ fun MusicTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                color = if (isCurrent) SpotifyGreen else Color.White,
+                color = if (isCurrent) MusicAccent else Color.White,
                 fontSize = 15.sp,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -308,10 +308,10 @@ fun AddToPlaylistSheet(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.2f)),
+                            .background(MusicAccent.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Add, null, tint = SpotifyGreen)
+                        Icon(Icons.Filled.Add, null, tint = MusicAccent)
                     }
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -341,7 +341,7 @@ fun AddToPlaylistSheet(
                                 onCheckedChange = {
                                     MusicPlayerController.toggleTrackInPlaylist(context, pl.id, track, alreadyIn)
                                 },
-                                colors = CheckboxDefaults.colors(checkedColor = SpotifyGreen)
+                                colors = CheckboxDefaults.colors(checkedColor = MusicAccent)
                             )
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -377,7 +377,7 @@ fun CreatePlaylistDialog(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
-                    focusedBorderColor = SpotifyGreen,
+                    focusedBorderColor = MusicAccent,
                     unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
                 )
             )
@@ -385,7 +385,7 @@ fun CreatePlaylistDialog(
         confirmButton = {
             Button(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
+                colors = ButtonDefaults.buttonColors(containerColor = MusicAccent, contentColor = Color.Black)
             ) {
                 Text(confirmLabel, fontWeight = FontWeight.Bold)
             }

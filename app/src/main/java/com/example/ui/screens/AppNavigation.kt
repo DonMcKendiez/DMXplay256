@@ -10,6 +10,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -101,13 +102,13 @@ fun SplashScreen(
     var startAnimation by remember { mutableStateOf(false) }
     val alphaAnim by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 600),
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 280),
         label = "splash_fade_in"
     )
     val scaleAnim by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.85f,
+        targetValue = if (startAnimation) 1f else 0.90f,
         animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = 700,
+            durationMillis = 340,
             easing = androidx.compose.animation.core.FastOutSlowInEasing
         ),
         label = "splash_scale"
@@ -119,8 +120,8 @@ fun SplashScreen(
 
     LaunchedEffect(isReady) {
         val startTime = System.currentTimeMillis()
-        val minDisplayTimeMs = 7000L // Guaranteed minimum 7-8s display
-        val maxWaitTimeMs = 8500L    // Maximum safety timeout (8.5 seconds)
+        val minDisplayTimeMs = 750L  // Snappy startup display
+        val maxWaitTimeMs = 1800L    // Fast safety timeout
 
         while (isActive) {
             val elapsed = System.currentTimeMillis() - startTime
@@ -132,7 +133,7 @@ fun SplashScreen(
                 onFinish()
                 break
             }
-            delay(50L)
+            delay(40L)
         }
     }
 
@@ -142,14 +143,59 @@ fun SplashScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF140204),
+                        Color(0xFF0A1733),
                         ObsidianDark,
-                        Color(0xFF07080D)
+                        Color(0xFF040812)
                     )
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
+        // Subtle ANIMA-inspired angled dark-sapphire poster collage backdrop
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .rotate(-8f)
+                .scale(1.2f)
+                .alpha(0.32f),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val tileColors = listOf(
+                listOf(Color(0xFF142D5C), Color(0xFF0C1D3D)),
+                listOf(Color(0xFF0E294D), Color(0xFF091B36)),
+                listOf(Color(0xFF1A3A6E), Color(0xFF0E2042))
+            )
+            repeat(4) { rowIdx ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    repeat(3) { colIdx ->
+                        val pair = tileColors[(rowIdx + colIdx) % tileColors.size]
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Brush.linearGradient(pair))
+                                .border(1.dp, BorderGlow.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            ObsidianDark.copy(alpha = 0.72f),
+                            ObsidianDark.copy(alpha = 0.96f)
+                        )
+                    )
+                )
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -166,17 +212,17 @@ fun SplashScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Cinematic App Title
+            // App Wordmark
             Text(
                 text = buildAnnotatedString {
-                    append("ANY")
-                    withStyle(SpanStyle(color = Color(0xFFFF2A6D))) {
-                        append("FILM")
+                    append("DMX")
+                    withStyle(SpanStyle(color = CyanAccent)) {
+                        append("play")
                     }
                 },
-                fontSize = 24.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 3.sp,
+                letterSpacing = 2.sp,
                 color = TextPrimary
             )
 
@@ -248,7 +294,7 @@ fun LockoutScreen(viewModel: MovieViewModel) {
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF140204),
+                        Color(0xFF0A1733),
                         ObsidianDark
                     )
                 )
@@ -397,9 +443,9 @@ fun LockoutScreen(viewModel: MovieViewModel) {
 }
 
 @Composable
-fun TelegramJoinDialog(
+fun WhatsAppJoinDialog(
     onDismiss: () -> Unit,
-    telegramUrl: String = "https://t.me/DMXplayOfficial"
+    whatsAppUrl: String = com.example.data.preferences.PreferencesManager.WHATSAPP_CHANNEL_URL
 ) {
     val context = LocalContext.current
 
@@ -413,11 +459,12 @@ fun TelegramJoinDialog(
     ) {
         Card(
             modifier = Modifier
-                .fillMaxWidth(0.86f)
+                .fillMaxWidth(0.88f)
                 .wrapContentHeight(),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1D22)),
-            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+            colors = CardDefaults.cardColors(containerColor = ObsidianCard),
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceVariantDark)
         ) {
             Column(
                 modifier = Modifier
@@ -426,7 +473,6 @@ fun TelegramJoinDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // App Logo sitting cleanly on dark background
                 Image(
                     painter = painterResource(id = R.drawable.ic_app_logo),
                     contentDescription = "DMXplay Logo",
@@ -436,16 +482,15 @@ fun TelegramJoinDialog(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Title
                 Text(
                     text = buildAnnotatedString {
-                        append("Join the Any")
-                        withStyle(SpanStyle(color = Color(0xFFFF2A6D))) {
-                            append("Film")
+                        append("Join the DMX")
+                        withStyle(SpanStyle(color = CyanAccent)) {
+                            append("play")
                         }
-                        append(" Family")
+                        append(" Community")
                     },
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
@@ -453,10 +498,9 @@ fun TelegramJoinDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Subtitle / Description
                 Text(
-                    text = "Be a special member of our Telegram family \u2014 get early access, request titles, and hear about new features first.",
-                    color = Color(0xFFA6A6B0),
+                    text = "Follow our official WhatsApp Channel for new releases, title requests, app updates, and direct community announcements.",
+                    color = TextSecondary,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
                     textAlign = TextAlign.Center
@@ -464,14 +508,13 @@ fun TelegramJoinDialog(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Action Button: Join Telegram
                 Button(
                     onClick = {
                         try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(telegramUrl))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(whatsAppUrl))
                             context.startActivity(intent)
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Could not open Telegram: ${e.message}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Could not open WhatsApp: ${e.message}", Toast.LENGTH_SHORT).show()
                         }
                         onDismiss()
                     },
@@ -479,11 +522,12 @@ fun TelegramJoinDialog(
                         .fillMaxWidth()
                         .height(48.dp)
                         .background(
-                            brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF7C3AED), Color(0xFFE130CF))
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(ElectricBlue, CyanAccent)
                             ),
                             shape = RoundedCornerShape(12.dp)
-                        ),
+                        )
+                        .testTag("join_whatsapp_channel_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
                     contentPadding = PaddingValues()
@@ -493,16 +537,14 @@ fun TelegramJoinDialog(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Send,
-                            contentDescription = "Telegram",
+                            imageVector = Icons.Filled.Forum,
+                            contentDescription = "WhatsApp Channel",
                             tint = Color.White,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .rotate(-25f)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Join Telegram",
+                            text = "Join WhatsApp Channel",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -510,15 +552,15 @@ fun TelegramJoinDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Dismiss: Maybe later
                 TextButton(
-                    onClick = onDismiss
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
                         text = "Maybe later",
-                        color = Color(0xFF92929D),
+                        color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -654,7 +696,7 @@ fun ForceUpdateFullScreen(
                         try {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://dmxplay.pages.dev/")
+                                android.net.Uri.parse("https://www.dmxplay.site/")
                             ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
                             updateSiteContext.startActivity(intent)
                         } catch (_: Exception) {}
@@ -732,9 +774,10 @@ fun AppUpdateDialog(
             modifier = Modifier
                 .fillMaxWidth(0.86f)
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F24)),
-            elevation = CardDefaults.cardElevation(defaultElevation = 14.dp)
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = SapphireElevated),
+            elevation = CardDefaults.cardElevation(defaultElevation = 14.dp),
+            border = BorderStroke(1.dp, BorderGlow)
         ) {
             Column(
                 modifier = Modifier
@@ -746,13 +789,13 @@ fun AppUpdateDialog(
                 Box(
                     modifier = Modifier
                         .size(64.dp)
-                        .background(Color(0xFF0EA2DE).copy(alpha = 0.15f), shape = CircleShape),
+                        .background(CyanAccent.copy(alpha = 0.16f), shape = CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.SystemUpdate,
                         contentDescription = "Update",
-                        tint = Color(0xFF0EA2DE),
+                        tint = CyanAccent,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -832,7 +875,7 @@ fun AppUpdateDialog(
                             .fillMaxWidth()
                             .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA2DE))
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Download,
@@ -857,7 +900,7 @@ fun AppUpdateDialog(
                             try {
                                 val intent = android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("https://dmxplay.pages.dev/")
+                                    android.net.Uri.parse("https://www.dmxplay.site/")
                                 ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
                                 updateSiteContext.startActivity(intent)
                             } catch (_: Exception) {}
@@ -908,18 +951,72 @@ fun MainContent(viewModel: MovieViewModel) {
 
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("app_settings_prefs", android.content.Context.MODE_PRIVATE) }
-    val lastShownMillis = remember { prefs.getLong("last_telegram_prompt_timestamp", 0L) }
+    val lastShownMillis = remember { prefs.getLong("last_whatsapp_prompt_timestamp", 0L) }
     val cooldownPeriodMillis = 168L * 60 * 60 * 1000 // 168 hours (7 days)
-    val shouldPromptTelegram = remember { (System.currentTimeMillis() - lastShownMillis) >= cooldownPeriodMillis }
-    var showTelegramDialog by rememberSaveable { mutableStateOf(shouldPromptTelegram) }
+    val shouldPromptWhatsApp = remember { (System.currentTimeMillis() - lastShownMillis) >= cooldownPeriodMillis }
+    var showWhatsAppDialog by rememberSaveable { mutableStateOf(shouldPromptWhatsApp) }
     var lastBackPressTime by remember { mutableStateOf(0L) }
+    var isBottomBarVisible by remember { mutableStateOf(true) }
+
+    val coroutineScopeMain = rememberCoroutineScope()
+    val locationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        coroutineScopeMain.launch {
+            com.example.util.UserSignalsAndRegionManager.detectRegion(context, forceGps = granted)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        com.example.data.repository.ProgrammeTrackerStore.ensureLoaded(context)
+        com.example.util.UserSignalsAndRegionManager.init(context)
+        if (com.example.util.UserSignalsAndRegionManager.shouldPromptGpsOnFirstLaunch(context)) {
+            com.example.util.UserSignalsAndRegionManager.markGpsPromptShown(context)
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                    android.Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+        } else {
+            com.example.util.UserSignalsAndRegionManager.detectRegion(context, forceGps = false)
+        }
+    }
+
+    LaunchedEffect(activeTab) {
+        isBottomBarVisible = true
+    }
+
+    val nestedScrollConnection = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): Offset {
+                if (available.y < -12f) {
+                    isBottomBarVisible = false
+                } else if (available.y > 12f) {
+                    isBottomBarVisible = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     // Back navigation across tabs
-    BackHandler(enabled = activeTab == "manage_categories" || activeTab == "history") {
+    BackHandler(enabled = activeTab == "manage_categories" || activeTab == "history" || activeTab == "inbox" || activeTab == "watchlist") {
         activeTab = "settings"
     }
 
-    BackHandler(enabled = activeTab != "home" && activeTab != "manage_categories" && activeTab != "history") {
+    BackHandler(
+        enabled = activeTab != "home" &&
+            activeTab != "manage_categories" &&
+            activeTab != "history" &&
+            activeTab != "inbox" &&
+            activeTab != "watchlist"
+    ) {
         activeTab = "home"
     }
 
@@ -935,6 +1032,7 @@ fun MainContent(viewModel: MovieViewModel) {
             viewModel.selectedSubject == null &&
             viewModel.playInfo == null &&
             viewModel.playingDownloadedFile == null &&
+            !viewModel.showSubscriptionScreen &&
             !viewModel.isPlaybackLoading
     ) {
         val currentTime = System.currentTimeMillis()
@@ -952,133 +1050,123 @@ fun MainContent(viewModel: MovieViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val historyItems by viewModel.historyList.collectAsState()
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ObsidianDark)) {
+        val isWideScreen = maxWidth >= 600.dp
         val showMusicShell = viewModel.isMusic && activeTab != "settings" && !isForceUpdateActive
         if (viewModel.isMusic && activeTab == "settings") {
             BackHandler { activeTab = "home" }
         }
-        Scaffold(
-            bottomBar = {
-                if (!showMusicShell && viewModel.playInfo == null && viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying) {
-                    NavigationBar(
-                        containerColor = ObsidianDark,
-                        tonalElevation = 8.dp
-                    ) {
-                        if (!isForceUpdateActive) {
-                            NavigationBarItem(
-                                selected = activeTab == "home",
-                                onClick = { activeTab = "home" },
-                                icon = { Icon(if (activeTab == "home") Icons.Filled.Home else Icons.Outlined.Home, contentDescription = "Home") },
-                                label = { Text("Home", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_home")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == "search",
-                                onClick = { activeTab = "search" },
-                                icon = { Icon(if (activeTab == "search") Icons.Filled.Search else Icons.Outlined.Search, contentDescription = "Search") },
-                                label = { Text("Search", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_search")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == "livetv",
-                                onClick = { activeTab = "livetv" },
-                                icon = { Icon(if (activeTab == "livetv") Icons.Filled.LiveTv else Icons.Outlined.LiveTv, contentDescription = "Live TV") },
-                                label = { Text("Live TV", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_livetv")
-                            )
-                        }
+        val canShowNav = !showMusicShell && viewModel.playInfo == null &&
+            viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying &&
+            !viewModel.showSubscriptionScreen && activeTab != "ai" && activeTab != "inbox"
 
-                        NavigationBarItem(
-                            selected = activeTab == "download",
-                            onClick = { activeTab = "download" },
-                            icon = { Icon(if (activeTab == "download") Icons.Filled.Download else Icons.Outlined.Download, contentDescription = "Download") },
-                            label = { Text("Download", fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = CinematicRed,
-                                selectedTextColor = CinematicRed,
-                                indicatorColor = ObsidianCard,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary
-                            ),
-                            modifier = Modifier.testTag("nav_download")
+        Row(modifier = Modifier.fillMaxSize()) {
+            // PrimeVision-inspired dark-sapphire sidebar for tablets & wide displays
+            if (isWideScreen && canShowNav) {
+                TabletSidebarRail(
+                    activeTab = activeTab,
+                    isForceUpdateActive = isForceUpdateActive,
+                    historyItems = historyItems,
+                    onSelectTab = { activeTab = it },
+                    onResumeItem = { entry ->
+                        viewModel.selectSubject(
+                            MovieSubject(
+                                id = entry.subjectId,
+                                name = entry.name,
+                                poster = entry.poster,
+                                isTvShow = entry.isTvShow
+                            )
                         )
+                    }
+                )
+            }
 
-                        if (!isForceUpdateActive) {
-                            NavigationBarItem(
-                                selected = activeTab == "settings",
-                                onClick = { activeTab = "settings" },
-                                icon = { Icon(if (activeTab == "settings") Icons.Filled.Settings else Icons.Outlined.Settings, contentDescription = "Settings") },
-                                label = { Text("Settings", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_settings")
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .nestedScroll(nestedScrollConnection)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (showMusicShell) {
+                        com.example.ui.music.MusicRootShell(
+                            movieViewModel = viewModel,
+                            onOpenSettings = { activeTab = "settings" }
+                        )
+                    } else {
+                        when (activeTab) {
+                            "home" -> HomeScreen(
+                                viewModel = viewModel,
+                                onNavigateToLiveTv = { activeTab = "livetv" },
+                                onNavigateToAi = { activeTab = "ai" },
+                                onNavigateToSearch = { activeTab = "search" },
+                                onNavigateToHistory = { activeTab = "history" },
+                                onNavigateToWatchlist = { activeTab = "watchlist" },
+                                onNavigateToMusic = {
+                                    viewModel.switchProvider(com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC)
+                                    activeTab = "home"
+                                }
+                            )
+                            "search" -> SearchScreen(viewModel)
+                            "ai" -> AiAssistantScreen(
+                                onSearchTitle = { q ->
+                                    viewModel.searchQuery = q
+                                    viewModel.searchMovies(q, immediate = true)
+                                    activeTab = "search"
+                                },
+                                onOpenMusicQuery = { _ ->
+                                    viewModel.switchProvider(com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC)
+                                    activeTab = "home"
+                                },
+                                onBack = { activeTab = "home" }
+                            )
+                            "livetv" -> LiveTvScreen(viewModel)
+                            "watchlist" -> WatchlistScreen(
+                                viewModel,
+                                onBack = { activeTab = "settings" }
+                            )
+                            "download" -> DownloadScreen(viewModel)
+                            "inbox" -> EncryptedInboxScreen(
+                                onBack = { activeTab = "settings" }
+                            )
+                            "settings" -> SettingsScreen(
+                                viewModel,
+                                onNavigateToHistory = { activeTab = "history" },
+                                onNavigateToWatchlist = { activeTab = "watchlist" },
+                                onNavigateToManageCategories = { activeTab = "manage_categories" },
+                                onNavigateToInbox = { activeTab = "inbox" }
+                            )
+                            "manage_categories" -> ManageCategoriesScreen(
+                                viewModel,
+                                onBack = { activeTab = "settings" }
+                            )
+                            "history" -> HistoryScreen(
+                                viewModel,
+                                onBack = { activeTab = "settings" }
                             )
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(if (viewModel.isLiveTvPlaying || showMusicShell) PaddingValues(0.dp) else innerPadding)
-            ) {
-                if (showMusicShell) {
-                    com.example.ui.music.MusicRootShell(
-                        movieViewModel = viewModel,
-                        onOpenSettings = { activeTab = "settings" }
-                    )
-                } else {
-                when (activeTab) {
-                    "home" -> HomeScreen(viewModel)
-                    "search" -> SearchScreen(viewModel)
-                    "livetv" -> LiveTvScreen(viewModel)
-                    "watchlist" -> WatchlistScreen(
-                        viewModel,
-                        onBack = { activeTab = "settings" }
-                    )
-                    "download" -> DownloadScreen(viewModel)
-                    "settings" -> SettingsScreen(
-                        viewModel, 
-                        onNavigateToHistory = { activeTab = "history" },
-                        onNavigateToWatchlist = { activeTab = "watchlist" },
-                        onNavigateToManageCategories = { activeTab = "manage_categories" }
-                    )
-                    "manage_categories" -> ManageCategoriesScreen(
-                        viewModel,
-                        onBack = { activeTab = "settings" }
-                    )
-                    "history" -> HistoryScreen(
-                        viewModel,
-                        onBack = { activeTab = "settings" }
-                    )
-                }
+
+                // Floating glassmorphic pill bottom navigation bar for phones (auto-hides on scroll)
+                if (!isWideScreen) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = canShowNav && isBottomBarVisible,
+                        enter = slideInVertically(initialOffsetY = { it + 48 }, animationSpec = tween(220)) + fadeIn(tween(180)),
+                        exit = slideOutVertically(targetOffsetY = { it + 48 }, animationSpec = tween(220)) + fadeOut(tween(180)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                    ) {
+                        FloatingPillBottomBar(
+                            activeTab = activeTab,
+                            isForceUpdateActive = isForceUpdateActive,
+                            onSelectTab = { activeTab = it }
+                        )
+                    }
                 }
             }
         }
@@ -1119,7 +1207,19 @@ fun MainContent(viewModel: MovieViewModel) {
             }
         }
 
-        // Support Unlock Dialog (for Castle & AniFam 12-hour pass)
+        // Subscription Screen overlay
+        AnimatedVisibility(
+            visible = viewModel.showSubscriptionScreen,
+            enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(280)),
+            exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(260))
+        ) {
+            SubscriptionScreen(
+                viewModel = viewModel,
+                onBack = { viewModel.showSubscriptionScreen = false }
+            )
+        }
+
+        // Provider Unlock Dialog (3 rewarded ads for 6-hour pass, free for Premium)
         if (viewModel.showSupportDialog) {
             SupportUnlockDialog(
                 viewModel = viewModel,
@@ -1176,14 +1276,14 @@ fun MainContent(viewModel: MovieViewModel) {
             }
         }
 
-        // Telegram Channel Welcome Popup on App Open (168-hour cooldown)
-        if (showTelegramDialog && viewModel.playInfo == null && updateInfo == null) {
-            TelegramJoinDialog(
+        // WhatsApp Channel Welcome Popup on App Open (168-hour cooldown)
+        if (showWhatsAppDialog && viewModel.playInfo == null && updateInfo == null && !viewModel.showSubscriptionScreen) {
+            WhatsAppJoinDialog(
                 onDismiss = {
-                    prefs.edit().putLong("last_telegram_prompt_timestamp", System.currentTimeMillis()).apply()
-                    showTelegramDialog = false
+                    prefs.edit().putLong("last_whatsapp_prompt_timestamp", System.currentTimeMillis()).apply()
+                    showWhatsAppDialog = false
                 },
-                telegramUrl = "https://t.me/DMXplayOfficial"
+                whatsAppUrl = com.example.data.preferences.PreferencesManager.WHATSAPP_CHANNEL_URL
             )
         }
     }
@@ -1196,7 +1296,7 @@ fun Modifier.shimmerEffect(): Modifier = composed {
         initialValue = -2 * size.width.toFloat(),
         targetValue = 2 * size.width.toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
+            animation = tween(700, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmer_offset"
@@ -1205,9 +1305,9 @@ fun Modifier.shimmerEffect(): Modifier = composed {
     background(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF1E1E22),
-                Color(0xFF2E2E32),
-                Color(0xFF1E1E22),
+                Color(0xFF0C1629),
+                Color(0xFF1A2F52),
+                Color(0xFF0C1629),
             ),
             start = Offset(startOffsetX, 0f),
             end = Offset(startOffsetX + size.width.toFloat(), size.height.toFloat())
@@ -1299,7 +1399,7 @@ fun DashboardShimmerScreen() {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(165.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .shimmerEffect()
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1307,7 +1407,7 @@ fun DashboardShimmerScreen() {
                                 modifier = Modifier
                                     .fillMaxWidth(0.8f)
                                     .height(14.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .clip(RoundedCornerShape(6.dp))
                                     .shimmerEffect()
                             )
                         }
@@ -1326,8 +1426,8 @@ fun DashboardShimmerScreen() {
                     Box(
                         modifier = Modifier
                             .width(90.dp)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(18.dp))
                             .shimmerEffect()
                     )
                 }
@@ -1351,7 +1451,7 @@ fun DashboardShimmerScreen() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(150.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .shimmerEffect()
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -1359,7 +1459,7 @@ fun DashboardShimmerScreen() {
                             modifier = Modifier
                                 .fillMaxWidth(0.7f)
                                 .height(14.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .shimmerEffect()
                         )
                     }
@@ -1368,3 +1468,252 @@ fun DashboardShimmerScreen() {
         }
     }
 }
+
+private data class NavTabItem(
+    val id: String,
+    val label: String,
+    val filledIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    val outlinedIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    val tag: String
+)
+
+@Composable
+private fun FloatingPillBottomBar(
+    activeTab: String,
+    isForceUpdateActive: Boolean,
+    onSelectTab: (String) -> Unit
+) {
+    val items = remember(isForceUpdateActive) {
+        if (isForceUpdateActive) {
+            listOf(
+                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download")
+            )
+        } else {
+            listOf(
+                NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+                NavTabItem("search", "Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+                NavTabItem("ai", "AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai"),
+                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download"),
+                NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+            )
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = GlassPillSurface,
+        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.85f)),
+        shadowElevation = 16.dp,
+        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val selected = activeTab == item.id
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                Brush.linearGradient(listOf(ElectricBlue, CyanAccent))
+                            } else {
+                                Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
+                        )
+                        .clickable { onSelectTab(item.id) }
+                        .testTag(item.tag)
+                ) {
+                    Icon(
+                        imageVector = if (selected) item.filledIcon else item.outlinedIcon,
+                        contentDescription = item.label,
+                        tint = if (selected) Color.White else TextSecondary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletSidebarRail(
+    activeTab: String,
+    isForceUpdateActive: Boolean,
+    historyItems: List<HistoryEntity>,
+    onSelectTab: (String) -> Unit,
+    onResumeItem: (HistoryEntity) -> Unit
+) {
+    val items = remember(isForceUpdateActive) {
+        if (isForceUpdateActive) {
+            listOf(
+                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download")
+            )
+        } else {
+            listOf(
+                NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+                NavTabItem("search", "Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+                NavTabItem("ai", "DMX AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai"),
+                NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
+                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download"),
+                NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
+                NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+            )
+        }
+    }
+    val recentWatching = remember(historyItems) {
+        historyItems.distinctBy { it.subjectId }.take(3)
+    }
+
+    Surface(
+        color = Color(0xFF081122),
+        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .width(236.dp)
+            .fillMaxHeight()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 18.dp)
+        ) {
+            // Brand header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_app_logo),
+                    contentDescription = "DMXplay Logo",
+                    modifier = Modifier.size(34.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = buildAnnotatedString {
+                        append("DMX")
+                        withStyle(SpanStyle(color = CyanAccent)) { append("play") }
+                    },
+                    color = TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Primary destinations
+            items.forEach { item ->
+                val selected = activeTab == item.id
+                Surface(
+                    onClick = { onSelectTab(item.id) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) ElectricBlue.copy(alpha = 0.22f) else Color.Transparent,
+                    border = if (selected) BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 2.dp)
+                        .testTag(item.tag)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.filledIcon else item.outlinedIcon,
+                            contentDescription = item.label,
+                            tint = if (selected) CyanAccent else TextSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = item.label,
+                            color = if (selected) TextPrimary else TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // PrimeVision-style Continue Watching mini-list
+            if (recentWatching.isNotEmpty() && !isForceUpdateActive) {
+                HorizontalDivider(color = BorderGlow.copy(alpha = 0.45f), modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = "Continue Watching",
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                )
+                recentWatching.forEach { entry ->
+                    Surface(
+                        onClick = { onResumeItem(entry) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = SapphireElevated.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = entry.poster,
+                                contentDescription = entry.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 40.dp, height = 46.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.name,
+                                    color = TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (entry.isTvShow) "S${entry.season} • Ep ${entry.episode}" else "Resume",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(ElectricBlue.copy(alpha = 0.25f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Resume ${entry.name}",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

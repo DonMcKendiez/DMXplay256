@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.MusicTrack
 import com.example.music.MusicPlayerController
 import com.example.music.RepeatMode
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -61,6 +62,10 @@ fun MusicFullPlayerScreen(
 
     var lyricsExpanded by remember(current.id) { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var showEqSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var isDownloadingAudio by remember { mutableStateOf(false) }
+    val playerScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     val palettes = remember {
@@ -198,7 +203,7 @@ fun MusicFullPlayerScreen(
                         Icon(
                             imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "Like",
-                            tint = if (isLiked) SpotifyGreen else Color.White,
+                            tint = if (isLiked) MusicAccent else Color.White,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -213,7 +218,7 @@ fun MusicFullPlayerScreen(
                 }
             }
 
-            // Seekbar (Spotify-style thin track + circular green thumb)
+            // Playback Seekbar
             item {
                 val safeDuration = durationMs.coerceAtLeast(1L)
                 var draggingPos by remember(current.id) { mutableStateOf<Float?>(null) }
@@ -264,7 +269,7 @@ fun MusicFullPlayerScreen(
                                 .fillMaxWidth(sliderVal)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(SpotifyGreen)
+                                .background(MusicAccent)
                         )
                         // Circular thumb
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -275,7 +280,7 @@ fun MusicFullPlayerScreen(
                                     .offset(x = offsetX)
                                     .size(thumbSize)
                                     .clip(CircleShape)
-                                    .background(SpotifyGreen)
+                                    .background(MusicAccent)
                             )
                         }
                     }
@@ -310,7 +315,7 @@ fun MusicFullPlayerScreen(
                         Icon(
                             imageVector = Icons.Filled.Shuffle,
                             contentDescription = "Shuffle",
-                            tint = if (shuffleEnabled) SpotifyGreen else Color.White.copy(alpha = 0.75f),
+                            tint = if (shuffleEnabled) MusicAccent else Color.White.copy(alpha = 0.75f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -349,31 +354,64 @@ fun MusicFullPlayerScreen(
                         Icon(
                             imageVector = if (repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                             contentDescription = "Repeat",
-                            tint = if (repeatMode != RepeatMode.OFF) SpotifyGreen else Color.White.copy(alpha = 0.75f),
+                            tint = if (repeatMode != RepeatMode.OFF) MusicAccent else Color.White.copy(alpha = 0.75f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
 
-            // Utility row: Cast/Devices, Share, Queue
+            // Utility row: EQ, Queue, Download Audio, Share, Add to Playlist
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 10.dp),
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = {
-                        try {
-                            context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS))
-                        } catch (_: Exception) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { showEqSheet = true }) {
+                            Icon(Icons.Filled.Equalizer, contentDescription = "Equalizer", tint = com.example.ui.theme.CyanAccent, modifier = Modifier.size(22.dp))
                         }
-                    }) {
-                        Icon(Icons.Filled.Devices, contentDescription = "Devices", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(22.dp))
+                        IconButton(onClick = { showQueueSheet = true }) {
+                            Icon(Icons.Filled.QueueMusic, contentDescription = "Queue", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(
+                            enabled = !isDownloadingAudio,
+                            onClick = {
+                                val directUrl = current.streamUrl
+                                if (directUrl.isNullOrBlank()) {
+                                    android.widget.Toast.makeText(context, "Stream is still resolving. Try again in a moment.", android.widget.Toast.LENGTH_SHORT).show()
+                                    return@IconButton
+                                }
+                                playerScope.launch {
+                                    isDownloadingAudio = true
+                                    val res = com.example.music.LocalMediaScanner.downloadAudioToDownloads(context, current.title, directUrl)
+                                    isDownloadingAudio = false
+                                    res.onSuccess { path ->
+                                        android.widget.Toast.makeText(context, "Saved to $path", android.widget.Toast.LENGTH_LONG).show()
+                                    }.onFailure { err ->
+                                        android.widget.Toast.makeText(context, "Download failed: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            if (isDownloadingAudio) {
+                                CircularProgressIndicator(color = com.example.ui.theme.CyanAccent, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Download, contentDescription = "Download Audio", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(22.dp))
+                            }
+                        }
                     }
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS))
+                            } catch (_: Exception) {}
+                        }) {
+                            Icon(Icons.Filled.Devices, contentDescription = "Devices", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(21.dp))
+                        }
                         IconButton(onClick = { shareMusicTrack(context, current) }) {
                             Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
                         }
@@ -497,6 +535,13 @@ fun MusicFullPlayerScreen(
                     )
                 }
             }
+        }
+
+        if (showEqSheet) {
+            EqualizerBottomSheet(onDismiss = { showEqSheet = false })
+        }
+        if (showQueueSheet) {
+            MusicQueueBottomSheet(onDismiss = { showQueueSheet = false })
         }
     }
 }

@@ -9,13 +9,21 @@ import com.example.data.network.AniFamRetrofitClient
 import com.example.data.network.CastleNetworkClient
 import com.example.data.network.GetListRequest
 import com.example.data.network.MovieBoxApi
+import com.example.data.network.MovieBoxLocalRouter
 import com.example.data.network.MxPlayerNetworkClient
+import com.example.data.network.TmdbOttService
 import com.example.data.preferences.PreferencesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+
+data class CategoryFeedResult(
+    val sections: List<CategorySection> = emptyList(),
+    val items: List<MovieSubject> = emptyList(),
+    val fromFallback: Boolean = false
+)
 
 class MovieRepository(
     private val api: MovieBoxApi,
@@ -27,7 +35,8 @@ class MovieRepository(
     val history: Flow<List<HistoryEntity>> = dao.getAllHistory()
 
     suspend fun insertFavorite(favorite: FavoriteEntity) = withContext(Dispatchers.IO) {
-        dao.insertFavorite(favorite)
+        val uid = prefs?.activeUserId ?: PreferencesManager.GUEST_USER_ID
+        dao.insertFavorite(favorite.copy(ownerUserId = uid))
     }
 
     suspend fun deleteFavorite(id: String) = withContext(Dispatchers.IO) {
@@ -35,7 +44,8 @@ class MovieRepository(
     }
 
     suspend fun syncFavorites(favorites: List<FavoriteEntity>) = withContext(Dispatchers.IO) {
-        dao.syncFavorites(favorites)
+        val uid = prefs?.activeUserId ?: PreferencesManager.GUEST_USER_ID
+        dao.syncFavorites(favorites.map { it.copy(ownerUserId = uid) })
     }
 
     fun isFavorite(id: String): Flow<Boolean> = dao.isFavorite(id)
@@ -44,7 +54,8 @@ class MovieRepository(
     }
 
     suspend fun insertHistory(history: HistoryEntity) = withContext(Dispatchers.IO) {
-        dao.insertHistory(history)
+        val uid = prefs?.activeUserId ?: PreferencesManager.GUEST_USER_ID
+        dao.insertHistory(history.copy(ownerUserId = uid))
     }
 
     suspend fun deleteHistory(id: String) = withContext(Dispatchers.IO) {
@@ -265,9 +276,9 @@ class MovieRepository(
         defaultAniFamGenres
     }
 
-    suspend fun getTrending(page: Int = 1, pageSize: Int = 20): List<MovieSubject> = withContext(Dispatchers.IO) {
+    suspend fun getTrending(page: Int = 1, pageSize: Int = 20, forceNetwork: Boolean = false): List<MovieSubject> = withContext(Dispatchers.IO) {
         val providerKey = providerCacheKey
-        val cached = if (page == 1) getCachedTrending() else emptyList()
+        val cached = if (page == 1 && !forceNetwork) getCachedTrending() else emptyList()
         if (isMxPlayer) {
             try {
                 val homeSec = getCategorySections(0, 1)
@@ -306,8 +317,9 @@ class MovieRepository(
                 cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
             }
         } else {
-            try {
-                val response = retryWithBackoff { api.getTrending(page, pageSize) }
+            val bypassHeader = if (forceNetwork) "true" else null
+            val movieBoxItems = try {
+                val response = retryWithBackoff { api.getTrending(page, pageSize, bypassHeader) }
                 val list = response.data?.let { data ->
                     if (data.list.isNotEmpty()) data.list else data.items
                 } ?: emptyList()
@@ -318,12 +330,158 @@ class MovieRepository(
                     }
                     list
                 } else {
-                    cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
+                    emptyList()
                 }
-            } catch (e: Exception) {
-                cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (movieBoxItems.isNotEmpty()) return@withContext movieBoxItems
+            if (cached.isNotEmpty()) return@withContext cached
+            memoryTrendingCache[providerKey]?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+
+            // Silent fallback to Castle / TMDB without poisoning MovieBox cache
+            try {
+                val castleSecs = CastleNetworkClient.getCategorySections(0, 1)
+                val castleItems = castleSecs.firstOrNull { it.type == "BANNER" }?.items?.takeIf { it.isNotEmpty() }
+                    ?: castleSecs.firstOrNull()?.items.orEmpty()
+                if (castleItems.isNotEmpty()) return@withContext castleItems.take(pageSize)
+            } catch (_: Exception) {}
+
+            try {
+                val netflix = TmdbOttService.movieBoxPlatforms.firstOrNull()
+                if (netflix != null) {
+                    val tmdb = TmdbOttService.getPopularShows(netflix)
+                    if (tmdb.isNotEmpty()) return@withContext tmdb.take(pageSize)
+                }
+            } catch (_: Exception) {}
+
+            emptyList()
+        }
+    }
+
+    fun forceRefreshMovieBoxMirrors() {
+        try {
+            val ctx = prefs?.context ?: return
+            MovieBoxLocalRouter.getInstance(ctx).forceRefreshMirrors()
+        } catch (_: Exception) {}
+    }
+
+    private suspend fun buildFallbackCategoryFeed(categoryId: Int, page: Int): CategoryFeedResult {
+        val castleTabId = when (categoryId) {
+            0, 1 -> 0
+            2 -> 2
+            5 -> 1
+            8 -> 5
+            18 -> 1
+            else -> 0
+        }
+        try {
+            val castleSections = CastleNetworkClient.getCategorySections(castleTabId, page)
+            val castleItems = castleSections.flatMap { it.items }
+            if (castleSections.isNotEmpty() && castleItems.isNotEmpty()) {
+                return CategoryFeedResult(sections = castleSections, items = castleItems, fromFallback = true)
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val netflix = TmdbOttService.movieBoxPlatforms.firstOrNull { it.id == "netflix" }
+                ?: TmdbOttService.movieBoxPlatforms.firstOrNull()
+            val prime = TmdbOttService.movieBoxPlatforms.firstOrNull { it.id == "prime" }
+            val fallbackSections = mutableListOf<CategorySection>()
+            if (netflix != null) {
+                val shows = TmdbOttService.getPopularShows(netflix)
+                if (shows.isNotEmpty()) {
+                    fallbackSections.add(CategorySection(title = "Popular Series", type = "SUBJECTS_SERIES", items = shows))
+                }
+                val genreItems = when (categoryId) {
+                    8 -> TmdbOttService.getGenreContent(netflix, 16, isTv = true)
+                    else -> TmdbOttService.getGenreContent(netflix, 28, isTv = false)
+                }
+                if (genreItems.isNotEmpty()) {
+                    val label = if (categoryId == 8) "Anime & Animation" else "Trending Movies"
+                    fallbackSections.add(CategorySection(title = label, type = "SUBJECTS_MOVIE", items = genreItems))
+                }
+            }
+            if (prime != null && fallbackSections.size < 2) {
+                val primeShows = TmdbOttService.getPopularShows(prime)
+                if (primeShows.isNotEmpty()) {
+                    fallbackSections.add(CategorySection(title = "Featured Picks", type = "SUBJECTS_MOVIE", items = primeShows))
+                }
+            }
+            val items = fallbackSections.flatMap { it.items }
+            if (items.isNotEmpty()) {
+                return CategoryFeedResult(sections = fallbackSections, items = items, fromFallback = true)
+            }
+        } catch (_: Exception) {}
+
+        return CategoryFeedResult(emptyList(), emptyList(), fromFallback = true)
+    }
+
+    suspend fun getCategoryFeed(
+        categoryId: Int,
+        page: Int = 1,
+        pageSize: Int = 50,
+        forceNetwork: Boolean = false
+    ): CategoryFeedResult = withContext(Dispatchers.IO) {
+        if (isMxPlayer || isCastle || isAniFam) {
+            val sections = getCategorySections(categoryId, page, pageSize)
+            val items = sections.flatMap { it.items }
+            return@withContext CategoryFeedResult(sections = sections, items = items, fromFallback = false)
+        }
+
+        val providerKey = providerCacheKey
+        val cacheKey = "${providerKey}_$categoryId"
+        val bypassHeader = if (forceNetwork) "true" else null
+
+        val liveResult = try {
+            val response = retryWithBackoff { api.getList(GetListRequest(categoryId, page, pageSize), bypassHeader) }
+            val sections = response.data?.sections ?: emptyList()
+            val list = response.data?.let { data ->
+                if (data.list.isNotEmpty()) data.list else data.items
+            } ?: emptyList()
+            val items = if (list.isNotEmpty()) list else sections.flatMap { it.items }
+            if ((response.code == 200 || response.code == 0) && (sections.isNotEmpty() || items.isNotEmpty())) {
+                val effectiveSections = if (sections.isNotEmpty()) sections else listOf(
+                    CategorySection(title = "Featured", type = "SUBJECTS_MOVIE", items = items)
+                )
+                if (page == 1) {
+                    memorySectionsCache[cacheKey] = effectiveSections
+                    memoryCategoryCache[cacheKey] = items
+                    saveSectionsToDisk(cacheKey, effectiveSections)
+                    saveMoviesToDisk(cacheKey, items)
+                }
+                CategoryFeedResult(sections = effectiveSections, items = items, fromFallback = false)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        if (liveResult != null) return@withContext liveResult
+
+        // Use valid cached MovieBox data if available before falling back to secondary providers
+        if (page == 1) {
+            val cachedSec = getCachedCategorySections(categoryId)
+            val cachedList = getCachedCategoryList(categoryId)
+            if (cachedSec.isNotEmpty() || cachedList.isNotEmpty()) {
+                val items = if (cachedList.isNotEmpty()) cachedList else cachedSec.flatMap { it.items }
+                return@withContext CategoryFeedResult(sections = cachedSec, items = items, fromFallback = false)
+            }
+        } else {
+            val memSec = memorySectionsCache[cacheKey].orEmpty()
+            val memList = memoryCategoryCache[cacheKey].orEmpty()
+            if (memSec.isNotEmpty() || memList.isNotEmpty()) {
+                return@withContext CategoryFeedResult(
+                    sections = memSec,
+                    items = memList.ifEmpty { memSec.flatMap { it.items } },
+                    fromFallback = false
+                )
             }
         }
+
+        // Instant live fallback (Castle → TMDB) while flagging fromFallback so ViewModel retries MovieBox silently
+        buildFallbackCategoryFeed(categoryId, page)
     }
 
     suspend fun getPlaylistContent(
@@ -527,21 +685,7 @@ class MovieRepository(
                 cached
             }
         } else {
-            try {
-                val response = retryWithBackoff { api.getList(GetListRequest(categoryId, page, pageSize)) }
-                val sections = response.data?.sections ?: emptyList()
-                if ((response.code == 200 || response.code == 0) && sections.isNotEmpty()) {
-                    if (page == 1) {
-                        memorySectionsCache[cacheKey] = sections
-                        saveSectionsToDisk(cacheKey, sections)
-                    }
-                    sections
-                } else {
-                    cached
-                }
-            } catch (e: Exception) {
-                cached
-            }
+            getCategoryFeed(categoryId, page, pageSize, forceNetwork = false).sections
         }
     }
 
@@ -560,28 +704,7 @@ class MovieRepository(
                 cached
             }
         } else {
-            try {
-                val response = retryWithBackoff { api.getList(GetListRequest(categoryId, page, pageSize)) }
-                val sections = response.data?.sections ?: emptyList()
-                if (sections.isNotEmpty() && page == 1) {
-                    memorySectionsCache[cacheKey] = sections
-                    saveSectionsToDisk(cacheKey, sections)
-                }
-                val list = response.data?.let { data ->
-                    if (data.list.isNotEmpty()) data.list else data.items
-                } ?: emptyList()
-                if ((response.code == 200 || response.code == 0) && list.isNotEmpty()) {
-                    if (page == 1) {
-                        memoryCategoryCache[cacheKey] = list
-                        saveMoviesToDisk(cacheKey, list)
-                    }
-                    list
-                } else {
-                    cached
-                }
-            } catch (e: Exception) {
-                cached
-            }
+            getCategoryFeed(categoryId, page, pageSize, forceNetwork = false).items
         }
     }
 

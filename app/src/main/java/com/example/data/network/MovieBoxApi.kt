@@ -57,7 +57,8 @@ interface MovieBoxApi {
     @GET("wefeed-mobile-bff/subject-api/trending/v2")
     suspend fun getTrending(
         @Query("page") page: Int,
-        @Query("pageSize") pageSize: Int
+        @Query("pageSize") pageSize: Int,
+        @Header("X-Bypass-Cache") bypassCache: String? = null
     ): HomeListResponse
 
     @GET("wefeed-mobile-bff/tab/ranking-list")
@@ -89,7 +90,8 @@ interface MovieBoxApi {
 
     @POST("home/v2/get-list")
     suspend fun getList(
-        @Body request: GetListRequest
+        @Body request: GetListRequest,
+        @Header("X-Bypass-Cache") bypassCache: String? = null
     ): HomeListResponse
 
     @POST("login")
@@ -280,6 +282,7 @@ class MovieBoxSignatureInterceptor(private val prefs: PreferencesManager) : Inte
                 val page = Regex("\"page\"\\s*:\\s*(\\d+)").find(requestBodyString)?.groupValues?.get(1)?.toIntOrNull() ?: 1
                 
                 val endpoint = when (categoryId) {
+                    0 -> "home"
                     2 -> "movies"
                     5 -> "series"
                     8 -> "anime"
@@ -319,8 +322,9 @@ class MovieBoxSignatureInterceptor(private val prefs: PreferencesManager) : Inte
                 val routeMethod = if (isPostToGet) "GET" else originalRequest.method
                 val routePath = newUrl.encodedPath
                 val routeQuery = newUrl.encodedQuery ?: ""
+                val bypassCache = originalRequest.header("X-Bypass-Cache").equals("true", ignoreCase = true)
                 val (statusCode, rawJson) = MovieBoxLocalRouter.getInstance(prefs.context)
-                    .routeRequest(routeMethod, routePath, routeQuery, requestBodyString)
+                    .routeRequest(routeMethod, routePath, routeQuery, requestBodyString, bypassCache)
 
                 val rewrittenJson = if (statusCode in 200..299) {
                     rewriteResponseJson(routePath, rawJson, mockHost, prefs.context)
@@ -339,7 +343,7 @@ class MovieBoxSignatureInterceptor(private val prefs: PreferencesManager) : Inte
 
             val builder = originalRequest.newBuilder()
                 .url(newUrl)
-                .header("User-Agent", "MovieBoxPro/16.2.1 (Android 12; Pixel 6)")
+                .header("User-Agent", MovieBoxClientConfig.defaultUserAgent())
                 .header("Accept", "application/json")
 
             if (isPostToGet) {
@@ -404,7 +408,7 @@ class MovieBoxSignatureInterceptor(private val prefs: PreferencesManager) : Inte
         // Cryptographic App Signature
         var signatureHeader = ""
         try {
-            val keyStr = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
+            val keyStr = MovieBoxClientConfig.SIGN_KEY
             val keyBytes = try {
                 Base64.decode(keyStr, Base64.DEFAULT)
             } catch (e: Exception) {
@@ -417,84 +421,53 @@ class MovieBoxSignatureInterceptor(private val prefs: PreferencesManager) : Inte
             // Ignore
         }
 
-        // Construct request headers
+        // Serialized device metadata aligned with MovieBox v4.x protocol
+        val spCode = if (prefs.spCode.isNotEmpty()) prefs.spCode else "40401"
+        val region = if (prefs.localIso.isNotEmpty()) prefs.localIso.uppercase() else "IN"
+        val lang = MovieBoxClientConfig.languageForRegion(region)
+        val timezone = MovieBoxClientConfig.timezoneForRegion(region)
+        val mbPrefs = prefs.context.getSharedPreferences("moviebox_prefs", android.content.Context.MODE_PRIVATE)
+        val devKey = if (region == "IN") "device_id" else "device_id_$region"
+        val deviceId = mbPrefs.getString(devKey, null)?.takeIf { it.isNotBlank() }
+            ?: java.util.UUID.randomUUID().toString().replace("-", "").also {
+                mbPrefs.edit().putString(devKey, it).apply()
+            }
+        val gaid = mbPrefs.getString("mb_profile_gaid", null)?.takeIf { it.isNotBlank() }
+            ?: java.util.UUID.randomUUID().toString().also {
+                mbPrefs.edit().putString("mb_profile_gaid", it).apply()
+            }
+
+        // Construct request headers (omit CF-Connecting-IP to prevent Cloudflare WAF 403)
         val builder = originalRequest.newBuilder()
-            .header("User-Agent", "MovieBoxPro/16.2.1 (Android 12; Pixel 6)")
-            .header("X-M-Version", "16.2.1")
+            .header("User-Agent", MovieBoxClientConfig.defaultUserAgent())
+            .header("X-M-Version", MovieBoxClientConfig.VERSION_NAME)
+            .header("X-Sign-Version", "2.0")
+            .header("appid", MovieBoxClientConfig.APP_ID)
+            .header("region", region)
+            .header("lang", lang)
+            .header("os", "android")
+            .header("X-Timestamp", timestamp)
             .header("Accept", accept)
             .header("Content-Type", contentType)
-            .header("Referer", "https://api6.aoneroom.com/")
+            .header("Referer", "https://${url.host}/")
             .header("X-Client-Token", clientToken)
             .header("x-tr-signature", signatureHeader)
             .header("X-Play-Mode", "2")
 
-        // Serialized device metadata (parities)
-        val spCode = if (prefs.spCode.isNotEmpty()) prefs.spCode else "40401"
-        val region = if (prefs.localIso.isNotEmpty()) prefs.localIso.uppercase() else "IN"
-        val timezone = when (region) {
-            "AU" -> "Australia/Sydney"
-            "DE" -> "Europe/Berlin"
-            "NL" -> "Europe/Amsterdam"
-            "FR" -> "Europe/Paris"
-            "IT" -> "Europe/Rome"
-            "MX" -> "America/Mexico_City"
-            "ID" -> "Asia/Jakarta"
-            "PH" -> "Asia/Manila"
-            "MY" -> "Asia/Kuala_Lumpur"
-            "BR" -> "America/Sao_Paulo"
-            "RU" -> "Europe/Moscow"
-            "KE" -> "Africa/Nairobi"
-            "NG" -> "Africa/Lagos"
-            "CI" -> "Africa/Abidjan"
-            "DZ" -> "Africa/Algiers"
-            "PK" -> "Asia/Karachi"
-            "BD" -> "Asia/Dhaka"
-            "US" -> "Australia/Sydney"
-            else -> "Asia/Kolkata"
-        }
-        val r1 = (1..254).random()
-        val r2 = (1..254).random()
-        val regionalIp = when (region) {
-            "IN" -> "49.36.$r1.$r2"
-            "AU", "US" -> "101.160.$r1.$r2"
-            "DE" -> "85.214.$r1.$r2"
-            "NL" -> "145.14.$r1.$r2"
-            "FR" -> "51.15.$r1.$r2"
-            "IT" -> "151.15.$r1.$r2"
-            "MX" -> "189.130.$r1.$r2"
-            "ID" -> "103.10.$r1.$r2"
-            "PH" -> "112.198.$r1.$r2"
-            "MY" -> "175.136.$r1.$r2"
-            "BR" -> "177.136.$r1.$r2"
-            "RU" -> "95.173.$r1.$r2"
-            "KE" -> "197.237.$r1.$r2"
-            "NG" -> "102.89.$r1.$r2"
-            "CI" -> "160.154.$r1.$r2"
-            "DZ" -> "197.112.$r1.$r2"
-            "PK" -> "111.119.$r1.$r2"
-            "BD" -> "103.242.$r1.$r2"
-            else -> "49.36.$r1.$r2"
-        }
-        if (regionalIp.isNotEmpty()) {
-            builder.header("X-Forwarded-For", regionalIp)
-            builder.header("X-Real-IP", regionalIp)
-            builder.header("CF-Connecting-IP", regionalIp)
-        }
-
         val clientInfoJson = """
             {
-              "package_name": "com.community.oneroom",
-              "version_name": "3.0.03.0529.03",
-              "version_code": 50020042,
+              "package_name": "${MovieBoxClientConfig.PACKAGE_NAME}",
+              "version_name": "${MovieBoxClientConfig.VERSION_NAME}",
+              "version_code": ${MovieBoxClientConfig.VERSION_CODE},
               "os": "android",
-              "os_version": "12",
+              "os_version": "14",
               "install_ch": "ps",
-              "device_id": "8c5da15be6ca34e724a27bc102cd8bcf",
+              "device_id": "$deviceId",
               "install_store": "ps",
-              "gaid": "4b6c3748-8dfa-4fb6-bda9-163a98e8dfa9",
+              "gaid": "$gaid",
               "brand": "Google",
-              "model": "Pixel 6",
-              "system_language": "en",
+              "model": "Pixel 7",
+              "system_language": "$lang",
               "net": "NETWORK_WIFI",
               "region": "$region",
               "timezone": "$timezone",
@@ -513,20 +486,30 @@ fun flattenCategoryJson(jsonStr: String): String {
     val moshi = com.squareup.moshi.Moshi.Builder().build()
     val mapAdapter = moshi.adapter(Map::class.java)
     val parsed = mapAdapter.fromJson(jsonStr) as? Map<String, Any?> ?: return jsonStr
-    
+
     val data = parsed["data"] as? Map<String, Any?> ?: return jsonStr
-    val rawSections = (data["sections"] as? List<Map<String, Any?>>)
-    val rawList = (data["list"] as? List<Map<String, Any?>>) 
-        ?: (data["items"] as? List<Map<String, Any?>>) 
+    val rawSections = (data["sections"] as? List<*>)?.filterIsInstance<Map<String, Any?>>()
+    val rawList = ((data["list"] ?: data["items"] ?: data["subjects"]) as? List<*>)
+        ?.filterIsInstance<Map<String, Any?>>()
         ?: emptyList()
-    
+
     val allItems = mutableListOf<Map<String, Any?>>()
     val validSections = mutableListOf<Map<String, Any?>>()
 
-    if (rawSections != null && rawSections.isNotEmpty()) {
-        validSections.addAll(rawSections)
+    fun normalizeSection(sec: Map<String, Any?>): Map<String, Any?> {
+        val m = sec.toMutableMap()
+        m["title"] = (sec["title"] ?: sec["name"] ?: "").toString()
+        m["type"] = (sec["type"] ?: "SUBJECTS_MOVIE").toString()
+        m["deepLink"] = (sec["deepLink"] ?: "").toString()
+        m["rankingListId"] = (sec["rankingListId"] ?: "").toString()
+        return m
+    }
+
+    if (!rawSections.isNullOrEmpty()) {
         rawSections.forEach { section ->
-            val items = section["items"] as? List<Map<String, Any?>>
+            val norm = normalizeSection(section)
+            validSections.add(norm)
+            val items = (section["items"] as? List<*>)?.filterIsInstance<Map<String, Any?>>()
             if (items != null) {
                 allItems.addAll(items)
             }
@@ -535,10 +518,10 @@ fun flattenCategoryJson(jsonStr: String): String {
 
     if (allItems.isEmpty() && rawList.isNotEmpty()) {
         rawList.forEach { entry ->
-            val items = entry["items"] as? List<Map<String, Any?>>
+            val items = (entry["items"] as? List<*>)?.filterIsInstance<Map<String, Any?>>()
             if (items != null) {
                 allItems.addAll(items)
-                validSections.add(entry)
+                validSections.add(normalizeSection(entry))
             } else {
                 allItems.add(entry)
             }
@@ -561,9 +544,15 @@ fun rewriteTrendingJson(jsonStr: String): String {
     val moshi = com.squareup.moshi.Moshi.Builder().build()
     val mapAdapter = moshi.adapter(Map::class.java)
     val parsed = mapAdapter.fromJson(jsonStr) as? Map<String, Any?> ?: return jsonStr
-    
-    val items = parsed["data"] as? List<Map<String, Any?>> ?: emptyList()
-    
+
+    val rawData = parsed["data"]
+    val items = when (rawData) {
+        is List<*> -> rawData.filterIsInstance<Map<String, Any?>>()
+        is Map<*, *> -> ((rawData["list"] ?: rawData["items"] ?: rawData["subjects"]) as? List<*>)
+            ?.filterIsInstance<Map<String, Any?>>() ?: emptyList()
+        else -> emptyList()
+    }
+
     val responseMap = mapOf(
         "code" to 200,
         "message" to "success",
@@ -667,7 +656,7 @@ private fun rewriteResponseJson(
     context: android.content.Context
 ): String {
     return try {
-        if (path.contains("movies") || path.contains("anime") || path.contains("asian") || path.contains("western") || path.contains("category/")) {
+        if (path.contains("movies") || path.contains("series") || path.contains("home") || path.contains("anime") || path.contains("asian") || path.contains("western") || path.contains("category/")) {
             flattenCategoryJson(rawJson)
         } else if (path.contains("trending")) {
             rewriteTrendingJson(rawJson)
@@ -745,7 +734,7 @@ fun rewriteDetailJson(
                 val epUrl = "$mockHost/episodes/$subjectId"
                 val request = okhttp3.Request.Builder()
                     .url(epUrl)
-                    .header("User-Agent", "MovieBoxPro/16.2.1 (Android 12; Pixel 6)")
+                    .header("User-Agent", MovieBoxClientConfig.defaultUserAgent())
                     .build()
                 val response = client.newCall(request).execute()
                 if (response.isSuccessful) response.body?.string() else null

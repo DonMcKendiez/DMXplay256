@@ -65,4 +65,16 @@ interface MusicDao {
 
     @Query("DELETE FROM music_history")
     suspend fun clearHistory()
+
+    @Query("SELECT * FROM music_playlists WHERE ownerUserId = :userId ORDER BY createdAt DESC")
+    fun getPlaylistsForUser(userId: String): Flow<List<MusicPlaylistEntity>>
+
+    @Query("SELECT * FROM music_liked_tracks WHERE ownerUserId = :userId ORDER BY likedAt DESC")
+    fun getLikedTracksForUser(userId: String): Flow<List<MusicLikedTrackEntity>>
+
+    @Query("SELECT * FROM music_history WHERE ownerUserId = :userId ORDER BY playedAt DESC LIMIT 50")
+    fun getRecentHistoryForUser(userId: String): Flow<List<MusicHistoryEntity>>
+
+    @Query("DELETE FROM music_history WHERE ownerUserId = :userId")
+    suspend fun clearHistoryForUser(userId: String)
 }

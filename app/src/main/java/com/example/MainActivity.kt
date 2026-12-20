@@ -35,8 +35,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Anti-tamper & Anti-Frida environment check
-        if (com.example.util.SecurityGuard.isFridaOrHookDetected()) {
+        // Configure Firebase App Check with launch intent before any UI or Firebase calls
+        com.example.firebase.configureAppCheck(this, intent)
+        com.example.ads.AdMobManager.initialize(this)
+
+        // Environment integrity check for release builds
+        if (!BuildConfig.DEBUG && com.example.util.SecurityGuard.isFridaOrHookDetected()) {
             finishAffinity()
             return
         }
@@ -109,7 +113,7 @@ class MainActivity : AppCompatActivity() {
 
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.parseColor("#0D0D11"))
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.parseColor("#060B16"))
         )
         setContent {
             MyApplicationTheme {

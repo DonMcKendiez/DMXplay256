@@ -112,9 +112,10 @@ object MusicPlayerController {
         ensureMediaSessionBound(context.applicationContext)
         exoPlayer?.let { return it }
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
             .setAllowCrossProtocolRedirects(true)
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context.applicationContext, httpFactory)
 
         return ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
@@ -143,7 +144,11 @@ object MusicPlayerController {
                             handleTrackEnded()
                         }
                     }
+                    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                        AudioEqualizerManager.attachToSession(context.applicationContext, audioSessionId)
+                    }
                 })
+                AudioEqualizerManager.attachToSession(context.applicationContext, player.audioSessionId)
                 exoPlayer = player
                 startProgressLoop()
             }
@@ -222,7 +227,8 @@ object MusicPlayerController {
                             artist = track.artist,
                             album = track.album,
                             artworkUrl = track.artworkUrl,
-                            durationSec = track.durationSec
+                            durationSec = track.durationSec,
+                            ownerUserId = com.example.data.preferences.PreferencesManager(context).activeUserId
                         )
                     )
                 } catch (_: Exception) {
@@ -306,7 +312,7 @@ object MusicPlayerController {
     private suspend fun loadLyricsForTrack(track: MusicTrack) {
         _isLyricsLoading.value = true
         _lyrics.value = null
-        var result = LrcLibClient.fetchLyrics(track.title, track.artist)
+        var result = LrcLibClient.fetchLyrics(track.title, track.artist, appContext?.cacheDir)
         if (result == null) {
             result = when (track.source) {
                 MusicSource.JIOSAAVN -> track.lyricsId?.let { JioSaavnNetworkClient.getLyrics(it) }
@@ -421,7 +427,8 @@ object MusicPlayerController {
                         artist = track.artist,
                         album = track.album,
                         artworkUrl = track.artworkUrl,
-                        durationSec = track.durationSec
+                        durationSec = track.durationSec,
+                        ownerUserId = com.example.data.preferences.PreferencesManager(context).activeUserId
                     )
                 )
             }
@@ -432,7 +439,8 @@ object MusicPlayerController {
         if (name.isBlank()) return
         scope.launch(Dispatchers.IO) {
             val dao = MovieDatabase.getDatabase(context).musicDao()
-            val id = dao.insertPlaylist(MusicPlaylistEntity(name = name.trim()))
+            val uid = com.example.data.preferences.PreferencesManager(context).activeUserId
+            val id = dao.insertPlaylist(MusicPlaylistEntity(name = name.trim(), ownerUserId = uid))
             if (initialTrack != null) {
                 dao.insertTrackIntoPlaylist(
                     MusicPlaylistTrackEntity(

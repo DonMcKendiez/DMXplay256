@@ -14,9 +14,18 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.MovieDatabase
+import com.example.data.local.PaymentRecordEntity
+import com.example.data.local.UserAccountEntity
+import com.example.data.local.UserSubscriptionEntity
 import com.example.data.preferences.PreferencesManager
-import com.example.util.SecurityGuard
+import com.example.data.repository.AuthResult
+import com.example.data.repository.PaymentMethod
+import com.example.data.repository.SubscriptionPlan
+import com.example.data.repository.SubscriptionPlans
+import com.example.data.repository.UserDataRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -37,6 +46,155 @@ data class AppUpdateInfo(
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = PreferencesManager(application)
+    val userDataRepository = UserDataRepository(
+        MovieDatabase.getDatabase(application).subscriptionDao(),
+        prefs
+    )
+
+    // Private per-user account & subscription state
+    var activeUserId by mutableStateOf(prefs.activeUserId)
+        private set
+
+    var currentLocalAccount by mutableStateOf<UserAccountEntity?>(null)
+        private set
+
+    var currentSubscription by mutableStateOf<UserSubscriptionEntity?>(null)
+        private set
+
+    var paymentHistory by mutableStateOf<List<PaymentRecordEntity>>(emptyList())
+        private set
+
+    var isPaidPremium by mutableStateOf(prefs.isPaidPremium)
+        private set
+
+    var rewardAdsWatched by mutableStateOf(prefs.rewardAdsWatched)
+        private set
+
+    var showSubscriptionScreen by mutableStateOf(false)
+    var authStatusMessage by mutableStateOf<String?>(null)
+
+    private var userObserverJob: kotlinx.coroutines.Job? = null
+
+    init {
+        attachUserObservers(prefs.activeUserId)
+    }
+
+    private fun attachUserObservers(userId: String) {
+        userObserverJob?.cancel()
+        userObserverJob = viewModelScope.launch {
+            userDataRepository.syncEntitlementsToPrefs(userId)
+            launch {
+                userDataRepository.observeAccount(userId).collectLatest { account ->
+                    currentLocalAccount = account
+                }
+            }
+            launch {
+                userDataRepository.observeSubscription(userId).collectLatest { sub ->
+                    currentSubscription = sub
+                    val active = sub != null && sub.isActive &&
+                        (sub.isLifetime || (sub.expiresAt ?: 0L) > System.currentTimeMillis())
+                    isPaidPremium = active
+                    prefs.paidPremiumPlanId = if (active) sub?.planId else null
+                    prefs.paidPremiumExpiresAt = if (active) (sub?.expiresAt ?: Long.MAX_VALUE) else 0L
+                    refreshPremiumUnlockStatus()
+                }
+            }
+            launch {
+                userDataRepository.observePayments(userId).collectLatest { list ->
+                    paymentHistory = list
+                }
+            }
+            launch {
+                userDataRepository.observeRewardAccess(userId).collectLatest { reward ->
+                    if (reward != null) {
+                        rewardAdsWatched = reward.adsWatched
+                        prefs.rewardAdsWatched = reward.adsWatched
+                    } else {
+                        rewardAdsWatched = prefs.rewardAdsWatched
+                    }
+                    refreshPremiumUnlockStatus()
+                }
+            }
+        }
+    }
+
+    fun availablePlans(): List<SubscriptionPlan> = SubscriptionPlans.ALL
+
+    fun requiresPreRollAd(): Boolean = !isPaidPremium
+
+    fun maxAllowedQualityHeight(): Int = if (isPaidPremium) 2160 else 460
+
+    fun signUpLocalAccount(displayName: String, email: String, password: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = userDataRepository.signUpLocal(displayName, email, password)
+            withContext(Dispatchers.Main) {
+                when (result) {
+                    is AuthResult.Success -> {
+                        activeUserId = result.account.userId
+                        attachUserObservers(result.account.userId)
+                        authStatusMessage = "Private account created for ${result.account.displayName}"
+                        onDone(true, authStatusMessage ?: "Account created")
+                    }
+                    is AuthResult.Error -> {
+                        authStatusMessage = result.message
+                        onDone(false, result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun signInLocalAccount(email: String, password: String, onDone: (Boolean, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = userDataRepository.signInLocal(email, password)
+            withContext(Dispatchers.Main) {
+                when (result) {
+                    is AuthResult.Success -> {
+                        activeUserId = result.account.userId
+                        attachUserObservers(result.account.userId)
+                        authStatusMessage = "Signed in as ${result.account.displayName}"
+                        onDone(true, authStatusMessage ?: "Signed in")
+                    }
+                    is AuthResult.Error -> {
+                        authStatusMessage = result.message
+                        onDone(false, result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun signOutLocalAccount() {
+        userDataRepository.signOutToGuest()
+        activeUserId = PreferencesManager.GUEST_USER_ID
+        currentLocalAccount = null
+        attachUserObservers(PreferencesManager.GUEST_USER_ID)
+        authStatusMessage = "Switched to guest profile"
+    }
+
+    fun submitSubscriptionPlan(
+        planId: String,
+        method: PaymentMethod,
+        referenceCode: String,
+        onDone: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = userDataRepository.submitSubscription(activeUserId, planId, method, referenceCode)
+            withContext(Dispatchers.Main) {
+                result.fold(
+                    onSuccess = { sub ->
+                        isPaidPremium = true
+                        isPremiumUnlocked = true
+                        currentSubscription = sub
+                        onDone(true, "${sub.planName} activated on this profile (preview mode).")
+                    },
+                    onFailure = { err ->
+                        onDone(false, err.message ?: "Unable to record subscription.")
+                    }
+                )
+            }
+        }
+    }
 
     // Developer & Sandbox / Lockout State
     var isDeveloper by mutableStateOf(prefs.isDeveloper)
@@ -64,7 +222,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     var notificationsRecommendationsEnabled by mutableStateOf(prefs.notificationsRecommendationsEnabled)
         private set
 
-    // 12-Hour Premium Provider Unlock (AniFam, Castle & MX Player)
+    // 6-Hour Provider Pass (watch 3 ads, or free instant access for Premium users)
     var remoteAdsEnabled by mutableStateOf(true)
         private set
 
@@ -99,70 +257,62 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshPremiumUnlockStatus(): Boolean {
-        if (!remoteAdsEnabled) {
+        if (isPaidPremium || !remoteAdsEnabled) {
             isPremiumUnlocked = true
             return true
         }
-        val status = prefs.isPremiumUnlocked()
+        val status = prefs.isPremiumUnlocked(PreferencesManager.PROVIDER_UNLOCK_HOURS)
         isPremiumUnlocked = status
         return status
     }
 
     fun fetchRemoteAdConfig() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val gatewayUrl = SecurityGuard.decrypt(
-                    "MikgPzVDX0QDC2VxZ21VHk1MULqhqO6anIyKjvL8pvTVz9/K1Cp+LyczU0gFBGEua2N9WV9FTYSk4fk="
-                )
-                val configUrl = Uri.parse(gatewayUrl).buildUpon().clearQuery().build().toString()
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(8, TimeUnit.SECONDS)
-                    .readTimeout(8, TimeUnit.SECONDS)
-                    .build()
-                val req = Request.Builder()
-                    .url(configUrl)
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                val body = client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) resp.body?.string() else null
-                } ?: return@launch
-                val enabled = JSONObject(body).optBoolean("adsEnabled", true)
-                withContext(Dispatchers.Main) {
-                    remoteAdsEnabled = enabled
-                    refreshPremiumUnlockStatus()
-                }
-            } catch (_: Exception) {}
-        }
+        // Ad gating is enforced locally based on the signed-in user's subscription state.
+        refreshPremiumUnlockStatus()
     }
 
-    fun getRemainingUnlockTimeFormatted(): String = prefs.getRemainingUnlockTimeFormatted()
+    fun getRemainingUnlockTimeFormatted(): String {
+        if (isPaidPremium) {
+            return if (currentSubscription?.isLifetime == true) "Lifetime Premium" else "Premium Active"
+        }
+        return prefs.getRemainingUnlockTimeFormatted(PreferencesManager.PROVIDER_UNLOCK_HOURS)
+    }
+
+    fun recordRewardAdCompleted(onResult: (Int, Boolean) -> Unit = { _, _ -> }) {
+        if (isPaidPremium) {
+            isPremiumUnlocked = true
+            rewardAdsWatched = 0
+            onResult(0, true)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val (newCount, unlocked) = userDataRepository.recordRewardAd(activeUserId)
+            withContext(Dispatchers.Main) {
+                rewardAdsWatched = newCount
+                if (unlocked) {
+                    isPremiumUnlocked = true
+                }
+                onResult(newCount, unlocked)
+            }
+        }
+    }
 
     fun launchSupportAd(context: Context) {
+        // Kept for compatibility; rewarded ads now run inside the in-app 3-ad dialog.
         lastSupportAdClickTime = System.currentTimeMillis()
-        try {
-            val gatewayUrl = SecurityGuard.decrypt(
-                "MikgPzVDX0QDC2VxZ21VHk1MULqhqO6anIyKjvL8pvTVz9/K1Cp+LyczU0gFBGEua2N9WV9FTYSk4fk="
-            )
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(gatewayUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        } catch (e: Exception) {
-            android.util.Log.e("SettingsViewModel", "Failed to launch external browser for support ad", e)
-        }
     }
 
-    fun verifySupportAd(requiredSeconds: Int = 13): Pair<Boolean, Long> {
-        if (lastSupportAdClickTime <= 0L) return Pair(false, 0L)
-        val elapsedSeconds = (System.currentTimeMillis() - lastSupportAdClickTime) / 1000L
-        return if (elapsedSeconds >= requiredSeconds) {
-            prefs.unlockPremium()
+    fun verifySupportAd(requiredSeconds: Int = 5): Pair<Boolean, Long> {
+        if (isPaidPremium) {
             isPremiumUnlocked = true
-            lastSupportAdClickTime = 0L
-            Pair(true, elapsedSeconds)
-        } else {
-            Pair(false, elapsedSeconds)
+            return Pair(true, requiredSeconds.toLong())
         }
+        val unlocked = prefs.recordRewardAdCompleted()
+        rewardAdsWatched = prefs.rewardAdsWatched
+        if (unlocked) {
+            isPremiumUnlocked = true
+        }
+        return Pair(unlocked, requiredSeconds.toLong())
     }
 
     fun checkLockoutStatus() {
@@ -203,11 +353,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             if (isManualCheck) isCheckingUpdate = true
             try {
                 val endpoints = listOf(
-                    String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGlAbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim(),
-                    String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGkvbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim()
+                    "https://cdn.jsdelivr.net/gh/DonMcKendiez/DMXplay256@main/version.json",
+                    "https://raw.githubusercontent.com/DonMcKendiez/DMXplay256/main/version.json"
                 )
 
                 val client = OkHttpClient.Builder()
+                    .dns(com.example.data.network.AppDohDns)
+                    .followRedirects(true)
+                    .retryOnConnectionFailure(true)
                     .connectTimeout(10, TimeUnit.SECONDS)
                     .readTimeout(10, TimeUnit.SECONDS)
                     .build()
@@ -222,11 +375,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                             .header("Cache-Control", "no-cache")
                             .build()
 
-                        val response = client.newCall(request).execute()
-                        if (response.isSuccessful) {
-                            bodyString = response.body?.string()
-                            if (!bodyString.isNullOrBlank()) break
+                        client.newCall(request).execute().use { response ->
+                            if (response.isSuccessful) {
+                                bodyString = response.body?.string()
+                            }
                         }
+                        if (!bodyString.isNullOrBlank()) break
                     } catch (_: Exception) {}
                 }
 

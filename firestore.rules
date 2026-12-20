@@ -1,0 +1,311 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSupportAdmin() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email == 'donmckenz20@gmail.com' &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.planId in ['free', 'weekly', 'monthly', 'semi_annual', 'lifetime'] &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 60 &&
+        data.paidPremium is bool &&
+        data.lifetime is bool &&
+        data.expiresAtMillis is int && data.expiresAtMillis >= 0 &&
+        data.rewardAdsWatched is int && data.rewardAdsWatched >= 0 && data.rewardAdsWatched <= 3 &&
+        data.rewardUnlockUntilMillis is int && data.rewardUnlockUntilMillis >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFavoriteItem(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 600)) &&
+        data.tvShow is bool &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+        (!('rating' in data) || (data.rating is string && data.rating.size() <= 20)) &&
+        (!('year' in data) || (data.year is string && data.year.size() <= 16)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHistoryItem(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 600)) &&
+        data.tvShow is bool &&
+        data.season is int && data.season >= 0 && data.season <= 500 &&
+        data.episode is int && data.episode >= 0 && data.episode <= 5000 &&
+        data.seeTimeMs is int && data.seeTimeMs >= 0 &&
+        data.totalTimeMs is int && data.totalTimeMs >= 0 &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.planId in ['weekly', 'monthly', 'semi_annual', 'lifetime'] &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 60 &&
+        data.amountUgx is int && data.amountUgx >= 1000 && data.amountUgx <= 500000 &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 60 &&
+        data.referenceCode is string && data.referenceCode.size() >= 3 && data.referenceCode.size() <= 120 &&
+        data.status in ['PENDING', 'ACTIVE'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidEncryptedThread(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
+        data.status in ['OPEN', 'REPLIED', 'CLOSED'] &&
+        data.keyFingerprint is string && data.keyFingerprint.size() >= 8 && data.keyFingerprint.size() <= 64 &&
+        data.whatsappLinked is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEncryptedMessage(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderRole in ['USER', 'SUPPORT'] &&
+        data.ciphertext is string && data.ciphertext.size() >= 1 && data.ciphertext.size() <= 16384 &&
+        data.iv is string && data.iv.size() >= 1 && data.iv.size() <= 64 &&
+        data.keyFingerprint is string && data.keyFingerprint.size() >= 8 && data.keyFingerprint.size() <= 64 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // 1. User Profile & Subscription State (Strictly Owner-Only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'planId', 'planName', 'paidPremium', 'lifetime', 'expiresAtMillis', 'rewardAdsWatched', 'rewardUnlockUntilMillis', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'planId', 'planName', 'paidPremium', 'lifetime', 'expiresAtMillis', 'rewardAdsWatched', 'rewardUnlockUntilMillis', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'planId', 'planName', 'paidPremium', 'lifetime', 'expiresAtMillis', 'rewardAdsWatched', 'rewardUnlockUntilMillis', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // 2. User Favorites Subcollection
+      match /favorites/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          incoming().keys().hasAll(['subjectId', 'title', 'tvShow', 'provider', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['subjectId', 'title', 'posterUrl', 'tvShow', 'provider', 'rating', 'year', 'createdAt', 'updatedAt']) &&
+          isValidFavoriteItem(incoming());
+
+        allow update: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          isValidFavoriteItem(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'posterUrl', 'tvShow', 'provider', 'rating', 'year', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      // 3. User Watch History / Continue Watching Subcollection
+      match /history/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          incoming().keys().hasAll(['subjectId', 'title', 'tvShow', 'season', 'episode', 'seeTimeMs', 'totalTimeMs', 'provider', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['subjectId', 'title', 'posterUrl', 'tvShow', 'season', 'episode', 'seeTimeMs', 'totalTimeMs', 'provider', 'createdAt', 'updatedAt']) &&
+          isValidHistoryItem(incoming());
+
+        allow update: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          isValidHistoryItem(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'posterUrl', 'tvShow', 'season', 'episode', 'seeTimeMs', 'totalTimeMs', 'provider', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      // 4. Immutable Payment Records Subcollection
+      match /payments/{paymentId} {
+        allow get: if isValidId(userId) && isValidId(paymentId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(paymentId) && isOwner(userId) &&
+          incoming().keys().hasAll(['planId', 'planName', 'amountUgx', 'method', 'referenceCode', 'status', 'createdAt']) &&
+          incoming().keys().hasOnly(['planId', 'planName', 'amountUgx', 'method', 'referenceCode', 'status', 'createdAt']) &&
+          isValidPaymentRecord(incoming());
+
+        allow update, delete: if false;
+      }
+
+      // 4b. Owner-Only Personalization Signals & Region Preferences
+      match /preferences/{prefId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(prefId) && isOwner(userId) &&
+          incoming().keys().size() <= 16 &&
+          (!('countryCode' in incoming()) || (incoming().countryCode is string && incoming().countryCode.size() <= 8)) &&
+          (!('languageCode' in incoming()) || (incoming().languageCode is string && incoming().languageCode.size() <= 12)) &&
+          (!('autoLocation' in incoming()) || incoming().autoLocation is bool);
+        allow delete: if isValidId(userId) && isValidId(prefId) && isOwner(userId);
+      }
+    }
+
+    // 5. End-to-End Encrypted Support Threads
+    match /encryptedThreads/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSupportAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isSupportAdmin());
+
+      allow create: if isValidId(threadId) && isSignedIn() &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().keys().hasAll(['ownerUid', 'ownerName', 'subject', 'status', 'keyFingerprint', 'whatsappLinked', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'ownerName', 'subject', 'status', 'keyFingerprint', 'whatsappLinked', 'createdAt', 'updatedAt']) &&
+        isValidEncryptedThread(incoming());
+
+      allow update: if isValidId(threadId) && isSignedIn() &&
+        isValidEncryptedThread(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keyFingerprint == existing().keyFingerprint &&
+        existing().status != 'CLOSED' &&
+        (
+          (existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['whatsappLinked', 'updatedAt', 'status']) &&
+            incoming().status in ['OPEN', 'CLOSED']) ||
+          (isSupportAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      // 6. Encrypted Messages Subcollection (Denormalized ownerUid avoids parent get() in list queries)
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isSignedIn() &&
+          (existing().ownerUid == request.auth.uid || isSupportAdmin());
+        allow list: if isSignedIn() &&
+          (resource.data.ownerUid == request.auth.uid || isSupportAdmin());
+
+        allow create: if isValidId(threadId) && isValidId(messageId) && isSignedIn() &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().keys().hasAll(['ownerUid', 'senderUid', 'senderRole', 'ciphertext', 'iv', 'keyFingerprint', 'createdAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'senderUid', 'senderRole', 'ciphertext', 'iv', 'keyFingerprint', 'createdAt']) &&
+          isValidEncryptedMessage(incoming()) &&
+          (
+            (incoming().senderRole == 'USER' && incoming().ownerUid == request.auth.uid) ||
+            (incoming().senderRole == 'SUPPORT' && isSupportAdmin())
+          ) &&
+          exists(/databases/$(database)/documents/encryptedThreads/$(threadId)) &&
+          get(/databases/$(database)/documents/encryptedThreads/$(threadId)).data.ownerUid == incoming().ownerUid &&
+          get(/databases/$(database)/documents/encryptedThreads/$(threadId)).data.status != 'CLOSED';
+
+        allow update, delete: if false;
+      }
+    }
+
+    function isValidReviewComment(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        (!('authorPhoto' in data) || (data.authorPhoto is string && data.authorPhoto.size() <= 500)) &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.replyCount is int && data.replyCount >= 0 && data.replyCount <= 10000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReviewReply(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        (!('authorPhoto' in data) || (data.authorPhoto is string && data.authorPhoto.size() <= 500)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // 7. Movie & Series Ratings, Comments, and Threaded Replies
+    match /titleReviews/{titleId} {
+      allow get, list: if isSignedIn() && isValidId(titleId);
+      allow create, update, delete: if false;
+
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn() && isValidId(titleId);
+
+        allow create: if isValidId(titleId) && isValidId(commentId) && isSignedIn() &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().replyCount == 0 &&
+          incoming().keys().hasAll(['authorUid', 'authorName', 'rating', 'text', 'replyCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['authorUid', 'authorName', 'authorPhoto', 'rating', 'text', 'replyCount', 'createdAt', 'updatedAt']) &&
+          isValidReviewComment(incoming());
+
+        allow update: if isValidId(titleId) && isValidId(commentId) && isSignedIn() &&
+          isValidReviewComment(incoming()) &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            (existing().authorUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'text', 'authorName', 'authorPhoto', 'updatedAt'])) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['replyCount', 'updatedAt']) &&
+              incoming().replyCount == existing().replyCount + 1)
+          );
+
+        allow delete: if isValidId(titleId) && isValidId(commentId) && isSignedIn() &&
+          existing().authorUid == request.auth.uid;
+
+        match /replies/{replyId} {
+          allow get, list: if isSignedIn() && isValidId(titleId) && isValidId(commentId);
+
+          allow create: if isValidId(titleId) && isValidId(commentId) && isValidId(replyId) && isSignedIn() &&
+            incoming().authorUid == request.auth.uid &&
+            incoming().keys().hasAll(['authorUid', 'authorName', 'text', 'createdAt']) &&
+            incoming().keys().hasOnly(['authorUid', 'authorName', 'authorPhoto', 'text', 'createdAt']) &&
+            isValidReviewReply(incoming());
+
+          allow update: if false;
+
+          allow delete: if isValidId(titleId) && isValidId(commentId) && isValidId(replyId) && isSignedIn() &&
+            existing().authorUid == request.auth.uid;
+        }
+      }
+    }
+  }
+}

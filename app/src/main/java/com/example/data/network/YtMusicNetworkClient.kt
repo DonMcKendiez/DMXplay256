@@ -9,12 +9,14 @@ import com.example.data.model.MusicSource
 import com.example.data.model.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object YtMusicNetworkClient {
@@ -26,15 +28,39 @@ object YtMusicNetworkClient {
 
     private val client = OkHttpClient.Builder()
         .dns(AppDohDns)
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
     @Volatile
     private var cachedVisitorData: String? = null
 
-    private fun ensureVisitorData(): String {
-        cachedVisitorData?.let { return it }
+    @Volatile
+    private var visitorDataFetchedAtMs: Long = 0L
+
+    @Volatile
+    var regionCode: String = ""
+
+    private fun effectiveGl(): String {
+        val explicit = regionCode.trim().uppercase(Locale.ROOT)
+        if (explicit.length == 2) return explicit
+        val sys = Locale.getDefault().country.uppercase(Locale.ROOT)
+        return if (sys.length == 2) sys else "US"
+    }
+
+    private fun ensureVisitorData(forceRefresh: Boolean = false): String {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            cachedVisitorData?.takeIf { it.isNotBlank() && (now - visitorDataFetchedAtMs) < 30L * 60_000L }?.let {
+                return it
+            }
+        } else {
+            cachedVisitorData = null
+        }
         return try {
             val req = Request.Builder()
                 .url("https://music.youtube.com/")
@@ -42,10 +68,14 @@ object YtMusicNetworkClient {
                 .header("Cookie", "SOCS=CAI; CONSENT=YES+1")
                 .build()
             client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return ""
                 val html = resp.body?.string() ?: ""
                 val match = Regex(""""VISITOR_DATA":"([^"]+)"""").find(html)
                 val vd = match?.groupValues?.getOrNull(1) ?: ""
-                if (vd.isNotBlank()) cachedVisitorData = vd
+                if (vd.isNotBlank()) {
+                    cachedVisitorData = vd
+                    visitorDataFetchedAtMs = now
+                }
                 vd
             }
         } catch (_: Exception) {
@@ -56,29 +86,43 @@ object YtMusicNetworkClient {
     private fun webRemixContext(visitorData: String): JSONObject {
         val clientObj = JSONObject()
             .put("hl", "en")
-            .put("gl", "IN")
+            .put("gl", effectiveGl())
             .put("clientName", "WEB_REMIX")
             .put("clientVersion", WEB_REMIX_VERSION)
         if (visitorData.isNotBlank()) clientObj.put("visitorData", visitorData)
         return JSONObject().put("client", clientObj)
     }
 
-    private fun postWebRemix(endpoint: String, payload: JSONObject): JSONObject? {
-        val vd = ensureVisitorData()
-        payload.put("context", webRemixContext(vd))
-        val req = Request.Builder()
-            .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
-            .post(payload.toString().toRequestBody(JSON_MEDIA))
-            .header("User-Agent", WEB_UA)
-            .header("X-YouTube-Client-Name", "67")
-            .header("X-YouTube-Client-Version", WEB_REMIX_VERSION)
-            .header("Origin", "https://music.youtube.com")
-            .header("Referer", "https://music.youtube.com/")
-            .build()
-        return client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val body = resp.body?.string() ?: return null
-            JSONObject(body)
+    private fun postWebRemix(endpoint: String, payload: JSONObject, retryOnAuth: Boolean = true): JSONObject? {
+        return try {
+            val vd = ensureVisitorData(forceRefresh = !retryOnAuth)
+            payload.put("context", webRemixContext(vd))
+            val req = Request.Builder()
+                .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .header("User-Agent", WEB_UA)
+                .header("X-YouTube-Client-Name", "67")
+                .header("X-YouTube-Client-Version", WEB_REMIX_VERSION)
+                .header("Origin", "https://music.youtube.com")
+                .header("Referer", "https://music.youtube.com/")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    if (retryOnAuth && (resp.code == 400 || resp.code == 401 || resp.code == 403)) {
+                        cachedVisitorData = null
+                        return postWebRemix(endpoint, payload, retryOnAuth = false)
+                    }
+                    return null
+                }
+                val body = resp.body?.string() ?: return null
+                if (body.isBlank()) return null
+                JSONObject(body)
+            }
+        } catch (_: Exception) {
+            if (retryOnAuth) {
+                cachedVisitorData = null
+            }
+            null
         }
     }
 
@@ -619,7 +663,7 @@ object YtMusicNetworkClient {
             try {
                 val clientObj = JSONObject()
                     .put("hl", "en")
-                    .put("gl", "IN")
+                    .put("gl", effectiveGl())
                     .put("clientName", spec.clientName)
                     .put("clientVersion", spec.clientVersion)
                 if (vd.isNotBlank()) clientObj.put("visitorData", vd)

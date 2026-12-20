@@ -177,23 +177,22 @@ interface AniFamApi {
 
 object AniFamRetrofitClient {
     private const val BASE_URL = "https://anifam.net/"
+    @Volatile
     private var instance: AniFamApi? = null
+    @Volatile
     private var currentToken: String? = null
 
-    fun getApi(prefs: PreferencesManager? = null): AniFamApi {
-        val token = prefs?.anifamAuthToken
-        if (instance != null && currentToken == token) {
-            return instance!!
-        }
-
-        val okHttpClient = OkHttpClient.Builder()
+    private val sharedOkHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
             .dns(AppDohDns)
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(25, TimeUnit.SECONDS)
+            .connectionPool(AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)))
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor(Interceptor { chain ->
                 val original = chain.request()
+                val token = currentToken
                 val builder = original.newBuilder()
                     .header("accept", "application/json")
                     .header("x-app-version", "20")
@@ -207,17 +206,20 @@ object AniFamRetrofitClient {
                 chain.proceed(builder.build())
             })
             .build()
+    }
+
+    @Synchronized
+    fun getApi(prefs: PreferencesManager? = null): AniFamApi {
+        currentToken = prefs?.anifamAuthToken
+        instance?.let { return it }
 
         val retrofit = Retrofit.Builder()
             .baseUrl(BASE_URL)
-            .client(okHttpClient)
+            .client(sharedOkHttpClient)
             .addConverterFactory(MoshiConverterFactory.create())
             .build()
 
-        currentToken = token
-        val newInstance = retrofit.create(AniFamApi::class.java)
-        instance = newInstance
-        return newInstance
+        return retrofit.create(AniFamApi::class.java).also { instance = it }
     }
 }
 

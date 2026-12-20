@@ -92,14 +92,52 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val activeCategories: StateFlow<List<Pair<Int, String>>> = _activeCategories.asStateFlow()
 
     private var searchJob: Job? = null
+    private var recoveryJob: Job? = null
 
     fun clearAllFeeds() {
+        recoveryJob?.cancel()
+        recoveryJob = null
         _trendingMovies.value = emptyList()
         _categoryMovies.value = emptyList()
         _categorySections.value = emptyList()
         _searchResults.value = emptyList()
         categoryCache.clear()
         categorySectionsCache.clear()
+    }
+
+    private fun scheduleMovieBoxRecovery(tabId: Int) {
+        if (prefs.isCastle || prefs.isAniFam || prefs.isMxPlayer) return
+        val providerSnapshot = currentProviderKey
+        recoveryJob?.cancel()
+        recoveryJob = viewModelScope.launch(Dispatchers.IO) {
+            val backoffs = listOf(8_000L, 20_000L, 45_000L)
+            for (waitMs in backoffs) {
+                delay(waitMs)
+                if (selectedCategoryTab != tabId || currentProviderKey != providerSnapshot) return@launch
+                if (prefs.isCastle || prefs.isAniFam || prefs.isMxPlayer) return@launch
+                try {
+                    repository.forceRefreshMovieBoxMirrors()
+                    val recovered = repository.getCategoryFeed(tabId, 1, 50, forceNetwork = true)
+                    if (!recovered.fromFallback && (recovered.sections.isNotEmpty() || recovered.items.isNotEmpty())) {
+                        if (selectedCategoryTab == tabId && currentProviderKey == providerSnapshot) {
+                            if (recovered.items.isNotEmpty()) {
+                                categoryCache["${providerSnapshot}_$tabId"] = recovered.items
+                                _categoryMovies.value = recovered.items
+                            }
+                            if (recovered.sections.isNotEmpty()) {
+                                categorySectionsCache["${providerSnapshot}_$tabId"] = recovered.sections
+                                _categorySections.value = recovered.sections
+                            }
+                        }
+                        val trendingRecovered = repository.getTrending(1, 20, forceNetwork = true)
+                        if (trendingRecovered.isNotEmpty() && currentProviderKey == providerSnapshot) {
+                            _trendingMovies.value = trendingRecovered
+                        }
+                        return@launch
+                    }
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     fun applyFeedSnapshot(
@@ -114,7 +152,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAllTabs(forceNetwork: Boolean = true) {
         val currentTab = selectedCategoryTab
-        val defaultHomeTab = if (prefs.isCastle || prefs.isAniFam || prefs.isMxPlayer) 0 else 2
+        val defaultHomeTab = 0
 
         if (currentTab == defaultHomeTab) {
             loadDashboardContent(forceNetwork = forceNetwork)
@@ -122,7 +160,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             loadCategoryList(currentTab, forceNetwork = forceNetwork)
             viewModelScope.launch(Dispatchers.IO) {
                 try {
-                    val trending = repository.getTrending(1, 20)
+                    val trending = repository.getTrending(1, 20, forceNetwork = forceNetwork)
                     if (trending.isNotEmpty()) _trendingMovies.value = trending
                 } catch (_: Exception) {}
             }
@@ -136,16 +174,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             otherTabs.forEach { tabId ->
                 launch(Dispatchers.IO) {
                     try {
-                        val (catList, catSec) = coroutineScope {
-                            val listDef = async { repository.getCategoryList(tabId, 1, 50) }
-                            val secDef = async { repository.getCategorySections(tabId, 1, 50) }
-                            Pair(listDef.await(), secDef.await())
-                        }
-                        if (catList.isNotEmpty()) {
-                            categoryCache["${currentProviderKey}_$tabId"] = catList
-                        }
-                        if (catSec.isNotEmpty()) {
-                            categorySectionsCache["${currentProviderKey}_$tabId"] = catSec
+                        val feed = repository.getCategoryFeed(tabId, 1, 50, forceNetwork = forceNetwork)
+                        if (!feed.fromFallback) {
+                            if (feed.items.isNotEmpty()) {
+                                categoryCache["${currentProviderKey}_$tabId"] = feed.items
+                            }
+                            if (feed.sections.isNotEmpty()) {
+                                categorySectionsCache["${currentProviderKey}_$tabId"] = feed.sections
+                            }
                         }
                     } catch (_: Exception) {}
                 }
@@ -218,10 +254,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val cat = repository.getCategoryList(categoryId, 1, 50)
-                val sec = repository.getCategorySections(categoryId, 1, 50)
-                if (cat.isNotEmpty()) categoryCache["${currentProviderKey}_$categoryId"] = cat
-                if (sec.isNotEmpty()) categorySectionsCache["${currentProviderKey}_$categoryId"] = sec
+                val feed = repository.getCategoryFeed(categoryId, 1, 50, forceNetwork = false)
+                if (!feed.fromFallback) {
+                    if (feed.items.isNotEmpty()) categoryCache["${currentProviderKey}_$categoryId"] = feed.items
+                    if (feed.sections.isNotEmpty()) categorySectionsCache["${currentProviderKey}_$categoryId"] = feed.sections
+                }
             } catch (e: Exception) {
                 android.util.Log.w("HomeViewModel", "Background prefetch failed for category $categoryId: ${e.message}")
             }
@@ -265,9 +302,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadDashboardContent(@Suppress("UNUSED_PARAMETER") forceNetwork: Boolean = false) {
-        val cachedSec = repository.getCachedCategorySections(selectedCategoryTab)
-        val cachedCat = repository.getCachedCategoryList(selectedCategoryTab)
+    fun loadDashboardContent(forceNetwork: Boolean = false) {
+        val activeTab = selectedCategoryTab
+        val cachedSec = repository.getCachedCategorySections(activeTab)
+        val cachedCat = repository.getCachedCategoryList(activeTab)
         val cachedTrending = repository.getCachedTrending()
 
         if (cachedSec.isNotEmpty() || cachedCat.isNotEmpty() || cachedTrending.isNotEmpty()) {
@@ -284,26 +322,32 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
-                val (trending, categories, sections) = coroutineScope {
-                    val trendingDeferred = async(Dispatchers.IO) { repository.getTrending(1, 20) }
-                    val categoriesDeferred = async(Dispatchers.IO) { repository.getCategoryList(selectedCategoryTab, 1, 50) }
-                    val sectionsDeferred = async(Dispatchers.IO) { repository.getCategorySections(selectedCategoryTab, 1, 50) }
-                    Triple(trendingDeferred.await(), categoriesDeferred.await(), sectionsDeferred.await())
+                val (trending, feed) = coroutineScope {
+                    val trendingDeferred = async(Dispatchers.IO) { repository.getTrending(1, 20, forceNetwork = forceNetwork) }
+                    val feedDeferred = async(Dispatchers.IO) { repository.getCategoryFeed(activeTab, 1, 50, forceNetwork = forceNetwork) }
+                    Pair(trendingDeferred.await(), feedDeferred.await())
                 }
 
                 if (trending.isNotEmpty()) _trendingMovies.value = trending
-                if (categories.isNotEmpty()) {
-                    categoryCache["${currentProviderKey}_$selectedCategoryTab"] = categories
-                    _categoryMovies.value = categories
+                if (feed.items.isNotEmpty()) {
+                    if (!feed.fromFallback) categoryCache["${currentProviderKey}_$activeTab"] = feed.items
+                    _categoryMovies.value = feed.items
                 }
-                if (sections.isNotEmpty()) {
-                    categorySectionsCache["${currentProviderKey}_$selectedCategoryTab"] = sections
-                    _categorySections.value = sections
+                if (feed.sections.isNotEmpty()) {
+                    if (!feed.fromFallback) categorySectionsCache["${currentProviderKey}_$activeTab"] = feed.sections
+                    _categorySections.value = feed.sections
+                }
+
+                if (feed.fromFallback) {
+                    scheduleMovieBoxRecovery(activeTab)
+                } else {
+                    recoveryJob?.cancel()
+                    recoveryJob = null
                 }
 
                 val app = getApplication<Application>()
                 val imgLoader = coil.Coil.imageLoader(app)
-                (trending.take(15) + categories.take(20)).forEach { item ->
+                (trending.take(15) + feed.items.take(20)).forEach { item ->
                     if (item.poster.isNotEmpty()) {
                         val optimalUrl = com.example.util.ImageOptimizer.getOptimalUrl(item.poster, 360)
                         val req = coil.request.ImageRequest.Builder(app)
@@ -317,17 +361,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                launch {
-                    delay(3000)
-                    _activeCategories.value.filter { it.first != selectedCategoryTab }.forEach { cat ->
-                        try {
-                            val catData = repository.getCategoryList(cat.first, 1, 30)
-                            categoryCache["${currentProviderKey}_${cat.first}"] = catData
-                        } catch (_: Exception) {}
+                if (!feed.fromFallback) {
+                    launch(Dispatchers.IO) {
+                        delay(3000)
+                        _activeCategories.value.filter { it.first != activeTab }.forEach { cat ->
+                            try {
+                                val prefetched = repository.getCategoryFeed(cat.first, 1, 30, forceNetwork = false)
+                                if (!prefetched.fromFallback && prefetched.items.isNotEmpty()) {
+                                    categoryCache["${currentProviderKey}_${cat.first}"] = prefetched.items
+                                }
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load dashboard content", e)
+                scheduleMovieBoxRecovery(activeTab)
             } finally {
                 isDashboardLoading = false
                 isCategoryLoading = false
@@ -335,7 +384,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadCategoryList(categoryId: Int, @Suppress("UNUSED_PARAMETER") forceNetwork: Boolean = false) {
+    fun loadCategoryList(categoryId: Int, forceNetwork: Boolean = false) {
         selectedCategoryTab = categoryId
 
         val cachedCat = repository.getCachedCategoryList(categoryId)
@@ -359,23 +408,27 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
-                val (categories, sections) = coroutineScope {
-                    val catDeferred = async(Dispatchers.IO) { repository.getCategoryList(categoryId, 1, 50) }
-                    val secDeferred = async(Dispatchers.IO) { repository.getCategorySections(categoryId, 1, 50) }
-                    Pair(catDeferred.await(), secDeferred.await())
+                val feed = repository.getCategoryFeed(categoryId, 1, 50, forceNetwork = forceNetwork)
+                if (feed.items.isNotEmpty()) {
+                    if (!feed.fromFallback) categoryCache["${currentProviderKey}_$categoryId"] = feed.items
+                    _categoryMovies.value = feed.items
                 }
-                if (categories.isNotEmpty()) {
-                    categoryCache["${currentProviderKey}_$categoryId"] = categories
-                    _categoryMovies.value = categories
+                if (feed.sections.isNotEmpty()) {
+                    if (!feed.fromFallback) categorySectionsCache["${currentProviderKey}_$categoryId"] = feed.sections
+                    _categorySections.value = feed.sections
                 }
-                if (sections.isNotEmpty()) {
-                    categorySectionsCache["${currentProviderKey}_$categoryId"] = sections
-                    _categorySections.value = sections
+                if (feed.fromFallback) {
+                    scheduleMovieBoxRecovery(categoryId)
+                } else {
+                    recoveryJob?.cancel()
+                    recoveryJob = null
                 }
                 val app = getApplication<Application>()
                 val imgLoader = coil.Coil.imageLoader(app)
-                categories.take(24).forEach { item ->
-                    launch { repository.getDetail(item.id) }
+                feed.items.take(24).forEach { item ->
+                    if (!feed.fromFallback) {
+                        launch { repository.getDetail(item.id) }
+                    }
                     if (item.poster.isNotEmpty()) {
                         launch(Dispatchers.IO) {
                             val optimalUrl = com.example.util.ImageOptimizer.getOptimalUrl(item.poster, 360)
@@ -392,6 +445,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load category list", e)
+                scheduleMovieBoxRecovery(categoryId)
             } finally {
                 isDashboardLoading = false
                 isCategoryLoading = false

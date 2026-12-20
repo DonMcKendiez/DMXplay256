@@ -42,12 +42,18 @@ object MxPlayerNetworkClient {
     private const val CLOUDFRONT_BASE = "https://d3sgzbosmwirao.cloudfront.net"
     private const val IMAGE_BASE = "https://d3sgzbosmwirao.cloudfront.net"
 
-    private val userId: String = UUID.randomUUID().toString()
+    @Volatile
+    private var userId: String = UUID.randomUUID().toString()
 
     private val client = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 32; maxRequestsPerHost = 10 })
         .dns(AppDohDns)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectionPool(AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(14, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     private data class CachedItemMeta(
@@ -87,7 +93,10 @@ object MxPlayerNetworkClient {
 
     fun init(context: Context) {
         if (diskPrefs == null) {
-            diskPrefs = context.applicationContext.getSharedPreferences("mxplayer_ep_cache", Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.getSharedPreferences("mxplayer_ep_cache", Context.MODE_PRIVATE)
+            userId = prefs.getString("mx_user_id", null)?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString().also { prefs.edit().putString("mx_user_id", it).apply() }
+            diskPrefs = prefs
         }
     }
 

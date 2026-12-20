@@ -40,10 +40,18 @@ object CastleNetworkClient {
     private val JNI_SUFFIX_TV = "w4rQ=n".toByteArray(Charsets.UTF_8)
 
     private val httpClient = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 32; maxRequestsPerHost = 10 })
         .dns(AppDohDns)
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
+
+    private val hostFailureUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val HOST_COOLDOWN_MS = 60_000L
 
     @Volatile
     private var activeBaseUrl: String? = null
@@ -81,7 +89,11 @@ object CastleNetworkClient {
     private fun ensureKeysInitialized(): Boolean {
         if (activeBaseUrl != null && activeAesKey != null && activeTvAesKey != null) return true
 
+        val nowMs = System.currentTimeMillis()
+        val hasHealthyHost = BASE_URLS.any { (hostFailureUntilMs[it] ?: 0L) <= nowMs }
+
         for (host in BASE_URLS) {
+            if (hasHealthyHost && (hostFailureUntilMs[host] ?: 0L) > nowMs) continue
             try {
                 // 1. Mobile Security Key (clientType 1)
                 val urlMobile = "$host/v0.1/system/getSecurityKey/1?channel=$CHANNEL&clientType=$CLIENT_TYPE&lang=$LANG"
@@ -90,10 +102,11 @@ object CastleNetworkClient {
                     .header("User-Agent", "okhttp/4.9.0")
                     .build()
 
-                val respMobile = httpClient.newCall(reqMobile).execute()
-                if (respMobile.isSuccessful) {
-                    val bodyMobile = respMobile.body?.string() ?: continue
-                    val jsonMobile = JSONObject(bodyMobile)
+                val mobileBody = httpClient.newCall(reqMobile).execute().use { respMobile ->
+                    if (respMobile.isSuccessful) respMobile.body?.string() else null
+                }
+                if (mobileBody != null) {
+                    val jsonMobile = JSONObject(mobileBody)
                     if (jsonMobile.optInt("code") == 200) {
                         val keyB64Mobile = jsonMobile.getString("data")
                         val rawKeyMobile = Base64.decode(keyB64Mobile, Base64.DEFAULT)
@@ -107,6 +120,9 @@ object CastleNetworkClient {
                         activeBaseUrl = host
                         activeAesKey = derivedMobile
                     }
+                } else {
+                    hostFailureUntilMs[host] = System.currentTimeMillis() + HOST_COOLDOWN_MS
+                    continue
                 }
 
                 // 2. TV Security Key (clientType 6)
@@ -117,22 +133,21 @@ object CastleNetworkClient {
                         .header("User-Agent", "okhttp/4.9.0")
                         .build()
 
-                    val respTv = httpClient.newCall(reqTv).execute()
-                    if (respTv.isSuccessful) {
-                        val bodyTv = respTv.body?.string()
-                        if (bodyTv != null) {
-                            val jsonTv = JSONObject(bodyTv)
-                            if (jsonTv.optInt("code") == 200) {
-                                val keyB64Tv = jsonTv.getString("data")
-                                val rawKeyTv = Base64.decode(keyB64Tv, Base64.DEFAULT)
-                                val fullTv = ByteArray(rawKeyTv.size + JNI_SUFFIX_TV.size)
-                                System.arraycopy(rawKeyTv, 0, fullTv, 0, rawKeyTv.size)
-                                System.arraycopy(JNI_SUFFIX_TV, 0, fullTv, rawKeyTv.size, JNI_SUFFIX_TV.size)
+                    val bodyTv = httpClient.newCall(reqTv).execute().use { respTv ->
+                        if (respTv.isSuccessful) respTv.body?.string() else null
+                    }
+                    if (bodyTv != null) {
+                        val jsonTv = JSONObject(bodyTv)
+                        if (jsonTv.optInt("code") == 200) {
+                            val keyB64Tv = jsonTv.getString("data")
+                            val rawKeyTv = Base64.decode(keyB64Tv, Base64.DEFAULT)
+                            val fullTv = ByteArray(rawKeyTv.size + JNI_SUFFIX_TV.size)
+                            System.arraycopy(rawKeyTv, 0, fullTv, 0, rawKeyTv.size)
+                            System.arraycopy(JNI_SUFFIX_TV, 0, fullTv, rawKeyTv.size, JNI_SUFFIX_TV.size)
 
-                                val derivedTv = ByteArray(16)
-                                System.arraycopy(fullTv, 0, derivedTv, 0, minOf(16, fullTv.size))
-                                activeTvAesKey = derivedTv
-                            }
+                            val derivedTv = ByteArray(16)
+                            System.arraycopy(fullTv, 0, derivedTv, 0, minOf(16, fullTv.size))
+                            activeTvAesKey = derivedTv
                         }
                     }
                 } catch (e: Exception) {
@@ -140,10 +155,12 @@ object CastleNetworkClient {
                 }
 
                 if (activeBaseUrl != null && activeAesKey != null) {
+                    hostFailureUntilMs.remove(host)
                     Log.i(TAG, "Castle connected to host: $host (tvKey: ${activeTvAesKey != null})")
                     return true
                 }
             } catch (e: Exception) {
+                hostFailureUntilMs[host] = System.currentTimeMillis() + HOST_COOLDOWN_MS
                 Log.w(TAG, "Failed host $host: ${e.message}")
             }
         }

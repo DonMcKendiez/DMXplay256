@@ -178,7 +178,29 @@ fun MusicRootShell(
                             icon = {
                                 Icon(if (currentTab == 2) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic, contentDescription = "Your Library")
                             },
-                            label = { Text("Your Library", fontSize = 11.sp) },
+                            label = { Text("Library", fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = Color.White,
+                                unselectedIconColor = Color.White.copy(alpha = 0.55f),
+                                unselectedTextColor = Color.White.copy(alpha = 0.55f),
+                                indicatorColor = Color.Transparent
+                            )
+                        )
+                        NavigationBarItem(
+                            selected = currentTab == 3,
+                            onClick = {
+                                currentTab = 3
+                                musicViewModel.closePlaylist()
+                                musicViewModel.closeMoodCategory()
+                                activeUserPlaylistId = null
+                                showLikedSongs = false
+                                showRecentlyPlayed = false
+                            },
+                            icon = {
+                                Icon(Icons.Filled.FolderOpen, contentDescription = "Device & Import")
+                            },
+                            label = { Text("Device", fontSize = 11.sp) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Color.White,
                                 selectedTextColor = Color.White,
@@ -399,6 +421,13 @@ fun MusicRootShell(
                             onAddToPlaylist = { trackForPlaylistSheet = it }
                         )
                     }
+                    currentTab == 3 -> {
+                        LocalMediaAndImportHub(
+                            onPlayAudioTrack = { track, queue ->
+                                MusicPlayerController.playTrack(context, track, queue, "Device & Import")
+                            }
+                        )
+                    }
                     else -> {
                         MusicLibraryTab(
                             playlists = userPlaylists,
@@ -480,7 +509,7 @@ fun MusicRootShell(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) SpotifyGreen.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+                                    .background(if (isSelected) MusicAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
                                     .clickable { onSelect() }
                                     .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -499,9 +528,13 @@ fun MusicRootShell(
                                         Text(prov.second, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                         if (!isMovieBox && movieViewModel.remoteAdsEnabled) {
                                             Text(
-                                                text = if (isUnlocked) "Unlocked (${movieViewModel.getRemainingUnlockTimeFormatted()})" else "12h Pass (Free)",
+                                                text = when {
+                                                    movieViewModel.isPaidPremium -> "Included with Premium"
+                                                    isUnlocked -> "Unlocked (${movieViewModel.getRemainingUnlockTimeFormatted()})"
+                                                    else -> "6h Pass (3 Ads)"
+                                                },
                                                 fontSize = 11.sp,
-                                                color = if (isUnlocked) SpotifyGreen else Color.White.copy(alpha = 0.6f)
+                                                color = if (isUnlocked) MusicAccent else Color.White.copy(alpha = 0.6f)
                                             )
                                         }
                                     }
@@ -509,7 +542,7 @@ fun MusicRootShell(
                                 RadioButton(
                                     selected = isSelected,
                                     onClick = { onSelect() },
-                                    colors = RadioButtonDefaults.colors(selectedColor = SpotifyGreen)
+                                    colors = RadioButtonDefaults.colors(selectedColor = MusicAccent)
                                 )
                             }
                         }
@@ -595,10 +628,10 @@ private fun MusicHomeTab(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(24.dp))
-                            .background(if (selected) SpotifyGreen.copy(alpha = 0.22f) else MusicCardDark)
+                            .background(if (selected) MusicAccent.copy(alpha = 0.22f) else MusicCardDark)
                             .border(
                                 width = 1.dp,
-                                color = if (selected) SpotifyGreen else Color.White.copy(alpha = 0.08f),
+                                color = if (selected) MusicAccent else Color.White.copy(alpha = 0.08f),
                                 shape = RoundedCornerShape(24.dp)
                             )
                             .clickable { viewModel.selectSource(src) }
@@ -616,7 +649,7 @@ private fun MusicHomeTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = label,
-                            color = if (selected) SpotifyGreen else Color.White,
+                            color = if (selected) MusicAccent else Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -644,7 +677,7 @@ private fun MusicHomeTab(
                     )
                     Text(
                         text = "All",
-                        color = SpotifyGreen,
+                        color = MusicAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
@@ -683,7 +716,7 @@ private fun MusicHomeTab(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = tr.title,
-                                color = if (tr.id == currentTrackId) SpotifyGreen else Color.White,
+                                color = if (tr.id == currentTrackId) MusicAccent else Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -711,7 +744,7 @@ private fun MusicHomeTab(
                         .padding(40.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = SpotifyGreen)
+                    CircularProgressIndicator(color = MusicAccent)
                 }
             }
         } else if (viewModel.homeSections.isEmpty()) {
@@ -726,7 +759,7 @@ private fun MusicHomeTab(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { viewModel.loadHome(forceRefresh = true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen, contentColor = Color.Black)
+                        colors = ButtonDefaults.buttonColors(containerColor = MusicAccent, contentColor = Color.Black)
                     ) {
                         Text("Retry", fontWeight = FontWeight.Bold)
                     }
@@ -800,7 +833,7 @@ private fun MusicHomeTab(
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = tr.title,
-                                        color = if (tr.id == currentTrackId) SpotifyGreen else Color.White,
+                                        color = if (tr.id == currentTrackId) MusicAccent else Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -917,14 +950,14 @@ private fun MusicSearchTab(
 
         if (viewModel.isSearching) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = SpotifyGreen)
+                CircularProgressIndicator(color = MusicAccent)
             }
         } else if (input.isBlank() && viewModel.searchTracks.isEmpty() && viewModel.searchPlaylists.isEmpty() && viewModel.searchGroupedTracks.isEmpty()) {
             val groups = viewModel.moodCategoryGroups
             if (groups.isEmpty()) {
                 LaunchedEffect(Unit) { viewModel.loadMoodCategories() }
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = SpotifyGreen)
+                    CircularProgressIndicator(color = MusicAccent)
                 }
             } else {
                 LazyColumn(
@@ -1064,7 +1097,7 @@ private fun MusicSearchTab(
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = tr.title,
-                                            color = if (tr.id == currentTrackId) SpotifyGreen else Color.White,
+                                            color = if (tr.id == currentTrackId) MusicAccent else Color.White,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -1353,14 +1386,14 @@ private fun MusicPlaylistDetailView(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onPlayAll(true) }) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle Play", tint = SpotifyGreen, modifier = Modifier.size(26.dp))
+                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle Play", tint = MusicAccent, modifier = Modifier.size(26.dp))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .size(52.dp)
                                 .clip(CircleShape)
-                                .background(SpotifyGreen)
+                                .background(MusicAccent)
                                 .clickable { onPlayAll(false) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1375,7 +1408,7 @@ private fun MusicPlaylistDetailView(
         if (isLoading) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = SpotifyGreen)
+                    CircularProgressIndicator(color = MusicAccent)
                 }
             }
         } else {
@@ -1444,7 +1477,7 @@ private fun MusicCategoryDetailView(
                         .padding(48.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = SpotifyGreen)
+                    CircularProgressIndicator(color = MusicAccent)
                 }
             }
         } else if (sections.isEmpty()) {
@@ -1503,7 +1536,7 @@ private fun MusicCategoryDetailView(
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = tr.title,
-                                        color = if (tr.id == currentTrackId) SpotifyGreen else Color.White,
+                                        color = if (tr.id == currentTrackId) MusicAccent else Color.White,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,

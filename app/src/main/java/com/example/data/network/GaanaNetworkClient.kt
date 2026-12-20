@@ -8,6 +8,7 @@ import com.example.data.model.MusicSource
 import com.example.data.model.MusicTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -24,18 +25,30 @@ object GaanaNetworkClient {
 
     private val client = OkHttpClient.Builder()
         .dns(AppDohDns)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
+        .followRedirects(true)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
+    private fun ensureHttps(url: String): String =
+        if (url.startsWith("http://", ignoreCase = true)) "https://" + url.substring(7) else url
+
     private fun post(url: String): String? {
-        val req = Request.Builder()
-            .url(url)
-            .post("".toRequestBody(null))
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-            .build()
-        return client.newCall(req).execute().use { resp ->
-            if (resp.isSuccessful) resp.body?.string() else null
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .post("".toRequestBody(null))
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -43,9 +56,12 @@ object GaanaNetworkClient {
         if (encryptedData.isBlank()) return null
         return try {
             val trimmed = encryptedData.trim()
-            val offset = trimmed[0].digitToInt()
+            if (trimmed.isEmpty() || !trimmed[0].isDigit()) return null
+            val offset = trimmed[0].digitToIntOrNull() ?: return null
+            if (offset < 0 || trimmed.length <= offset + 16) return null
             val iv = trimmed.substring(offset, offset + 16).toByteArray(Charsets.UTF_8)
             val cipherBytes = Base64.decode(trimmed.substring(offset + 16), Base64.DEFAULT)
+            if (cipherBytes.isEmpty() || cipherBytes.size % 16 != 0) return null
             val cipher = Cipher.getInstance("AES/CBC/NoPadding")
             cipher.init(
                 Cipher.DECRYPT_MODE,
@@ -54,10 +70,15 @@ object GaanaNetworkClient {
             )
             var decrypted = cipher.doFinal(cipherBytes)
             val pad = decrypted.lastOrNull()?.toInt() ?: 0
-            if (pad in 1..16 && decrypted.takeLast(pad).all { it.toInt() == pad }) {
+            if (pad in 1..16 && decrypted.size >= pad && decrypted.takeLast(pad).all { it.toInt() == pad }) {
                 decrypted = decrypted.copyOf(decrypted.size - pad)
             }
-            String(decrypted, Charsets.UTF_8)
+            val result = String(decrypted, Charsets.UTF_8).trim()
+            if (result.startsWith("http://", ignoreCase = true) || result.startsWith("https://", ignoreCase = true)) {
+                ensureHttps(result)
+            } else {
+                null
+            }
         } catch (_: Exception) {
             null
         }
@@ -79,6 +100,8 @@ object GaanaNetworkClient {
         val msg = urls?.optJSONObject("high")?.optString("message", "")
             ?.takeIf { it.isNotBlank() }
             ?: urls?.optJSONObject("medium")?.optString("message", "")
+            ?.takeIf { it.isNotBlank() }
+            ?: urls?.optJSONObject("auto")?.optString("message", "")
             ?: ""
         val stream = decryptLink(msg)?.replace("64.mp4", "320.mp4")
 
@@ -88,7 +111,7 @@ object GaanaNetworkClient {
             title = t.optString("track_title", t.optString("name", "Unknown")),
             artist = artists,
             album = t.optString("album_title", ""),
-            artworkUrl = t.optString("artwork_large", t.optString("artwork_web", t.optString("artwork", ""))),
+            artworkUrl = ensureHttps(t.optString("artwork_large", t.optString("artwork_web", t.optString("artwork", "")))),
             durationSec = t.optString("duration", "0").toLongOrNull() ?: 0L,
             streamUrl = stream
         )

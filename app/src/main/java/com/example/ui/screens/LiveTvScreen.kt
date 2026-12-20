@@ -816,6 +816,8 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
         }
     }
 
+    var showGuideMode by remember { mutableStateOf(true) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -824,7 +826,8 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 10.dp)
+                .statusBarsPadding()
+                .padding(top = 6.dp)
         ) {
             // Header: Live TV + Channel Count + Country Selector Pill
             Row(
@@ -838,8 +841,8 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                     Box(
                         modifier = Modifier
                             .width(4.dp)
-                            .height(20.dp)
-                            .background(CinematicRed, RoundedCornerShape(2.dp))
+                            .height(22.dp)
+                            .background(CyanAccent, RoundedCornerShape(2.dp))
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -848,56 +851,111 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${channels.size} channels",
-                        fontSize = 13.sp,
-                        color = TextSecondary
-                    )
-                }
-
-                // Country Selector Pill (Flag + ISO Code)
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ObsidianCard)
-                        .clickable { showCountryDialog = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (selectedCountryCode == "AF") {
-                        AsyncImage(
-                            model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
-                            contentDescription = "DMXplay TV",
-                            modifier = Modifier.size(16.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                    if (!showGuideMode) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "AF",
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Public,
-                            contentDescription = "Country",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = selectedCountryFlag, fontSize = 14.sp)
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode,
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            text = "${channels.size} channels",
+                            fontSize = 13.sp,
+                            color = TextSecondary
                         )
                     }
                 }
+
+                // Country Selector Pill (only shown in All Channels mode; Live Guide has its own region bar)
+                if (!showGuideMode) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(ObsidianCard)
+                            .clickable { showCountryDialog = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (selectedCountryCode == "AF") {
+                            AsyncImage(
+                                model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
+                                contentDescription = "DMXplay TV",
+                                modifier = Modifier.size(16.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "AF",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Public,
+                                contentDescription = "Country",
+                                tint = CyanAccent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = selectedCountryFlag, fontSize = 14.sp)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode,
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
+
+            // Segmented Pill Toggle: Live Guide (EPG Decoder Schedule) | All Channels
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(ObsidianCard)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(true to "Live Guide", false to "All Channels").forEach { (isGuide, label) ->
+                    val selected = showGuideMode == isGuide
+                    Surface(
+                        onClick = { showGuideMode = isGuide },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (selected) ElectricBlue else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else TextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showGuideMode) {
+                com.example.ui.components.LiveTvGuidePanel(
+                    onPlayChannel = { guideCh ->
+                        val unified = UnifiedChannel(
+                            id = guideCh.id,
+                            name = guideCh.name,
+                            logo = guideCh.logo.ifBlank { null },
+                            category = guideCh.group.ifBlank { "General" },
+                            streamUrl = guideCh.streamUrl,
+                            isJioTv = false,
+                            isDirectWorker = false
+                        )
+                        viewModel?.isLiveTvPlaying = true
+                        activePlayingChannel = unified
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
 
             // Search Box
             OutlinedTextField(
@@ -919,14 +977,14 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                 },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CinematicRed,
-                    unfocusedBorderColor = ObsidianCard,
+                    focusedBorderColor = ElectricBlue,
+                    unfocusedBorderColor = BorderGlow.copy(alpha = 0.4f),
                     focusedContainerColor = ObsidianCard,
                     unfocusedContainerColor = ObsidianCard,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(18.dp)
             )
 
             // Category Tabs Bar
@@ -1011,6 +1069,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                         )
                     }
                 }
+            }
             }
         }
 

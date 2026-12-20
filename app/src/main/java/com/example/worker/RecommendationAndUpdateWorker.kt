@@ -117,6 +117,7 @@ class RecommendationAndUpdateWorker(
         }
 
         if (prefs.notificationsRecommendationsEnabled) {
+            checkTrackedProgrammesAndReleases()
             val now = System.currentTimeMillis()
             if (now - prefs.lastRecommendationNotificationTime >= (REC_COOLDOWN_MS - REC_JITTER_GRACE_MS)) {
                 checkAndNotifyNewRelease(prefs)
@@ -127,13 +128,59 @@ class RecommendationAndUpdateWorker(
         Result.success()
     }
 
+    private suspend fun checkTrackedProgrammesAndReleases() {
+        try {
+            val store = com.example.data.repository.ProgrammeTrackerStore
+            store.ensureLoaded(applicationContext)
+            val now = System.currentTimeMillis()
+            val tracked = store.trackedFlow.value
+
+            tracked.forEachIndexed { idx, item ->
+                if (item.notified) return@forEachIndexed
+                if (item.targetType == "LIVE_PROGRAMME" && item.airTimeMs > 0L) {
+                    val minsUntil = (item.airTimeMs - now) / 60_000L
+                    if (minsUntil in -10L..15L) {
+                        val label = if (minsUntil <= 0L) "On Air Now" else "Starts in ${minsUntil}m"
+                        AppNotificationHelper.showProgrammeReminderNotification(
+                            context = applicationContext,
+                            notificationId = 9300 + (idx % 40),
+                            programmeTitle = item.title,
+                            channelName = item.channelName.ifBlank { "Live TV" },
+                            startLabel = label
+                        )
+                        store.markNotified(applicationContext, item.targetId)
+                    }
+                } else if (item.targetType == "SERIES" || item.targetType == "MOVIE") {
+                    val fresh = TmdbOttService.fetchTitleMetadata(item.title, item.isTvShow)
+                    if (fresh.first.isNotEmpty() && item.createdAtMs < now - 24L * 60 * 60 * 1000) {
+                        AppNotificationHelper.showTrackedReleaseNotification(
+                            context = applicationContext,
+                            notificationId = 9400 + (idx % 40),
+                            title = item.title,
+                            message = if (item.isTvShow) "Check for new episodes & parts now streaming." else "Now ready to watch on DMXplay.",
+                            subjectId = item.targetId,
+                            posterUrl = item.posterUrl,
+                            isTvShow = item.isTvShow
+                        )
+                        store.markNotified(applicationContext, item.targetId)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Tracked programme check failed: ${e.message}")
+        }
+    }
+
     private fun checkAndNotifyAppUpdate(prefs: PreferencesManager) {
         try {
             val endpoints = listOf(
-                String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGlAbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim(),
-                String(Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL2Rvbm1ja2VuejIwLzJtb3ZpZWJveC1pbnRlcm5hbC1hcGkvbWFpbi92ZXJzaW9uLmpzb24=", Base64.DEFAULT), Charsets.UTF_8).trim()
+                "https://cdn.jsdelivr.net/gh/DonMcKendiez/DMXplay256@main/version.json",
+                "https://raw.githubusercontent.com/DonMcKendiez/DMXplay256/main/version.json"
             )
             val client = OkHttpClient.Builder()
+                .dns(AppDohDns)
+                .followRedirects(true)
+                .retryOnConnectionFailure(true)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
                 .build()
@@ -171,16 +218,21 @@ class RecommendationAndUpdateWorker(
                 pInfo.versionCode
             }
 
-            if (remoteVersionCode > currentVersionCode &&
+            val currentVersionName = pInfo.versionName ?: "0"
+            val hasNewerVersion = remoteVersionCode > currentVersionCode ||
+                (remoteVersionName.isNotEmpty() && isVersionGreater(remoteVersionName, currentVersionName))
+
+            val updateKey = maxOf(remoteVersionCode, currentVersionCode + if (hasNewerVersion) 1 else 0)
+            if (hasNewerVersion &&
                 downloadUrl.isNotEmpty() &&
-                remoteVersionCode > prefs.lastNotifiedUpdateVersionCode
+                updateKey > prefs.lastNotifiedUpdateVersionCode
             ) {
                 AppNotificationHelper.showAppUpdateNotification(
                     context = applicationContext,
                     versionName = remoteVersionName.ifBlank { remoteVersionCode.toString() },
                     changelog = changelog
                 )
-                prefs.lastNotifiedUpdateVersionCode = remoteVersionCode
+                prefs.lastNotifiedUpdateVersionCode = updateKey
             }
         } catch (e: Exception) {
             Log.w(TAG, "Background update check failed: ${e.message}")
@@ -362,5 +414,17 @@ class RecommendationAndUpdateWorker(
 
     private fun normalizeTitle(title: String): String {
         return title.lowercase().replace(Regex("[^a-z0-9]"), "")
+    }
+
+    private fun isVersionGreater(remote: String, current: String): Boolean {
+        val remoteParts = remote.removePrefix("v").removePrefix("V").split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val currentParts = current.removePrefix("v").removePrefix("V").split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        val maxLen = maxOf(remoteParts.size, currentParts.size)
+        for (i in 0 until maxLen) {
+            val r = remoteParts.getOrElse(i) { 0 }
+            val c = currentParts.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        return false
     }
 }

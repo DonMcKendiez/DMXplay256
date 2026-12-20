@@ -50,6 +50,21 @@ interface MovieDao {
     @Query("DELETE FROM watch_history WHERE subjectId = :subjectId OR subjectId = :altSubjectId OR subjectId = :cleanSubjectId")
     suspend fun deleteHistoryBySubject(subjectId: String, altSubjectId: String, cleanSubjectId: String)
 
+    @Query("SELECT * FROM favorites WHERE ownerUserId = :userId ORDER BY addedAt DESC")
+    fun getFavoritesForUser(userId: String): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM watch_history WHERE ownerUserId = :userId ORDER BY timestamp DESC")
+    fun getHistoryForUser(userId: String): Flow<List<HistoryEntity>>
+
+    @Query("SELECT * FROM watch_history WHERE ownerUserId = :userId ORDER BY timestamp DESC")
+    suspend fun getHistoryForUserDirect(userId: String): List<HistoryEntity>
+
+    @Query("DELETE FROM favorites WHERE ownerUserId = :userId")
+    suspend fun deleteFavoritesForUser(userId: String)
+
+    @Query("DELETE FROM watch_history WHERE ownerUserId = :userId")
+    suspend fun deleteHistoryForUser(userId: String)
+
     @Query("SELECT * FROM watch_history WHERE id = :id LIMIT 1")
     suspend fun getHistoryById(id: String): HistoryEntity?
 }

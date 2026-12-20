@@ -88,7 +88,7 @@ object AppDohDns : Dns {
     private var cacheDir: File? = null
 
     @Volatile
-    private var activeProvider: DohProviderOption = DohProviderOption.CLOUDFLARE
+    private var activeProvider: DohProviderOption = DohProviderOption.OFF
 
     @Volatile
     private var customUrl: String = ""
@@ -155,8 +155,8 @@ object AppDohDns : Dns {
             val dnsCache = Cache(dir, 5L * 1024 * 1024)
             val bootstrapClient = OkHttpClient.Builder()
                 .cache(dnsCache)
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
                 .build()
 
             val builder = DnsOverHttps.Builder()
