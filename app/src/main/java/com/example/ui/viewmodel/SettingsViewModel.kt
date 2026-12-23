@@ -67,16 +67,75 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     var isPaidPremium by mutableStateOf(prefs.isPaidPremium)
         private set
 
+    var hdUnlockCredits by mutableStateOf(prefs.hdUnlockCredits)
+        private set
+
+    var hasActiveHdDayPass by mutableStateOf(prefs.hasActiveHdDayPass)
+        private set
+
     var rewardAdsWatched by mutableStateOf(prefs.rewardAdsWatched)
         private set
 
     var showSubscriptionScreen by mutableStateOf(false)
     var authStatusMessage by mutableStateOf<String?>(null)
+    var paymentStatusMessage by mutableStateOf<String?>(null)
+    var isProcessingPayment by mutableStateOf(false)
+        private set
 
     private var userObserverJob: kotlinx.coroutines.Job? = null
+    private var playBillingManager: com.example.payments.GooglePlayBillingManager? = null
 
     init {
         attachUserObservers(prefs.activeUserId)
+        playBillingManager = com.example.payments.GooglePlayBillingManager(
+            context = application,
+            onPurchaseVerified = { plan, ref ->
+                viewModelScope.launch(Dispatchers.IO) {
+                    val res = userDataRepository.recordVerifiedPayment(
+                        userId = activeUserId,
+                        planId = plan.id,
+                        method = PaymentMethod.GOOGLE_PLAY,
+                        referenceCode = ref,
+                        statusLabel = "play_billing_verified"
+                    )
+                    withContext(Dispatchers.Main) {
+                        isProcessingPayment = false
+                        res.onSuccess {
+                            refreshEntitlementState()
+                            paymentStatusMessage = "${plan.name} unlocked via Google Play!"
+                        }.onFailure { err ->
+                            paymentStatusMessage = err.message ?: "Failed to record purchase."
+                        }
+                    }
+                }
+            },
+            onPurchaseMessage = { ok, msg ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    isProcessingPayment = false
+                    paymentStatusMessage = msg
+                }
+            }
+        ).also { it.connectAndRestore() }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        playBillingManager?.release()
+    }
+
+    fun refreshEntitlementState() {
+        isPaidPremium = prefs.isPaidPremium
+        hdUnlockCredits = prefs.hdUnlockCredits
+        hasActiveHdDayPass = prefs.hasActiveHdDayPass
+        refreshPremiumUnlockStatus()
+    }
+
+    fun hasInstantHdDownloadAccess(): Boolean = prefs.hasInstantHdDownloadAccess()
+
+    fun consumeHdCreditIfNeeded(): Boolean {
+        val ok = prefs.consumeOneHdUnlockCreditIfNeeded()
+        refreshEntitlementState()
+        return ok
     }
 
     private fun attachUserObservers(userId: String) {
@@ -172,6 +231,99 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         authStatusMessage = "Switched to guest profile"
     }
 
+    fun launchGooglePlayPurchase(activity: android.app.Activity?, planId: String, onDone: (Boolean, String) -> Unit) {
+        val plan = SubscriptionPlans.findById(planId)
+        if (plan == null) {
+            onDone(false, "Unknown product selected.")
+            return
+        }
+        if (activity == null) {
+            onDone(false, "Unable to launch Google Play Billing right now.")
+            return
+        }
+        val manager = playBillingManager
+        if (manager == null) {
+            onDone(false, "Google Play Billing is still initializing.")
+            return
+        }
+        isProcessingPayment = true
+        paymentStatusMessage = "Opening Google Play checkout for ${plan.name}..."
+        manager.launchPurchase(activity, plan)
+        onDone(true, "Connecting to Google Play...")
+    }
+
+    fun startMobileMoneyPayment(
+        planId: String,
+        method: PaymentMethod,
+        phoneNumber: String,
+        onStatus: (String) -> Unit,
+        onDone: (Boolean, Boolean, String) -> Unit // (ok, isUnconfigured, message)
+    ) {
+        val plan = SubscriptionPlans.findById(planId)
+        if (plan == null) {
+            onDone(false, false, "Unknown plan selected.")
+            return
+        }
+        isProcessingPayment = true
+        viewModelScope.launch {
+            val result = when (method) {
+                PaymentMethod.MTN_MOMO -> com.example.payments.MtnMoMoClient.requestToPay(
+                    rawPhone = phoneNumber,
+                    amountUgx = plan.priceUgx,
+                    productTitle = plan.name,
+                    onStatus = { status -> viewModelScope.launch(Dispatchers.Main) { onStatus(status) } }
+                )
+                PaymentMethod.AIRTEL_MONEY -> com.example.payments.AirtelMoneyClient.requestPayment(
+                    rawPhone = phoneNumber,
+                    amountUgx = plan.priceUgx,
+                    productTitle = plan.name,
+                    onStatus = { status -> viewModelScope.launch(Dispatchers.Main) { onStatus(status) } }
+                )
+                PaymentMethod.GOOGLE_PLAY -> com.example.payments.MobileMoneyResult.Failure("Use Google Play checkout button.")
+            }
+
+            when (result) {
+                is com.example.payments.MobileMoneyResult.Success -> {
+                    withContext(Dispatchers.IO) {
+                        userDataRepository.recordVerifiedPayment(
+                            userId = activeUserId,
+                            planId = plan.id,
+                            method = method,
+                            referenceCode = result.referenceId,
+                            statusLabel = result.statusLabel
+                        )
+                    }
+                    isProcessingPayment = false
+                    refreshEntitlementState()
+                    paymentStatusMessage = "${plan.name} unlocked! Ref: ${result.referenceId.take(12)}"
+                    onDone(true, false, paymentStatusMessage!!)
+                }
+                is com.example.payments.MobileMoneyResult.Pending -> {
+                    withContext(Dispatchers.IO) {
+                        userDataRepository.recordVerifiedPayment(
+                            userId = activeUserId,
+                            planId = plan.id,
+                            method = method,
+                            referenceCode = result.referenceId,
+                            statusLabel = "sandbox_pending"
+                        )
+                    }
+                    isProcessingPayment = false
+                    refreshEntitlementState()
+                    onDone(true, false, result.message)
+                }
+                is com.example.payments.MobileMoneyResult.Unconfigured -> {
+                    isProcessingPayment = false
+                    onDone(false, true, result.message)
+                }
+                is com.example.payments.MobileMoneyResult.Failure -> {
+                    isProcessingPayment = false
+                    onDone(false, false, result.message)
+                }
+            }
+        }
+    }
+
     fun submitSubscriptionPlan(
         planId: String,
         method: PaymentMethod,
@@ -183,13 +335,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             withContext(Dispatchers.Main) {
                 result.fold(
                     onSuccess = { sub ->
-                        isPaidPremium = true
-                        isPremiumUnlocked = true
-                        currentSubscription = sub
-                        onDone(true, "${sub.planName} activated on this profile (preview mode).")
+                        refreshEntitlementState()
+                        if (!SubscriptionPlans.findById(planId)?.isHdPassOnly.let { it == true }) {
+                            isPaidPremium = true
+                            isPremiumUnlocked = true
+                            currentSubscription = sub
+                        }
+                        onDone(true, "${sub.planName} activated on this profile (sandbox preview).")
                     },
                     onFailure = { err ->
-                        onDone(false, err.message ?: "Unable to record subscription.")
+                        onDone(false, err.message ?: "Unable to record payment.")
                     }
                 )
             }

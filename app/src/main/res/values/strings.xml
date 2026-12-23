@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">DMXplay</string>
+    <string name="app_slogan">Your Ultimate Entertainment Portal</string>
+    <string name="brand_owner_statement">DMXplay is an official brand of KendiesData Technologies Inc.</string>
 </resources>

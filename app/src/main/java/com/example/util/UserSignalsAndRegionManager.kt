@@ -439,11 +439,16 @@ object UserSignalsAndRegionManager {
                 "topGenres" to getTopGenres(context, 8),
                 "followed" to _followedFlow.value.toList(),
                 "recentSearches" to getRecentSearches(context, 12),
-                "updatedAt" to com.google.firebase.Timestamp.now()
+                "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
             )
             db.collection("users").document(user.uid)
                 .collection("preferences").document("signals")
                 .set(payload, SetOptions.merge())
-        } catch (_: Exception) {}
+                .addOnFailureListener { e ->
+                    android.util.Log.w("UserSignals", "Firestore signal sync failed: ${e.message}")
+                }
+        } catch (e: Exception) {
+            android.util.Log.w("UserSignals", "Firestore signal sync skipped: ${e.message}")
+        }
     }
 }

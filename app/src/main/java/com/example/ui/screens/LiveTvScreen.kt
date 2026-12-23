@@ -78,8 +78,8 @@ import java.util.concurrent.TimeUnit
 private val liveHttpClient = OkHttpClient.Builder()
     .dns(com.example.data.network.AppDohDns)
     .connectionPool(com.example.data.network.AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES)))
-    .connectTimeout(12, TimeUnit.SECONDS)
-    .readTimeout(18, TimeUnit.SECONDS)
+    .connectTimeout(7, TimeUnit.SECONDS)
+    .readTimeout(12, TimeUnit.SECONDS)
     .addInterceptor { chain ->
         val original = chain.request()
         val builder = original.newBuilder()
@@ -412,8 +412,12 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
     var searchQuery by remember { mutableStateOf("") }
     var showCountryDialog by remember { mutableStateOf(false) }
 
-    // Active streaming channel state
+    // Active streaming channel state & Movie-Style channel detail state
     var activePlayingChannel by remember { mutableStateOf<UnifiedChannel?>(null) }
+    var selectedChannelForDetail by remember { mutableStateOf<UnifiedChannel?>(null) }
+    var favoriteChannelIds by remember {
+        mutableStateOf(prefs.getStringSet("favorite_channel_ids", emptySet())?.toSet() ?: emptySet())
+    }
 
     // Pre-warm ClearKey database in background so first channel tap is instant
     LaunchedEffect(Unit) {
@@ -823,76 +827,134 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
             .fillMaxSize()
             .background(ObsidianDark)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = 6.dp)
-        ) {
-            // Header: Live TV + Channel Count + Country Selector Pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .width(4.dp)
-                            .height(22.dp)
-                            .background(CyanAccent, RoundedCornerShape(2.dp))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Live TV",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                    if (!showGuideMode) {
+        val trendingFlyers = remember(channels, favoriteChannelIds, selectedCountryName) {
+            val priority = channels.filter {
+                val c = it.category.lowercase()
+                c.contains("news") || c.contains("sport") || c.contains("movie") || c.contains("entertain") || c.contains("music")
+            }.ifEmpty { channels }
+            priority.distinctBy { it.name.lowercase() }.take(6).map { ch ->
+                val isFav = ch.id in favoriteChannelIds
+                com.example.ui.components.HeroShowcaseItem(
+                    id = ch.id,
+                    title = ch.name,
+                    imageUrl = ch.logo,
+                    badgePrefix = "LIVE",
+                    badgeValue = "NOW",
+                    badgeColor = ElectricBlue,
+                    badgeFilled = false,
+                    metadataItems = listOf(
+                        ch.category.ifBlank { "General" },
+                        selectedCountryName,
+                        "EPG",
+                        "HD"
+                    ),
+                    synopsis = "Currently airing live on ${ch.name} — tap Watch Live to tune in or open Live Guide for ongoing schedules.",
+                    primaryLabel = "Watch Live",
+                    secondaryIcon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    secondaryContentDescription = if (isFav) "Remove favorite channel" else "Favorite channel",
+                    onPrimaryClick = { activePlayingChannel = ch },
+                    onSecondaryClick = {
+                        val updated = if (isFav) favoriteChannelIds - ch.id else favoriteChannelIds + ch.id
+                        favoriteChannelIds = updated
+                        prefs.edit().putStringSet("iptv_favorite_channel_ids", updated).apply()
+                    },
+                    onMoreClick = { selectedChannelForDetail = ch },
+                    onCardClick = { selectedChannelForDetail = ch }
+                )
+            }
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (trendingFlyers.isNotEmpty() && searchQuery.isBlank()) {
+                com.example.ui.components.CinematicHeroShowcase(
+                    items = trendingFlyers,
+                    heroHeight = 250.dp,
+                    testTagPrefix = "iptv_hero",
+                    topLeftBadge = {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF0A1733).copy(alpha = 0.62f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(CyanAccent)
+                                )
+                                Text(
+                                    text = "LIVE TV • ${channels.size}",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    },
+                    topRightActions = {
+                        Surface(
+                            onClick = { showCountryDialog = true },
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color(0xFF0A1733).copy(alpha = 0.58f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = selectedCountryFlag, fontSize = 14.sp)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(22.dp)
+                                .background(CyanAccent, RoundedCornerShape(2.dp))
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${channels.size} channels",
-                            fontSize = 13.sp,
-                            color = TextSecondary
+                            text = "Live TV",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
                         )
                     }
-                }
-
-                // Country Selector Pill (only shown in All Channels mode; Live Guide has its own region bar)
-                if (!showGuideMode) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(ObsidianCard)
-                            .clickable { showCountryDialog = true }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        onClick = { showCountryDialog = true },
+                        shape = RoundedCornerShape(24.dp),
+                        color = ObsidianCard,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderGlow),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        if (selectedCountryCode == "AF") {
-                            AsyncImage(
-                                model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
-                                contentDescription = "DMXplay TV",
-                                modifier = Modifier.size(16.dp).clip(CircleShape),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "AF",
-                                color = TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Public,
-                                contentDescription = "Country",
-                                tint = CyanAccent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(text = selectedCountryFlag, fontSize = 14.sp)
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
@@ -950,8 +1012,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                             isJioTv = false,
                             isDirectWorker = false
                         )
-                        viewModel?.isLiveTvPlaying = true
-                        activePlayingChannel = unified
+                        selectedChannelForDetail = unified
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -1063,8 +1124,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                         ChannelItemCard(
                             channel = channel,
                             onClick = {
-                                viewModel?.isLiveTvPlaying = true
-                                activePlayingChannel = channel
+                                selectedChannelForDetail = channel
                             }
                         )
                     }
@@ -1091,6 +1151,51 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                     showCountryDialog = false
                 }
             )
+        }
+
+        // Movie-Style IPTV Channel Detail & Auto "About" Screen
+        AnimatedVisibility(
+            visible = selectedChannelForDetail != null && activePlayingChannel == null,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            val detailChannel = selectedChannelForDetail
+            if (detailChannel != null) {
+                val similar = remember(detailChannel.id, channels) {
+                    channels.filter {
+                        it.id != detailChannel.id &&
+                            (it.category.equals(detailChannel.category, ignoreCase = true) || channels.size < 20)
+                    }.take(16)
+                }
+                IptvChannelDetailScreen(
+                    channel = detailChannel,
+                    similarChannels = similar,
+                    countryCode = when (selectedCountryCode) {
+                        "IN_GEO" -> "in"
+                        else -> selectedCountryCode.lowercase()
+                    },
+                    isFavorite = detailChannel.id in favoriteChannelIds,
+                    onToggleFavorite = {
+                        val updated = if (detailChannel.id in favoriteChannelIds) {
+                            favoriteChannelIds - detailChannel.id
+                        } else {
+                            favoriteChannelIds + detailChannel.id
+                        }
+                        favoriteChannelIds = updated
+                        prefs.edit().putStringSet("favorite_channel_ids", updated).apply()
+                    },
+                    onWatchLive = { ch ->
+                        viewModel?.isLiveTvPlaying = true
+                        activePlayingChannel = ch
+                    },
+                    onSelectChannel = { next ->
+                        selectedChannelForDetail = next
+                    },
+                    onBack = {
+                        selectedChannelForDetail = null
+                    }
+                )
+            }
         }
 
         // Live Stream Player Dialog (Zero Timing / Scrub Bars)
@@ -1662,10 +1767,10 @@ fun UnifiedLiveTvPlayerDialog(
     val exoPlayer = remember {
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 30000,
-                /* maxBufferMs = */ 60000,
-                /* bufferForPlaybackMs = */ 2500,
-                /* bufferForPlaybackAfterRebufferMs = */ 4000
+                /* minBufferMs = */ 15000,
+                /* maxBufferMs = */ 45000,
+                /* bufferForPlaybackMs = */ 1000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2000
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()

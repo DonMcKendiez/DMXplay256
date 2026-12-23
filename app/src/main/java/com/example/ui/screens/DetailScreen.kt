@@ -837,7 +837,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
             }
         }
 
-        // Movie Download Quality + Size + 460p Premium Gate
+        // Movie Download Quality + Size + Rewarded-Ad HD Unlock
         if (showMovieDownloadQualitySheet) {
             DownloadQualityPickerSheet(
                 title = "Download Movie",
@@ -859,7 +859,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
             )
         }
 
-        // Episode Download Quality + Size + 460p Premium Gate
+        // Episode Download Quality + Size + Rewarded-Ad HD Unlock
         if (episodeForDownload != null) {
             val ep = episodeForDownload!!
             DownloadQualityPickerSheet(

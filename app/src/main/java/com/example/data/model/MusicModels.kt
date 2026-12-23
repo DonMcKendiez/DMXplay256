@@ -4,7 +4,8 @@ enum class MusicSource(val id: String, val displayName: String) {
     YTMUSIC("ytmusic", "Music"),
     JIOSAAVN("jiosaavn", "JioSaavn"),
     GAANA("gaana", "Gaana"),
-    KARAMOE("karamoe", "Karaoke Mugen");
+    KARAMOE("karamoe", "Karaoke Mugen"),
+    RADIO("radio", "Radio Garden");
 
     companion object {
         fun fromId(id: String): MusicSource = entries.firstOrNull { it.id == id } ?: YTMUSIC

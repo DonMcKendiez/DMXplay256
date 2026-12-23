@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
         // Configure Firebase App Check with launch intent before any UI or Firebase calls
         com.example.firebase.configureAppCheck(this, intent)
         com.example.ads.AdMobManager.initialize(this)
+        com.example.data.network.NetworkSpeedAdvisor.init(this)
 
         // Environment integrity check for release builds
         if (!BuildConfig.DEBUG && com.example.util.SecurityGuard.isFridaOrHookDetected()) {

@@ -900,7 +900,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${active.progress}% (${(active.downloadedBytes / (1024 * 1024))}MB / ${if (active.totalBytes > 0) (active.totalBytes / (1024 * 1024)).toString() + "MB" else "Unknown"}) • $statusText",
+                                            text = "${active.progress}% (${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.downloadedBytes)} / ${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.totalBytes)}) • $statusText",
                                             color = if (active.status == android.app.DownloadManager.STATUS_PAUSED) Color(0xFFFBBF24) else TextSecondary,
                                             fontSize = 11.sp
                                         )
@@ -1158,7 +1158,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = if (filesForShow.size > 1) "${filesForShow.size} Episodes" else "${(filesForShow.first().length() / (1024 * 1024))} MB",
+                                            text = if (filesForShow.size > 1) "${filesForShow.size} Episodes • ${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(filesForShow.sumOf { it.length() })}" else com.example.data.network.NetworkSpeedAdvisor.formatFileSize(filesForShow.first().length()),
                                             color = TextSecondary,
                                             fontSize = 13.sp
                                         )

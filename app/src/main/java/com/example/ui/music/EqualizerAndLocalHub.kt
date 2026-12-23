@@ -471,7 +471,7 @@ fun LocalMediaAndImportHub(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 120.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 164.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 when (subTab) {

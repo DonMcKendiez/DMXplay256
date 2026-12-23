@@ -18,7 +18,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -697,6 +702,17 @@ fun DownloadQualityPickerSheet(
     onSelectQuality: (com.example.data.model.StreamItem) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pendingAdStream by remember { mutableStateOf<com.example.data.model.StreamItem?>(null) }
+    var adStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isLaunchingAd by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPaidPremium) {
+        if (!isPaidPremium) {
+            com.example.ads.AdMobManager.preloadRewarded(context)
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = ObsidianCard,
@@ -734,19 +750,45 @@ fun DownloadQualityPickerSheet(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            val prefsMgr = remember(context) { com.example.data.preferences.PreferencesManager(context) }
+            val hasHdDayPass = prefsMgr.hasActiveHdDayPass
+            val hdCredits = prefsMgr.hdUnlockCredits
+            val hasInstantHdAccess = isPaidPremium || hasHdDayPass || hdCredits > 0
             if (!isPaidPremium) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = ElectricBlue.copy(alpha = 0.16f),
                     border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f))
                 ) {
                     Text(
-                        text = "Free downloads up to 460p • Upgrade to Premium for HD 720p, 1080p & 4K",
+                        text = when {
+                            hasHdDayPass -> "24-Hour HD Pass active • All HD & 4K downloads are instant & ad-free"
+                            hdCredits > 0 -> "$hdCredits HD unlock credit${if (hdCredits == 1) "" else "s"} available • SD (≤460p) is always free"
+                            else -> "SD (≤460p) is free • Watch 1 short ad, buy an HD Pass, or go Premium for HD/4K"
+                        },
                         color = CyanAccent,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            if (!adStatusMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AccentAmber.copy(alpha = 0.14f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AccentAmber.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = adStatusMessage!!,
+                        color = AccentAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                     )
                 }
             }
@@ -796,7 +838,7 @@ fun DownloadQualityPickerSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         qualities.forEach { stream ->
                             val height = parseQualityHeightValue(stream.quality)
-                            val isPremiumLocked = !isPaidPremium && height > 460
+                            val requiresAd = !hasInstantHdAccess && height > 460
                             val rawSize = formatStreamSizeLabel(stream.size)
                             val sizeLabel = if (rawSize.isNotBlank() &&
                                 !rawSize.equals(stream.quality, ignoreCase = true) &&
@@ -809,17 +851,21 @@ fun DownloadQualityPickerSheet(
                             }
                             Surface(
                                 onClick = {
-                                    if (isPremiumLocked) {
-                                        onRequirePremium()
+                                    adStatusMessage = null
+                                    if (requiresAd) {
+                                        pendingAdStream = stream
                                     } else {
+                                        if (height > 460 && !isPaidPremium && !hasHdDayPass) {
+                                            prefsMgr.consumeOneHdUnlockCreditIfNeeded()
+                                        }
                                         onSelectQuality(stream)
                                     }
                                 },
-                                color = if (isPremiumLocked) SapphireElevated.copy(alpha = 0.55f) else ObsidianDark,
+                                color = if (requiresAd) SapphireElevated.copy(alpha = 0.65f) else ObsidianDark,
                                 shape = RoundedCornerShape(20.dp),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp,
-                                    if (isPremiumLocked) AccentAmber.copy(alpha = 0.4f) else BorderGlow.copy(alpha = 0.7f)
+                                    if (requiresAd) CyanAccent.copy(alpha = 0.45f) else BorderGlow.copy(alpha = 0.7f)
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -845,11 +891,23 @@ fun DownloadQualityPickerSheet(
                                             )
                                             Surface(
                                                 shape = RoundedCornerShape(10.dp),
-                                                color = if (isPremiumLocked) AccentAmber.copy(alpha = 0.2f) else CyanAccent.copy(alpha = 0.16f)
+                                                color = when {
+                                                    isPaidPremium && height > 460 -> ElectricBlue.copy(alpha = 0.24f)
+                                                    requiresAd -> AccentAmber.copy(alpha = 0.2f)
+                                                    else -> CyanAccent.copy(alpha = 0.16f)
+                                                }
                                             ) {
                                                 Text(
-                                                    text = if (isPremiumLocked) "PREMIUM" else "FREE",
-                                                    color = if (isPremiumLocked) AccentAmber else CyanAccent,
+                                                    text = when {
+                                                        isPaidPremium && height > 460 -> "AD-FREE"
+                                                        requiresAd -> "AD TO UNLOCK"
+                                                        else -> "FREE"
+                                                    },
+                                                    color = when {
+                                                        isPaidPremium && height > 460 -> CyanAccent
+                                                        requiresAd -> AccentAmber
+                                                        else -> CyanAccent
+                                                    },
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -858,7 +916,11 @@ fun DownloadQualityPickerSheet(
                                         }
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Text(
-                                            text = "Size: $sizeLabel",
+                                            text = if (requiresAd) {
+                                                "Size: $sizeLabel • Watch 1 short ad to start"
+                                            } else {
+                                                "Size: $sizeLabel"
+                                            },
                                             color = TextSecondary,
                                             fontSize = 12.5.sp
                                         )
@@ -869,13 +931,13 @@ fun DownloadQualityPickerSheet(
                                             .size(38.dp)
                                             .clip(CircleShape)
                                             .background(
-                                                if (isPremiumLocked) AccentAmber.copy(alpha = 0.16f) else ElectricBlue.copy(alpha = 0.22f)
+                                                if (requiresAd) AccentAmber.copy(alpha = 0.18f) else ElectricBlue.copy(alpha = 0.22f)
                                             )
                                     ) {
                                         Icon(
-                                            imageVector = if (isPremiumLocked) Icons.Filled.Lock else Icons.Filled.Download,
-                                            contentDescription = if (isPremiumLocked) "Premium required" else "Download ${stream.quality}",
-                                            tint = if (isPremiumLocked) AccentAmber else CyanAccent,
+                                            imageVector = if (requiresAd) Icons.Filled.PlayCircleOutline else Icons.Filled.Download,
+                                            contentDescription = if (requiresAd) "Watch ad to unlock ${stream.quality}" else "Download ${stream.quality}",
+                                            tint = if (requiresAd) AccentAmber else CyanAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -887,6 +949,102 @@ fun DownloadQualityPickerSheet(
             }
         }
     }
+
+    val targetStream = pendingAdStream
+    if (targetStream != null) {
+        val targetHeight = parseQualityHeightValue(targetStream.quality)
+        AlertDialog(
+            onDismissRequest = { if (!isLaunchingAd) pendingAdStream = null },
+            containerColor = ObsidianCard,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Unlock ${formatQualityDisplayName(targetStream.quality, targetHeight)}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Watch 1 short rewarded ad to download this video in ${formatQualityDisplayName(targetStream.quality, targetHeight)}. Premium members download all HD & 4K titles instantly without ads.",
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
+                    )
+                    if (!adStatusMessage.isNullOrBlank()) {
+                        Text(
+                            text = adStatusMessage!!,
+                            color = AccentAmber,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isLaunchingAd,
+                    onClick = {
+                        val activity = context.findActivity()
+                        if (activity == null) {
+                            adStatusMessage = "Unable to open ad screen right now. Please try again."
+                            return@Button
+                        }
+                        isLaunchingAd = true
+                        adStatusMessage = null
+                        com.example.ads.AdMobManager.showRewardedAd(
+                            activity = activity,
+                            onRewardEarned = {
+                                isLaunchingAd = false
+                                val streamToDownload = targetStream
+                                pendingAdStream = null
+                                onSelectQuality(streamToDownload)
+                            },
+                            onDismissedWithoutReward = {
+                                isLaunchingAd = false
+                                adStatusMessage = "Please finish watching the ad to unlock this HD download."
+                            },
+                            onAdUnavailable = { reason ->
+                                isLaunchingAd = false
+                                adStatusMessage = reason.ifBlank { "Ad isn't ready yet. Tap again in a few seconds." }
+                            }
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    modifier = Modifier.testTag("watch_ad_unlock_download_button")
+                ) {
+                    Text(
+                        text = if (isLaunchingAd) "Loading Ad..." else "Watch Ad & Download",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            pendingAdStream = null
+                            onRequirePremium()
+                        }
+                    ) {
+                        Text("HD Pass / Go Ad-Free", color = CyanAccent, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { pendingAdStream = null }) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                }
+            }
+        )
+    }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun parseQualityHeightValue(quality: String): Int {

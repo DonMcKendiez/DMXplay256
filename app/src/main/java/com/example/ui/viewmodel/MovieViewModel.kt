@@ -108,6 +108,10 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     val remoteAdsEnabled: Boolean get() = settingsViewModel.remoteAdsEnabled
     val isPremiumUnlocked: Boolean get() = settingsViewModel.isPremiumUnlocked
     val isPaidPremium: Boolean get() = settingsViewModel.isPaidPremium
+    val hdUnlockCredits: Int get() = settingsViewModel.hdUnlockCredits
+    val hasActiveHdDayPass: Boolean get() = settingsViewModel.hasActiveHdDayPass
+    val isProcessingPayment: Boolean get() = settingsViewModel.isProcessingPayment
+    val paymentStatusMessage: String? get() = settingsViewModel.paymentStatusMessage
     val rewardAdsWatched: Int get() = settingsViewModel.rewardAdsWatched
     val activeUserId: String get() = settingsViewModel.activeUserId
     val currentLocalAccount get() = settingsViewModel.currentLocalAccount
@@ -132,6 +136,8 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requiresPreRollAd(): Boolean = settingsViewModel.requiresPreRollAd()
     fun maxAllowedQualityHeight(): Int = settingsViewModel.maxAllowedQualityHeight()
+    fun hasInstantHdDownloadAccess(): Boolean = settingsViewModel.hasInstantHdDownloadAccess()
+    fun consumeHdCreditIfNeeded(): Boolean = settingsViewModel.consumeHdCreditIfNeeded()
     fun refreshPremiumUnlockStatus(): Boolean = settingsViewModel.refreshPremiumUnlockStatus()
     private fun fetchRemoteAdConfig() = settingsViewModel.fetchRemoteAdConfig()
     fun getRemainingUnlockTimeFormatted(): String = settingsViewModel.getRemainingUnlockTimeFormatted()
@@ -143,6 +149,15 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun signInLocalAccount(email: String, password: String, onDone: (Boolean, String) -> Unit) =
         settingsViewModel.signInLocalAccount(email, password, onDone)
     fun signOutLocalAccount() = settingsViewModel.signOutLocalAccount()
+    fun launchGooglePlayPurchase(activity: android.app.Activity?, planId: String, onDone: (Boolean, String) -> Unit) =
+        settingsViewModel.launchGooglePlayPurchase(activity, planId, onDone)
+    fun startMobileMoneyPayment(
+        planId: String,
+        method: com.example.data.repository.PaymentMethod,
+        phoneNumber: String,
+        onStatus: (String) -> Unit,
+        onDone: (Boolean, Boolean, String) -> Unit
+    ) = settingsViewModel.startMobileMoneyPayment(planId, method, phoneNumber, onStatus, onDone)
     fun submitSubscriptionPlan(
         planId: String,
         method: com.example.data.repository.PaymentMethod,
@@ -2628,6 +2643,23 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun playNextEpisode() = playerViewModel.playNextEpisode(episodesList) { selectEpisode(it) }
 
     fun playPreviousEpisode() = playerViewModel.playPreviousEpisode(episodesList) { selectEpisode(it) }
+
+    fun openMusicVideo(track: com.example.data.model.MusicTrack, resolvedUrl: String) {
+        val subject = MovieSubject(
+            id = "mv_${track.id}",
+            name = track.title,
+            poster = track.artworkUrl,
+            description = "${track.artist}${if (track.album.isNotBlank()) " • ${track.album}" else ""}",
+            genres = listOf("Music Video", track.source.displayName),
+            isTvShow = false
+        )
+        val stream = StreamItem(quality = "HD", url = resolvedUrl, size = "Stream")
+        selectedSubject = subject
+        selectedStream = stream
+        playInfo = PlayInfo(streamList = listOf(stream))
+        isPlaying = true
+        playbackProgressMs = 0L
+    }
     private fun parseMaxSeasonFromName(name: String): Int? {
         val rangeRegex = Regex("""S(\d+)-S?(\d+)""", RegexOption.IGNORE_CASE)
         val rangeMatch = rangeRegex.find(name)

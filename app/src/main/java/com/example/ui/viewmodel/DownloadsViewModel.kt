@@ -22,7 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -385,10 +388,17 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectStreamByPreference(streamList: List<StreamItem>, preference: String): StreamItem? {
         if (streamList.isEmpty()) return null
-        if (preference.equals("Auto", ignoreCase = true)) {
+        if (preference.isBlank() || preference.equals("Auto", ignoreCase = true)) {
+            val maxDlHeight = com.example.data.network.NetworkSpeedAdvisor.recommendedDownloadMaxHeight(getApplication())
+            val numericStreams = streamList
+                .filter { streamQualityRank(it.quality) > 0 }
+                .sortedBy { streamQualityRank(it.quality) }
+            if (numericStreams.isNotEmpty()) {
+                return numericStreams.lastOrNull { streamQualityRank(it.quality) <= maxDlHeight }
+                    ?: numericStreams.first()
+            }
             val autoStream = streamList.find { it.quality.equals("Auto", ignoreCase = true) }
-            if (autoStream != null) return autoStream
-            return selectHighestQualityStream(streamList)
+            return autoStream ?: streamList.firstOrNull()
         }
         if (preference.equals("Highest", ignoreCase = true)) {
             return selectHighestQualityStream(streamList)
@@ -1095,70 +1105,112 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                         downloadedBytes += initBytes.size
                     }
 
-                    for (chunk in segments.withIndex().chunked(concurrency)) {
-                        while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
-                            kotlinx.coroutines.delay(300)
-                        }
-                        if (currentJob?.isActive != true || isDownloadCancelled(downloadId)) break
+                    val semaphore = Semaphore(concurrency)
+                    val completed = ConcurrentHashMap<Int, ByteArray>()
+                    val failed = ConcurrentHashMap.newKeySet<Int>()
+                    val inFlight = mutableMapOf<Int, kotlinx.coroutines.Deferred<Unit>>()
+                    val maxWindow = (concurrency * 2).coerceIn(concurrency, 16)
+                    var nextToLaunch = 0
+                    var nextToWrite = 0
+                    val dlStartMs = System.currentTimeMillis()
+                    var lastUiUpdateMs = 0L
 
-                        val chunkResults = chunk.map { (index, seg) ->
-                            async(Dispatchers.IO) {
-                                while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
-                                    kotlinx.coroutines.delay(250)
-                                }
-                                if (currentJob?.isActive != true || isDownloadCancelled(downloadId)) {
-                                    return@async index to null
-                                }
-                                val rawBytes = com.example.data.network.HlsDownloadHelper.fetchBytesWithRetry(
-                                    client = client,
-                                    url = seg.uri,
-                                    headers = segHeaders,
-                                    maxAttempts = 3
-                                )
-                                val finalBytes = if (rawBytes != null && seg.key?.method == "AES-128") {
-                                    try {
-                                        val keyBytes = resolveKeyBytes(seg.key)
-                                        if (keyBytes != null) {
-                                            com.example.data.network.HlsDownloadHelper.decryptAes128(
-                                                rawBytes,
-                                                keyBytes,
-                                                seg.key.ivBytes,
-                                                seg.sequenceNumber
-                                            )
-                                        } else rawBytes
-                                    } catch (e: Exception) {
-                                        android.util.Log.w("DownloadsViewModel", "AES-128 decrypt failed for seg $index: ${e.message}")
-                                        null
+                    coroutineScope {
+                        while (nextToWrite < totalSegments) {
+                            while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
+                                kotlinx.coroutines.delay(300)
+                            }
+                            if (currentJob?.isActive != true || isDownloadCancelled(downloadId)) {
+                                inFlight.values.forEach { it.cancel() }
+                                break
+                            }
+
+                            while (nextToLaunch < totalSegments && inFlight.size < maxWindow && (nextToLaunch - nextToWrite) < maxWindow) {
+                                val segIndex = nextToLaunch++
+                                val seg = segments[segIndex]
+                                inFlight[segIndex] = async(Dispatchers.IO) {
+                                    semaphore.withPermit {
+                                        while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
+                                            kotlinx.coroutines.delay(250)
+                                        }
+                                        if (currentJob?.isActive != true || isDownloadCancelled(downloadId)) {
+                                            return@withPermit
+                                        }
+                                        val rawBytes = com.example.data.network.HlsDownloadHelper.fetchBytesWithRetry(
+                                            client = client,
+                                            url = seg.uri,
+                                            headers = segHeaders,
+                                            maxAttempts = 3
+                                        )
+                                        val finalBytes = if (rawBytes != null && seg.key?.method == "AES-128") {
+                                            try {
+                                                val keyBytes = resolveKeyBytes(seg.key)
+                                                if (keyBytes != null) {
+                                                    com.example.data.network.HlsDownloadHelper.decryptAes128(
+                                                        rawBytes,
+                                                        keyBytes,
+                                                        seg.key.ivBytes,
+                                                        seg.sequenceNumber
+                                                    )
+                                                } else rawBytes
+                                            } catch (e: Exception) {
+                                                android.util.Log.w("DownloadsViewModel", "AES-128 decrypt failed for seg $segIndex: ${e.message}")
+                                                null
+                                            }
+                                        } else {
+                                            rawBytes
+                                        }
+                                        if (finalBytes != null && finalBytes.isNotEmpty()) {
+                                            completed[segIndex] = finalBytes
+                                        } else {
+                                            failed.add(segIndex)
+                                        }
                                     }
+                                }
+                            }
+
+                            var progressed = false
+                            while (nextToWrite < totalSegments && (completed.containsKey(nextToWrite) || failed.contains(nextToWrite))) {
+                                val writeIdx = nextToWrite
+                                inFlight.remove(writeIdx)
+                                val segBytes = completed.remove(writeIdx)
+                                if (segBytes != null) {
+                                    out.write(segBytes)
+                                    downloadedBytes += segBytes.size
                                 } else {
-                                    rawBytes
+                                    failed.remove(writeIdx)
+                                    failedSegmentCount++
+                                    if (failedSegmentCount > maxAllowedFailed) {
+                                        inFlight.values.forEach { it.cancel() }
+                                        throw Exception("Too many failed stream segments ($failedSegmentCount/$totalSegments)")
+                                    }
                                 }
-                                index to finalBytes
+                                nextToWrite++
+                                progressed = true
                             }
-                        }.awaitAll()
 
-                        for ((index, segBytes) in chunkResults) {
-                            if (segBytes != null && segBytes.isNotEmpty()) {
-                                out.write(segBytes)
-                                downloadedBytes += segBytes.size
+                            if (progressed) {
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastUiUpdateMs >= 250L || nextToWrite >= totalSegments) {
+                                    lastUiUpdateMs = nowMs
+                                    com.example.data.network.NetworkSpeedAdvisor.recordThroughput(
+                                        downloadedBytes,
+                                        (nowMs - dlStartMs).coerceAtLeast(1L)
+                                    )
+                                    val progressPercent = ((nextToWrite * 100) / totalSegments).coerceIn(1, 99)
+                                    val estTotal = if (downloadedBytes > 0L) (downloadedBytes / nextToWrite.coerceAtLeast(1)) * totalSegments else 0L
+                                    withContext(Dispatchers.Main) {
+                                        inAppDownloads = inAppDownloads.map {
+                                            if (it.id == downloadId) it.copy(
+                                                progress = progressPercent,
+                                                downloadedBytes = downloadedBytes,
+                                                totalBytes = estTotal
+                                            ) else it
+                                        }
+                                    }
+                                }
                             } else {
-                                failedSegmentCount++
-                                if (failedSegmentCount > maxAllowedFailed) {
-                                    throw Exception("Too many failed stream segments ($failedSegmentCount/$totalSegments)")
-                                }
-                            }
-
-                            val progressPercent = (((index + 1) * 100) / totalSegments).coerceIn(1, 99)
-                            val estTotal = if (downloadedBytes > 0L) (downloadedBytes / (index + 1).coerceAtLeast(1)) * totalSegments else 0L
-
-                            withContext(Dispatchers.Main) {
-                                inAppDownloads = inAppDownloads.map {
-                                    if (it.id == downloadId) it.copy(
-                                        progress = progressPercent,
-                                        downloadedBytes = downloadedBytes,
-                                        totalBytes = estTotal
-                                    ) else it
-                                }
+                                kotlinx.coroutines.delay(40)
                             }
                         }
                     }

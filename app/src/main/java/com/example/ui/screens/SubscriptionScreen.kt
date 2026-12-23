@@ -58,11 +58,22 @@ fun SubscriptionScreen(
     val isPremium = viewModel.isPaidPremium
     val localAccount = viewModel.currentLocalAccount
     val payments = viewModel.paymentHistory
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper) {
+            if (ctx is android.app.Activity) break
+            ctx = ctx.baseContext
+        }
+        ctx as? android.app.Activity
+    }
 
     var selectedPlanId by remember { mutableStateOf(SubscriptionPlans.MONTHLY_ID) }
     var selectedMethod by remember { mutableStateOf(PaymentMethod.MTN_MOMO) }
+    var phoneNumber by remember { mutableStateOf("") }
     var referenceCode by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var showSandboxPreviewButton by remember { mutableStateOf(false) }
     var isError by remember { mutableStateOf(false) }
 
     var showAuthForm by remember { mutableStateOf(false) }
@@ -70,6 +81,12 @@ fun SubscriptionScreen(
     var displayName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+
+    LaunchedEffect(viewModel.paymentStatusMessage) {
+        if (!viewModel.paymentStatusMessage.isNullOrBlank()) {
+            statusMessage = viewModel.paymentStatusMessage
+        }
+    }
 
     Scaffold(
         containerColor = ObsidianDark,
@@ -155,7 +172,7 @@ fun SubscriptionScreen(
                                             "Active until $exp"
                                         }
                                     } else {
-                                        "Pre-roll ads enabled • Video capped at 460p"
+                                        "Ad-supported • Watch 1 ad per HD download"
                                     },
                                     color = TextPrimary.copy(alpha = 0.9f),
                                     fontSize = 13.sp
@@ -304,7 +321,7 @@ fun SubscriptionScreen(
             // Plan section heading
             item {
                 Text(
-                    text = "Choose a Plan",
+                    text = "Ad-Free Subscriptions",
                     color = TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
@@ -315,15 +332,73 @@ fun SubscriptionScreen(
                 PlanOptionCard(
                     plan = plan,
                     selected = selectedPlanId == plan.id,
-                    onClick = { selectedPlanId = plan.id }
+                    onClick = {
+                        selectedPlanId = plan.id
+                        showSandboxPreviewButton = false
+                    }
                 )
             }
 
-            // Payment method & preview activation notice
+            // HD Download Unlock Passes
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "HD Download Unlock Passes",
+                        color = TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (viewModel.hasActiveHdDayPass) {
+                        Surface(
+                            color = CyanAccent.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "24h Pass Active",
+                                color = CyanAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else if (viewModel.hdUnlockCredits > 0) {
+                        Surface(
+                            color = ElectricBlue.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "${viewModel.hdUnlockCredits} Credit${if (viewModel.hdUnlockCredits == 1) "" else "s"} Left",
+                                color = CyanAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(SubscriptionPlans.HD_PASSES, key = { it.id }) { pass ->
+                PlanOptionCard(
+                    plan = pass,
+                    selected = selectedPlanId == pass.id,
+                    onClick = {
+                        selectedPlanId = pass.id
+                        showSandboxPreviewButton = false
+                    }
+                )
+            }
+
+            // Payment method selector & live checkout
             item {
                 Surface(
                     color = ObsidianCard,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(1.dp, SurfaceVariantDark)
                 ) {
                     Column(
@@ -333,7 +408,7 @@ fun SubscriptionScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Payment Method",
+                            text = "Payment Method (UGX)",
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
@@ -349,14 +424,19 @@ fun SubscriptionScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { selectedMethod = method },
-                                    color = if (isSelected) ElectricBlue.copy(alpha = 0.22f) else SurfaceVariantDark,
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            selectedMethod = method
+                                            showSandboxPreviewButton = false
+                                            statusMessage = null
+                                        }
+                                        .testTag("payment_method_${method.id}"),
+                                    color = if (isSelected) ElectricBlue.copy(alpha = 0.24f) else SurfaceVariantDark,
                                     border = BorderStroke(
                                         1.dp,
                                         if (isSelected) CyanAccent else SurfaceVariantDark
                                     ),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(14.dp)
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -374,34 +454,74 @@ fun SubscriptionScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = referenceCode,
-                            onValueChange = { referenceCode = it },
-                            label = { Text("Transaction Reference (optional in preview)") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("payment_reference_input")
-                        )
-
-                        Text(
-                            text = "Local preview mode: live mobile money / card gateway verification is not connected yet. Submitting records the transaction privately on this device and unlocks the selected plan for testing.",
-                            color = TextSecondary,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp
-                        )
+                        if (selectedMethod == PaymentMethod.MTN_MOMO || selectedMethod == PaymentMethod.AIRTEL_MONEY) {
+                            val isConfigured = if (selectedMethod == PaymentMethod.MTN_MOMO) {
+                                com.example.payments.MtnMoMoClient.isConfigured
+                            } else {
+                                com.example.payments.AirtelMoneyClient.isConfigured
+                            }
+                            OutlinedTextField(
+                                value = phoneNumber,
+                                onValueChange = { phoneNumber = it },
+                                label = {
+                                    Text(
+                                        if (selectedMethod == PaymentMethod.MTN_MOMO) {
+                                            "MTN Mobile Money Number (e.g. 077XXXXXXX)"
+                                        } else {
+                                            "Airtel Money Number (e.g. 070XXXXXXX)"
+                                        }
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("payment_phone_input")
+                            )
+                            Text(
+                                text = if (isConfigured) {
+                                    "${selectedMethod.label} API configured • Enter your phone number to receive an instant UGX approval prompt."
+                                } else {
+                                    "${selectedMethod.label} sandbox keys aren't configured in AI Studio Secrets yet. You can still test the unlock flow in sandbox preview mode."
+                                },
+                                color = TextSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                        } else {
+                            Text(
+                                text = "Google Play Billing checkout handles subscriptions, lifetime access, and HD passes directly via your Google account.",
+                                color = TextSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
 
                         val chosen = SubscriptionPlans.findById(selectedPlanId)
+                        val busy = viewModel.isProcessingPayment
                         Button(
+                            enabled = !busy,
                             onClick = {
-                                viewModel.submitSubscriptionPlan(
-                                    planId = selectedPlanId,
-                                    method = selectedMethod,
-                                    referenceCode = referenceCode
-                                ) { ok, msg ->
-                                    isError = !ok
-                                    statusMessage = msg
-                                    if (ok) referenceCode = ""
+                                statusMessage = null
+                                isError = false
+                                showSandboxPreviewButton = false
+                                if (selectedMethod == PaymentMethod.GOOGLE_PLAY) {
+                                    viewModel.launchGooglePlayPurchase(activity, selectedPlanId) { ok, msg ->
+                                        isError = !ok
+                                        statusMessage = msg
+                                    }
+                                } else {
+                                    viewModel.startMobileMoneyPayment(
+                                        planId = selectedPlanId,
+                                        method = selectedMethod,
+                                        phoneNumber = phoneNumber,
+                                        onStatus = { status -> statusMessage = status },
+                                        onDone = { ok, unconfigured, msg ->
+                                            isError = !ok
+                                            showSandboxPreviewButton = unconfigured
+                                            statusMessage = msg
+                                            if (ok) phoneNumber = ""
+                                        }
+                                    )
                                 }
                             },
                             modifier = Modifier
@@ -409,13 +529,46 @@ fun SubscriptionScreen(
                                 .height(52.dp)
                                 .testTag("activate_subscription_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
-                                text = "Activate ${chosen?.name ?: "Plan"} • ${SubscriptionPlans.formatUgx(chosen?.priceUgx ?: 0)}",
+                                text = if (busy) {
+                                    "Processing Payment..."
+                                } else {
+                                    "Pay ${SubscriptionPlans.formatUgx(chosen?.priceUgx ?: 0)} • ${selectedMethod.label}"
+                                },
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
                             )
+                        }
+
+                        if (showSandboxPreviewButton) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.submitSubscriptionPlan(
+                                        planId = selectedPlanId,
+                                        method = selectedMethod,
+                                        referenceCode = referenceCode
+                                    ) { ok, msg ->
+                                        isError = !ok
+                                        statusMessage = msg
+                                        showSandboxPreviewButton = false
+                                        if (ok) referenceCode = ""
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("sandbox_preview_unlock_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = "Activate in Sandbox Preview Mode",
+                                    color = CyanAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         if (!statusMessage.isNullOrBlank()) {

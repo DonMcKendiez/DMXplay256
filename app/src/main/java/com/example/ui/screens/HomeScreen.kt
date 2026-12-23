@@ -73,7 +73,13 @@ fun HomeScreen(
     onNavigateToSearch: () -> Unit = {},
     onNavigateToHistory: () -> Unit = {},
     onNavigateToWatchlist: () -> Unit = {},
-    onNavigateToMusic: () -> Unit = {}
+    onNavigateToMusic: () -> Unit = {},
+    onNavigateToPlaylists: () -> Unit = {},
+    onNavigateToScheduled: () -> Unit = {},
+    onNavigateToWhatsNew: () -> Unit = {},
+    onNavigateToGenres: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
+    onNavigateToStats: () -> Unit = {}
 ) {
     val trending by viewModel.trendingMovies.collectAsState()
     val categoryMovies by viewModel.categoryMovies.collectAsState()
@@ -152,8 +158,17 @@ fun HomeScreen(
         DashboardShimmerScreen()
     } else {
         val homeContext = LocalContext.current
-        val firebaseUser = remember {
-            try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
+        val firebaseAuth = remember {
+            try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
+        }
+        val firebaseUser by androidx.compose.runtime.produceState<com.google.firebase.auth.FirebaseUser?>(
+            initialValue = firebaseAuth?.currentUser,
+            key1 = firebaseAuth
+        ) {
+            if (firebaseAuth == null) return@produceState
+            val listener = FirebaseAuth.AuthStateListener { a -> value = a.currentUser }
+            firebaseAuth.addAuthStateListener(listener)
+            awaitDispose { firebaseAuth.removeAuthStateListener(listener) }
         }
         val greetingName = remember(firebaseUser, viewModel.currentUserProfile) {
             firebaseUser?.displayName?.substringBefore(" ")?.takeIf { it.isNotBlank() }
@@ -192,65 +207,79 @@ fun HomeScreen(
                     )
                 )
         ) {
-            // Top ANIMA-style Greeting Header + Circular Action Buttons
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = SapphireElevated,
-                                border = BorderStroke(1.5.dp, CyanAccent.copy(alpha = 0.5f)),
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                if (!greetingAvatar.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = greetingAvatar,
-                                        contentDescription = greetingName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                        Text(
-                                            text = greetingName.firstOrNull()?.uppercase() ?: "D",
-                                            color = CyanAccent,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 18.sp
-                                        )
-                                    }
-                                }
+            // Unified Cinematic Rounded-Bottom Hero Section matching reference design
+            if (bannerMovies.isNotEmpty()) {
+                item {
+                    val heroItems = remember(bannerMovies, favorites) {
+                        bannerMovies.map { heroMovie ->
+                            val optimalHeroUrl = com.example.util.ImageOptimizer.getOptimalUrl(
+                                heroMovie.backdrop?.ifBlank { null } ?: heroMovie.poster,
+                                1080
+                            )
+                            val isFav = favorites.any {
+                                it.id == heroMovie.id || it.id == "moviebox_${heroMovie.id}" ||
+                                    it.id.removePrefix("moviebox_") == heroMovie.id.removePrefix("moviebox_")
                             }
-                            Column {
-                                Text(
-                                    text = "Welcome back,",
-                                    color = TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = greetingName,
-                                    color = TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            val meta = buildList {
+                                heroMovie.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                heroMovie.duration?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    ?: add(if (heroMovie.isTvShow) "${heroMovie.totalSeasons}S" else "Feature")
+                                add("CC")
+                                add("HD")
                             }
+                            com.example.ui.components.HeroShowcaseItem(
+                                id = heroMovie.id,
+                                title = heroMovie.name,
+                                imageUrl = optimalHeroUrl,
+                                badgePrefix = if (!heroMovie.rating.isNullOrBlank()) "IMDb" else "DMX",
+                                badgeValue = heroMovie.rating?.takeIf { it.isNotBlank() } ?: "HD",
+                                badgeColor = AccentAmber,
+                                badgeFilled = true,
+                                metadataItems = meta,
+                                synopsis = heroMovie.description.ifBlank {
+                                    heroMovie.genres.joinToString(" • ")
+                                },
+                                primaryLabel = "Play Now",
+                                secondaryIcon = if (isFav) Icons.Filled.Check else Icons.Filled.Add,
+                                secondaryContentDescription = if (isFav) "In Watchlist" else "Add to Watchlist",
+                                onPrimaryClick = { viewModel.selectSubject(heroMovie) },
+                                onSecondaryClick = { viewModel.toggleFavorite(heroMovie) },
+                                onMoreClick = { viewModel.selectSubject(heroMovie) },
+                                onCardClick = { viewModel.selectSubject(heroMovie) }
+                            )
                         }
+                    }
 
+                    com.example.ui.components.CinematicHeroShowcase(
+                        items = heroItems,
+                        heroHeight = 395.dp,
+                        testTagPrefix = "home_hero",
+                        topRightActions = {
+                            com.example.ui.components.GlassCircleActionButton(
+                                icon = Icons.Filled.Search,
+                                contentDescription = "Search",
+                                onClick = onNavigateToSearch,
+                                modifier = Modifier.testTag("home_search_button")
+                            )
+                            com.example.ui.components.GlassCircleActionButton(
+                                icon = Icons.Filled.Notifications,
+                                contentDescription = "Notifications and Reminders",
+                                tint = CyanAccent,
+                                onClick = onNavigateToNotifications,
+                                modifier = Modifier.testTag("home_notifications_button")
+                            )
+                        }
+                    )
+                }
+            } else {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 onClick = onNavigateToSearch,
@@ -262,24 +291,11 @@ fun HomeScreen(
                                     .testTag("home_search_button")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Search,
-                                        contentDescription = "Search",
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(21.dp)
-                                    )
+                                    Icon(Icons.Filled.Search, contentDescription = "Search", tint = TextPrimary, modifier = Modifier.size(21.dp))
                                 }
                             }
                             Surface(
-                                onClick = {
-                                    viewModel.checkForUpdates(isManualCheck = true) { hasUpdate, msg ->
-                                        android.widget.Toast.makeText(
-                                            homeContext,
-                                            if (hasUpdate) "Update available!" else msg.ifBlank { "You're up to date" },
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
+                                onClick = onNavigateToNotifications,
                                 shape = CircleShape,
                                 color = GlassPillSurface,
                                 border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.7f)),
@@ -288,217 +304,26 @@ fun HomeScreen(
                                     .testTag("home_notifications_button")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Notifications,
-                                        contentDescription = "Check Updates",
-                                        tint = CyanAccent,
-                                        modifier = Modifier.size(21.dp)
-                                    )
+                                    Icon(Icons.Filled.Notifications, contentDescription = "Notifications and Reminders", tint = CyanAccent, modifier = Modifier.size(21.dp))
                                 }
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "DIVE INTO ENDLESS\nSTORIES",
-                        color = TextPrimary,
-                        fontSize = 23.sp,
-                        lineHeight = 27.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.4.sp
-                    )
                 }
             }
 
-            // Hero Slider/Banner Section (Auto-cycling Carousel)
-            if (bannerMovies.isNotEmpty()) {
-                item {
-                    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { bannerMovies.size })
-
-                    LaunchedEffect(pagerState, bannerMovies) {
-                        while (bannerMovies.isNotEmpty()) {
-                            kotlinx.coroutines.delay(4500)
-                            val nextPage = (pagerState.currentPage + 1) % bannerMovies.size
-                            pagerState.animateScrollToPage(nextPage)
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .height(340.dp)
-                            .clip(RoundedCornerShape(28.dp))
-                    ) {
-                        androidx.compose.foundation.pager.HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
-                            val heroMovie = bannerMovies[page]
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clickable { viewModel.selectSubject(heroMovie) }
-                            ) {
-                                val optimalHeroUrl = androidx.compose.runtime.remember(heroMovie.backdrop, heroMovie.poster) {
-                                    val sourceUrl = heroMovie.backdrop?.ifBlank { null } ?: heroMovie.poster
-                                    com.example.util.ImageOptimizer.getOptimalUrl(sourceUrl, 1080)
-                                }
-                                val heroAmbient = androidx.compose.runtime.remember(heroMovie.averageHue) {
-                                    com.example.util.ImageOptimizer.parseAverageHue(heroMovie.averageHue)
-                                }
-                                val heroPlaceholder = androidx.compose.runtime.remember(heroMovie.blurHash, heroAmbient) {
-                                    com.example.util.ImageOptimizer.getBlurHashPainter(heroMovie.blurHash, 30, 20)
-                                        ?: androidx.compose.ui.graphics.painter.ColorPainter(heroAmbient)
-                                }
-
-                                AsyncImage(
-                                    model = coil.request.ImageRequest.Builder(LocalContext.current)
-                                        .data(optimalHeroUrl)
-                                        .precision(coil.size.Precision.EXACT)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = heroMovie.name,
-                                    placeholder = heroPlaceholder,
-                                    error = heroPlaceholder,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-
-                                // Multi-stop gradient: soft top vignette + deep bottom fade
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    Color.Black.copy(alpha = 0.45f),
-                                                    Color.Transparent,
-                                                    Color.Transparent,
-                                                    ObsidianDark.copy(alpha = 0.5f),
-                                                    ObsidianDark.copy(alpha = 0.85f),
-                                                    ObsidianDark
-                                                )
-                                            )
-                                        )
-                                )
-
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(start = 16.dp, end = 16.dp, bottom = 18.dp)
-                                ) {
-                                    // Metadata Row (Year & Rating, without distracting red badge)
-                                    val hasMetadata = !heroMovie.year.isNullOrBlank() || !heroMovie.rating.isNullOrBlank()
-                                    if (hasMetadata) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            if (!heroMovie.year.isNullOrBlank()) {
-                                                Text(
-                                                    text = heroMovie.year,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = TextSecondary
-                                                )
-                                            }
-
-                                            if (!heroMovie.year.isNullOrBlank() && !heroMovie.rating.isNullOrBlank()) {
-                                                Text(text = "•", fontSize = 12.sp, color = TextSecondary)
-                                            }
-
-                                            if (!heroMovie.rating.isNullOrBlank()) {
-                                                Text(
-                                                    text = "★ ${heroMovie.rating}",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFFFC107)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                    }
-
-                                    // Hero Title
-                                    Text(
-                                        text = heroMovie.name,
-                                        fontSize = 26.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = TextPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-
-                                    // Genre Row
-                                    if (heroMovie.genres.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = heroMovie.genres.joinToString(" • "),
-                                            fontSize = 13.sp,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    // Dual Action Buttons (Play + Watchlist)
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        // Primary Play Button
-                                        Button(
-                                            onClick = { viewModel.selectSubject(heroMovie) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = CinematicRed),
-                                            shape = RoundedCornerShape(24.dp),
-                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
-                                                contentDescription = "Play",
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        }
-
-                                        // Secondary Watchlist Button
-                                        val isFav = favorites.any {
-                                            it.id == heroMovie.id || it.id == "moviebox_${heroMovie.id}" ||
-                                            it.id.removePrefix("moviebox_") == heroMovie.id.removePrefix("moviebox_")
-                                        }
-                                        OutlinedButton(
-                                            onClick = { viewModel.toggleFavorite(heroMovie) },
-                                            shape = RoundedCornerShape(24.dp),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = Color.White.copy(alpha = 0.12f),
-                                                contentColor = Color.White
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Filled.Check else Icons.Filled.Add,
-                                                contentDescription = if (isFav) "In Watchlist" else "Add to Watchlist",
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isFav) "In Watchlist" else "Watchlist",
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            // Quick Hub Shortcut Pills below hero banner (Playlists, Scheduled, What's New, Genres, Stats)
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item { HomeHubShortcutPill("Playlists", "home_playlists_button", onNavigateToPlaylists) }
+                    item { HomeHubShortcutPill("Scheduled", "home_scheduled_button", onNavigateToScheduled) }
+                    item { HomeHubShortcutPill("What's New", "home_whats_new_button", onNavigateToWhatsNew) }
+                    item { HomeHubShortcutPill("Genres", "home_genres_button", onNavigateToGenres) }
+                    item { HomeHubShortcutPill("My Stats", "home_stats_button", onNavigateToStats) }
                 }
             }
 
@@ -1901,6 +1726,36 @@ fun AllCatalogScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeHubShortcutPill(
+    label: String,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = GlassPillSurface,
+        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(tag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = label,
+                color = CyanAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }

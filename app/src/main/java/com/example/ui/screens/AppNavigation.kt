@@ -83,6 +83,11 @@ import android.widget.Toast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -97,21 +102,47 @@ import com.example.ui.player.*
 @Composable
 fun SplashScreen(
     isReady: Boolean,
+    livePosterUrls: List<String> = emptyList(),
     onFinish: () -> Unit
 ) {
+    val context = LocalContext.current
     var startAnimation by remember { mutableStateOf(false) }
+    val cachedPosters = remember(livePosterUrls) {
+        val stored = com.example.util.SplashPosterCache.getCachedPosters(context)
+        (livePosterUrls + stored).filter { it.startsWith("http") }.distinct().take(12)
+    }
+
     val alphaAnim by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 280),
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 360),
         label = "splash_fade_in"
     )
     val scaleAnim by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.90f,
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = 340,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing
+        targetValue = if (startAnimation) 1f else 0.88f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.78f,
+            stiffness = 220f
         ),
         label = "splash_scale"
+    )
+    val driftTransition = rememberInfiniteTransition(label = "splash_poster_drift")
+    val driftY by driftTransition.animateFloat(
+        initialValue = -10f,
+        targetValue = 10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splash_drift_y"
+    )
+    val pulseAlpha by driftTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splash_halo_pulse"
     )
 
     LaunchedEffect(Unit) {
@@ -120,8 +151,8 @@ fun SplashScreen(
 
     LaunchedEffect(isReady) {
         val startTime = System.currentTimeMillis()
-        val minDisplayTimeMs = 750L  // Snappy startup display
-        val maxWaitTimeMs = 1800L    // Fast safety timeout
+        val minDisplayTimeMs = 950L
+        val maxWaitTimeMs = 2100L
 
         while (isActive) {
             val elapsed = System.currentTimeMillis() - startTime
@@ -143,106 +174,180 @@ fun SplashScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0A1733),
+                        Color(0xFF0A1B3D),
                         ObsidianDark,
-                        Color(0xFF040812)
+                        Color(0xFF030711)
                     )
                 )
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle ANIMA-inspired angled dark-sapphire poster collage backdrop
+        // Dynamic angled wall of latest cached Movie & Series poster cards
+        val tileFallbacks = listOf(
+            listOf(Color(0xFF17356B), Color(0xFF0B1C3A)),
+            listOf(Color(0xFF0F2D54), Color(0xFF081830)),
+            listOf(Color(0xFF1E3F78), Color(0xFF0D2144))
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .rotate(-8f)
-                .scale(1.2f)
-                .alpha(0.32f),
+                .scale(1.26f)
+                .offset(y = driftY.dp)
+                .alpha(0.62f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val tileColors = listOf(
-                listOf(Color(0xFF142D5C), Color(0xFF0C1D3D)),
-                listOf(Color(0xFF0E294D), Color(0xFF091B36)),
-                listOf(Color(0xFF1A3A6E), Color(0xFF0E2042))
-            )
             repeat(4) { rowIdx ->
+                val rowShift = if (rowIdx % 2 == 0) -14.dp else 14.dp
                 Row(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .offset(x = rowShift),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     repeat(3) { colIdx ->
-                        val pair = tileColors[(rowIdx + colIdx) % tileColors.size]
+                        val cardIdx = rowIdx * 3 + colIdx
+                        val posterUrl = cachedPosters.takeIf { it.isNotEmpty() }?.get(cardIdx % cachedPosters.size)
+                        val pair = tileFallbacks[(rowIdx + colIdx) % tileFallbacks.size]
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(22.dp))
                                 .background(Brush.linearGradient(pair))
-                                .border(1.dp, BorderGlow.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
-                        )
+                                .border(
+                                    width = 1.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.18f),
+                                            RoyalBlueGlow.copy(alpha = 0.25f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    shape = RoundedCornerShape(22.dp)
+                                )
+                        ) {
+                            if (!posterUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = coil.request.ImageRequest.Builder(context)
+                                        .data(posterUrl)
+                                        .crossfade(true)
+                                        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                                        .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                                        .build(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Black.copy(alpha = 0.12f),
+                                                    Color(0xFF060B16).copy(alpha = 0.42f)
+                                                )
+                                            )
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+
+        // Deep obsidian frosted vignette + central electric-blue aura
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            ObsidianDark.copy(alpha = 0.72f),
-                            ObsidianDark.copy(alpha = 0.96f)
+                            Color(0xFF060B16).copy(alpha = 0.72f),
+                            Color(0xFF060B16).copy(alpha = 0.90f),
+                            Color(0xFF040812).copy(alpha = 0.96f)
                         )
                     )
                 )
         )
+
+        // Centered frosted glass emblem badge (Logo ONLY — no DMXplay wordmark)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
+                .padding(horizontal = 32.dp)
                 .alpha(alphaAnim)
                 .scale(scaleAnim)
         ) {
-            // Standalone App Logo sitting cleanly on dark background
-            androidx.compose.foundation.Image(
-                painter = painterResource(id = R.drawable.ic_app_logo),
-                contentDescription = "DMXplay Logo",
-                modifier = Modifier.size(110.dp)
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(164.dp)
+                        .alpha(pulseAlpha)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    ElectricBlue.copy(alpha = 0.42f),
+                                    CyanAccent.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                )
+                            ),
+                            shape = CircleShape
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .size(124.dp)
+                        .obsidianGlassSurface(
+                            shape = RoundedCornerShape(32.dp),
+                            alpha = 0.72f,
+                            borderWidth = 1.25.dp,
+                            glowAccent = CyanAccent
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = painterResource(id = R.drawable.ic_app_logo),
+                        contentDescription = "DMXplay Logo",
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            // App Wordmark
-            Text(
-                text = buildAnnotatedString {
-                    append("DMX")
-                    withStyle(SpanStyle(color = CyanAccent)) {
-                        append("play")
-                    }
-                },
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 2.sp,
-                color = TextPrimary
-            )
+            // New official slogan pill
+            ObsidianGlassPill(
+                glowAccent = RoyalBlueGlow,
+                alpha = 0.68f
+            ) {
+                Text(
+                    text = APP_SLOGAN,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = TextPrimary.copy(alpha = 0.95f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
-            Text(
-                text = "Stream Endless Cinema",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 1.5.sp,
-                color = TextSecondary
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Smooth sleek loading bar
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                color = CinematicRed,
-                strokeWidth = 2.dp
+            // Sleek thin glowing progress bar
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .width(116.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = CyanAccent,
+                trackColor = Color.White.copy(alpha = 0.14f)
             )
         }
     }
@@ -251,8 +356,26 @@ fun SplashScreen(
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun MovieBoxApp(viewModel: MovieViewModel) {
+    val context = LocalContext.current
     val trending by viewModel.trendingMovies.collectAsState()
     val categoryMovies by viewModel.categoryMovies.collectAsState()
+
+    val livePosterUrls = remember(trending, categoryMovies) {
+        (trending + categoryMovies)
+            .mapNotNull { it.poster.takeIf { url -> url.startsWith("http") } ?: it.backdrop?.takeIf { url -> url.startsWith("http") } }
+            .distinct()
+            .take(18)
+    }
+
+    // Automatically cache latest movies & series thumbnails every time fresh feeds load
+    LaunchedEffect(livePosterUrls) {
+        if (livePosterUrls.isNotEmpty()) {
+            withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.util.SplashPosterCache.updateAndPrefetch(context, livePosterUrls)
+            }
+        }
+    }
+
     val isContentReady = remember(trending, categoryMovies, viewModel.isDashboardLoading) {
         (trending.isNotEmpty() || categoryMovies.isNotEmpty()) && !viewModel.isDashboardLoading
     }
@@ -266,14 +389,15 @@ fun MovieBoxApp(viewModel: MovieViewModel) {
         AnimatedContent(
             targetState = showSplash,
             transitionSpec = {
-                fadeIn(animationSpec = tween(400)) with
-                fadeOut(animationSpec = tween(400))
+                fadeIn(animationSpec = tween(420)) with
+                fadeOut(animationSpec = tween(420))
             },
             label = "splash_to_main_transition"
         ) { isSplashVisible ->
             if (isSplashVisible) {
                 SplashScreen(
                     isReady = isContentReady,
+                    livePosterUrls = livePosterUrls,
                     onFinish = { showSplash = false }
                 )
             } else {
@@ -1010,12 +1134,17 @@ fun MainContent(viewModel: MovieViewModel) {
         activeTab = "settings"
     }
 
+    BackHandler(enabled = activeTab == "download" && !isForceUpdateActive) {
+        activeTab = "settings"
+    }
+
     BackHandler(
         enabled = activeTab != "home" &&
             activeTab != "manage_categories" &&
             activeTab != "history" &&
             activeTab != "inbox" &&
-            activeTab != "watchlist"
+            activeTab != "watchlist" &&
+            activeTab != "download"
     ) {
         activeTab = "home"
     }
@@ -1044,9 +1173,56 @@ fun MainContent(viewModel: MovieViewModel) {
         }
     }
 
-    LaunchedEffect(viewModel.isMusic) {
-        if (viewModel.isMusic && activeTab == "settings") {
-            activeTab = "home"
+    val navPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
+    var showFloatingAiButton by remember { mutableStateOf(navPrefs.showFloatingAiButton) }
+
+    val musicViewModel: com.example.ui.viewmodel.MusicViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    var showGlobalMusicFullPlayer by remember { mutableStateOf(false) }
+    var globalTrackForPlaylistSheet by remember { mutableStateOf<com.example.data.model.MusicTrack?>(null) }
+    var showGlobalCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var globalPendingTrackAfterCreate by remember { mutableStateOf<com.example.data.model.MusicTrack?>(null) }
+
+    val currentMusicTrack by com.example.music.MusicPlayerController.currentTrack.collectAsState()
+    val isMusicPlaying by com.example.music.MusicPlayerController.isPlaying.collectAsState()
+    val isMusicBuffering by com.example.music.MusicPlayerController.isBuffering.collectAsState()
+    val musicPositionMs by com.example.music.MusicPlayerController.positionMs.collectAsState()
+    val musicDurationMs by com.example.music.MusicPlayerController.durationMs.collectAsState()
+
+    val musicUserPlaylists by musicViewModel.userPlaylists.collectAsState()
+    val musicAllPlaylistTracks by musicViewModel.allPlaylistTracks.collectAsState()
+    val musicLikedTracks by musicViewModel.likedTracks.collectAsState()
+
+    val isCurrentMusicLiked = remember(currentMusicTrack, musicLikedTracks) {
+        val t = currentMusicTrack ?: return@remember false
+        val dbId = "${t.source.id}_${t.id}"
+        musicLikedTracks.any { it.trackId == dbId }
+    }
+
+    LaunchedEffect(currentMusicTrack) {
+        if (currentMusicTrack == null) {
+            showGlobalMusicFullPlayer = false
+        }
+    }
+
+    LaunchedEffect(viewModel.activeProvider) {
+        if (viewModel.activeProvider == com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC) {
+            activeTab = "music"
+        } else if (viewModel.activeProvider.isNotBlank()) {
+            navPrefs.lastVideoProvider = viewModel.activeProvider
+        }
+    }
+
+    val openMusicMode: () -> Unit = {
+        activeTab = "music"
+    }
+    val handleTabSelection: (String) -> Unit = { tabId ->
+        if (tabId == "music") {
+            activeTab = "music"
+        } else {
+            if ((tabId == "home" || tabId == "search" || tabId == "livetv") && viewModel.isMusic) {
+                viewModel.switchProvider(navPrefs.lastVideoProvider)
+            }
+            activeTab = tabId
         }
     }
 
@@ -1054,13 +1230,13 @@ fun MainContent(viewModel: MovieViewModel) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ObsidianDark)) {
         val isWideScreen = maxWidth >= 600.dp
-        val showMusicShell = viewModel.isMusic && activeTab != "settings" && !isForceUpdateActive
-        if (viewModel.isMusic && activeTab == "settings") {
-            BackHandler { activeTab = "home" }
-        }
-        val canShowNav = !showMusicShell && viewModel.playInfo == null &&
-            viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying &&
-            !viewModel.showSubscriptionScreen && activeTab != "ai" && activeTab != "inbox"
+        val canShowNav = !showGlobalMusicFullPlayer &&
+            viewModel.playInfo == null &&
+            viewModel.playingDownloadedFile == null &&
+            !viewModel.isLiveTvPlaying &&
+            !viewModel.showSubscriptionScreen &&
+            activeTab != "ai" &&
+            activeTab != "inbox"
 
         Row(modifier = Modifier.fillMaxSize()) {
             // PrimeVision-inspired dark-sapphire sidebar for tablets & wide displays
@@ -1069,7 +1245,7 @@ fun MainContent(viewModel: MovieViewModel) {
                     activeTab = activeTab,
                     isForceUpdateActive = isForceUpdateActive,
                     historyItems = historyItems,
-                    onSelectTab = { activeTab = it },
+                    onSelectTab = handleTabSelection,
                     onResumeItem = { entry ->
                         viewModel.selectSubject(
                             MovieSubject(
@@ -1090,83 +1266,190 @@ fun MainContent(viewModel: MovieViewModel) {
                     .nestedScroll(nestedScrollConnection)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (showMusicShell) {
-                        com.example.ui.music.MusicRootShell(
-                            movieViewModel = viewModel,
-                            onOpenSettings = { activeTab = "settings" }
+                    when (activeTab) {
+                        "home" -> HomeScreen(
+                            viewModel = viewModel,
+                            onNavigateToLiveTv = { activeTab = "livetv" },
+                            onNavigateToAi = { activeTab = "ai" },
+                            onNavigateToSearch = { activeTab = "search" },
+                            onNavigateToHistory = { activeTab = "history" },
+                            onNavigateToWatchlist = { activeTab = "watchlist" },
+                            onNavigateToMusic = openMusicMode,
+                            onNavigateToPlaylists = { activeTab = "playlists" },
+                            onNavigateToScheduled = { activeTab = "scheduled" },
+                            onNavigateToWhatsNew = { activeTab = "whats_new" },
+                            onNavigateToGenres = { activeTab = "genres" },
+                            onNavigateToNotifications = { activeTab = "notifications" },
+                            onNavigateToStats = { activeTab = "stats" }
                         )
-                    } else {
-                        when (activeTab) {
-                            "home" -> HomeScreen(
-                                viewModel = viewModel,
-                                onNavigateToLiveTv = { activeTab = "livetv" },
-                                onNavigateToAi = { activeTab = "ai" },
-                                onNavigateToSearch = { activeTab = "search" },
-                                onNavigateToHistory = { activeTab = "history" },
-                                onNavigateToWatchlist = { activeTab = "watchlist" },
-                                onNavigateToMusic = {
-                                    viewModel.switchProvider(com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC)
-                                    activeTab = "home"
-                                }
-                            )
-                            "search" -> SearchScreen(viewModel)
-                            "ai" -> AiAssistantScreen(
-                                onSearchTitle = { q ->
-                                    viewModel.searchQuery = q
-                                    viewModel.searchMovies(q, immediate = true)
-                                    activeTab = "search"
-                                },
-                                onOpenMusicQuery = { _ ->
-                                    viewModel.switchProvider(com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC)
-                                    activeTab = "home"
-                                },
-                                onBack = { activeTab = "home" }
-                            )
-                            "livetv" -> LiveTvScreen(viewModel)
-                            "watchlist" -> WatchlistScreen(
-                                viewModel,
-                                onBack = { activeTab = "settings" }
-                            )
-                            "download" -> DownloadScreen(viewModel)
-                            "inbox" -> EncryptedInboxScreen(
-                                onBack = { activeTab = "settings" }
-                            )
-                            "settings" -> SettingsScreen(
-                                viewModel,
-                                onNavigateToHistory = { activeTab = "history" },
-                                onNavigateToWatchlist = { activeTab = "watchlist" },
-                                onNavigateToManageCategories = { activeTab = "manage_categories" },
-                                onNavigateToInbox = { activeTab = "inbox" }
-                            )
-                            "manage_categories" -> ManageCategoriesScreen(
-                                viewModel,
-                                onBack = { activeTab = "settings" }
-                            )
-                            "history" -> HistoryScreen(
-                                viewModel,
-                                onBack = { activeTab = "settings" }
-                            )
-                        }
+                        "playlists" -> com.example.ui.screens.hubs.PlaylistsHubScreen(
+                            viewModel = viewModel,
+                            onOpenMusicTab = openMusicMode,
+                            onOpenWatchlist = { activeTab = "watchlist" },
+                            onBack = { activeTab = "home" }
+                        )
+                        "scheduled" -> com.example.ui.screens.hubs.ScheduledScreen(
+                            viewModel = viewModel,
+                            onOpenLiveTv = { activeTab = "livetv" },
+                            onBack = { activeTab = "home" }
+                        )
+                        "whats_new" -> com.example.ui.screens.hubs.WhatsNewReleasesScreen(
+                            viewModel = viewModel,
+                            onBack = { activeTab = "home" }
+                        )
+                        "genres" -> com.example.ui.screens.hubs.GenresMoodsScreen(
+                            viewModel = viewModel,
+                            onOpenSearchWithQuery = { activeTab = "search" },
+                            onOpenMusicTab = openMusicMode,
+                            onBack = { activeTab = "home" }
+                        )
+                        "notifications" -> com.example.ui.screens.hubs.NotificationsRemindersScreen(
+                            viewModel = viewModel,
+                            onOpenDownloads = { activeTab = "download" },
+                            onOpenScheduled = { activeTab = "scheduled" },
+                            onBack = { activeTab = "home" }
+                        )
+                        "stats" -> com.example.ui.screens.hubs.ContinueWatchingStatsScreen(
+                            viewModel = viewModel,
+                            onOpenHistory = { activeTab = "history" },
+                            onOpenDownloads = { activeTab = "download" },
+                            onBack = { activeTab = "home" }
+                        )
+                        "search" -> SearchScreen(viewModel)
+                        "music" -> com.example.ui.music.MusicPage(
+                            onOpenSettings = { activeTab = "settings" },
+                            onExitToHome = { handleTabSelection("home") },
+                            onRequestAddToPlaylist = { globalTrackForPlaylistSheet = it },
+                            onRequestCreatePlaylist = { pending ->
+                                globalPendingTrackAfterCreate = pending
+                                showGlobalCreatePlaylistDialog = true
+                            },
+                            isBlockedByOverlay = showGlobalMusicFullPlayer ||
+                                viewModel.selectedSubject != null ||
+                                viewModel.playInfo != null ||
+                                viewModel.playingDownloadedFile != null ||
+                                viewModel.showSubscriptionScreen,
+                            musicViewModel = musicViewModel
+                        )
+                        "ai" -> AiAssistantScreen(
+                            onSearchTitle = { q ->
+                                viewModel.searchQuery = q
+                                viewModel.searchMovies(q, immediate = true)
+                                activeTab = "search"
+                            },
+                            onOpenMusicQuery = { _ ->
+                                openMusicMode()
+                            },
+                            onBack = { activeTab = "home" }
+                        )
+                        "livetv" -> LiveTvScreen(viewModel)
+                        "watchlist" -> WatchlistScreen(
+                            viewModel,
+                            onBack = { activeTab = "settings" }
+                        )
+                        "download" -> DownloadScreen(viewModel)
+                        "inbox" -> EncryptedInboxScreen(
+                            onBack = { activeTab = "settings" }
+                        )
+                        "settings" -> SettingsScreen(
+                            viewModel,
+                            onNavigateToHistory = { activeTab = "history" },
+                            onNavigateToWatchlist = { activeTab = "watchlist" },
+                            onNavigateToDownloads = { activeTab = "download" },
+                            onNavigateToManageCategories = { activeTab = "manage_categories" },
+                            onNavigateToInbox = { activeTab = "inbox" },
+                            showFloatingAiButton = showFloatingAiButton,
+                            onToggleFloatingAiButton = { enabled ->
+                                showFloatingAiButton = enabled
+                                navPrefs.showFloatingAiButton = enabled
+                            }
+                        )
+                        "manage_categories" -> ManageCategoriesScreen(
+                            viewModel,
+                            onBack = { activeTab = "settings" }
+                        )
+                        "history" -> HistoryScreen(
+                            viewModel,
+                            onBack = { activeTab = "settings" }
+                        )
                     }
                 }
 
-                // Floating glassmorphic pill bottom navigation bar for phones (auto-hides on scroll)
+                // Floating Spotify-style glassy mini-player + pill bottom bar for phones (auto-hides on scroll)
                 if (!isWideScreen) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = canShowNav && isBottomBarVisible,
-                        enter = slideInVertically(initialOffsetY = { it + 48 }, animationSpec = tween(220)) + fadeIn(tween(180)),
-                        exit = slideOutVertically(targetOffsetY = { it + 48 }, animationSpec = tween(220)) + fadeOut(tween(180)),
+                        enter = slideInVertically(initialOffsetY = { it + 64 }, animationSpec = tween(220)) + fadeIn(tween(180)),
+                        exit = slideOutVertically(targetOffsetY = { it + 64 }, animationSpec = tween(220)) + fadeOut(tween(180)),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(horizontal = 18.dp, vertical = 14.dp)
                     ) {
-                        FloatingPillBottomBar(
-                            activeTab = activeTab,
-                            isForceUpdateActive = isForceUpdateActive,
-                            onSelectTab = { activeTab = it }
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            currentMusicTrack?.let { ct ->
+                                val progress = if (musicDurationMs > 0) {
+                                    musicPositionMs.toFloat() / musicDurationMs.toFloat()
+                                } else 0f
+                                com.example.ui.music.MusicMiniPlayer(
+                                    track = ct,
+                                    isPlaying = isMusicPlaying,
+                                    isBuffering = isMusicBuffering,
+                                    isLiked = isCurrentMusicLiked,
+                                    progress = progress,
+                                    onTogglePlay = { com.example.music.MusicPlayerController.togglePlayPause(context) },
+                                    onToggleLike = { com.example.music.MusicPlayerController.toggleLike(context, ct, isCurrentMusicLiked) },
+                                    onClick = { showGlobalMusicFullPlayer = true },
+                                    modifier = Modifier.testTag("global_music_mini_player")
+                                )
+                            }
+                            FloatingPillBottomBar(
+                                activeTab = activeTab,
+                                isForceUpdateActive = isForceUpdateActive,
+                                onSelectTab = handleTabSelection
+                            )
+                        }
                     }
+                } else {
+                    // Tablet floating glassy mini-player (auto-hides on scroll)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = canShowNav && isBottomBarVisible && currentMusicTrack != null,
+                        enter = slideInVertically(initialOffsetY = { it + 48 }, animationSpec = tween(220)) + fadeIn(tween(180)),
+                        exit = slideOutVertically(targetOffsetY = { it + 48 }, animationSpec = tween(220)) + fadeOut(tween(180)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                    ) {
+                        currentMusicTrack?.let { ct ->
+                            val progress = if (musicDurationMs > 0) {
+                                musicPositionMs.toFloat() / musicDurationMs.toFloat()
+                            } else 0f
+                            com.example.ui.music.MusicMiniPlayer(
+                                track = ct,
+                                isPlaying = isMusicPlaying,
+                                isBuffering = isMusicBuffering,
+                                isLiked = isCurrentMusicLiked,
+                                progress = progress,
+                                onTogglePlay = { com.example.music.MusicPlayerController.togglePlayPause(context) },
+                                onToggleLike = { com.example.music.MusicPlayerController.toggleLike(context, ct, isCurrentMusicLiked) },
+                                onClick = { showGlobalMusicFullPlayer = true },
+                                modifier = Modifier.testTag("global_music_mini_player")
+                            )
+                        }
+                    }
+                }
+
+                // Movable, auto-dimming floating AI shortcut (hidden when disabled or inside overlays)
+                if (canShowNav && showFloatingAiButton && !isForceUpdateActive && viewModel.selectedSubject == null) {
+                    DraggableFloatingAiButton(
+                        prefs = navPrefs,
+                        bottomSafeDp = if (currentMusicTrack != null) 160.dp else 88.dp,
+                        onOpenAi = { activeTab = "ai" }
+                    )
                 }
             }
         }
@@ -1216,6 +1499,51 @@ fun MainContent(viewModel: MovieViewModel) {
             SubscriptionScreen(
                 viewModel = viewModel,
                 onBack = { viewModel.showSubscriptionScreen = false }
+            )
+        }
+
+        // Global Full-Screen Music Player overlay
+        AnimatedVisibility(
+            visible = showGlobalMusicFullPlayer && currentMusicTrack != null,
+            enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(280)) + fadeIn(tween(200)),
+            exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(260)) + fadeOut(tween(180))
+        ) {
+            BackHandler(enabled = showGlobalMusicFullPlayer) {
+                showGlobalMusicFullPlayer = false
+            }
+            com.example.ui.music.MusicFullPlayerScreen(
+                isLiked = isCurrentMusicLiked,
+                onCollapse = { showGlobalMusicFullPlayer = false },
+                onAddToPlaylist = { globalTrackForPlaylistSheet = it },
+                onOpenMusicVideo = { tr, url ->
+                    com.example.music.MusicPlayerController.pausePlayback()
+                    showGlobalMusicFullPlayer = false
+                    viewModel.openMusicVideo(tr, url)
+                }
+            )
+        }
+
+        globalTrackForPlaylistSheet?.let { tr ->
+            com.example.ui.music.AddToPlaylistSheet(
+                track = tr,
+                playlists = musicUserPlaylists,
+                allPlaylistTracks = musicAllPlaylistTracks,
+                onDismiss = { globalTrackForPlaylistSheet = null },
+                onCreateNew = {
+                    globalPendingTrackAfterCreate = tr
+                    showGlobalCreatePlaylistDialog = true
+                }
+            )
+        }
+
+        if (showGlobalCreatePlaylistDialog) {
+            com.example.ui.music.CreatePlaylistDialog(
+                onDismiss = { showGlobalCreatePlaylistDialog = false },
+                onConfirm = { name ->
+                    com.example.music.MusicPlayerController.createPlaylist(context, name, globalPendingTrackAfterCreate)
+                    globalPendingTrackAfterCreate = null
+                    showGlobalCreatePlaylistDialog = false
+                }
             )
         }
 
@@ -1478,6 +1806,133 @@ private data class NavTabItem(
 )
 
 @Composable
+private fun DraggableFloatingAiButton(
+    prefs: com.example.data.preferences.PreferencesManager,
+    bottomSafeDp: androidx.compose.ui.unit.Dp = 88.dp,
+    onOpenAi: () -> Unit
+) {
+    val density = LocalDensity.current
+    val buttonSizeDp = 48.dp
+    val edgePadDp = 12.dp
+    val topSafeDp = 8.dp
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        val maxW = constraints.maxWidth.toFloat()
+        val maxH = constraints.maxHeight.toFloat()
+        val btnPx = with(density) { buttonSizeDp.toPx() }
+        val padPx = with(density) { edgePadDp.toPx() }
+        val topPx = with(density) { topSafeDp.toPx() }
+        val bottomPx = with(density) { bottomSafeDp.toPx() }
+
+        val minX = padPx
+        val maxX = (maxW - btnPx - padPx).coerceAtLeast(minX)
+        val minY = topPx
+        val maxY = (maxH - btnPx - bottomPx).coerceAtLeast(minY)
+        val rangeX = (maxX - minX).coerceAtLeast(1f)
+        val rangeY = (maxY - minY).coerceAtLeast(1f)
+
+        var xFraction by remember { mutableStateOf(prefs.floatingAiX) }
+        var yFraction by remember { mutableStateOf(prefs.floatingAiY) }
+        var isDragging by remember { mutableStateOf(false) }
+        var interactionTick by remember { mutableIntStateOf(0) }
+        var isIdleDimmed by remember { mutableStateOf(false) }
+
+        LaunchedEffect(interactionTick, isDragging) {
+            if (isDragging) {
+                isIdleDimmed = false
+            } else {
+                isIdleDimmed = false
+                delay(3000L)
+                isIdleDimmed = true
+            }
+        }
+
+        val targetAlpha = when {
+            isDragging -> 1f
+            isIdleDimmed -> 0.30f
+            else -> 0.92f
+        }
+        val animatedAlpha by animateFloatAsState(
+            targetValue = targetAlpha,
+            animationSpec = tween(durationMillis = if (isIdleDimmed) 450 else 180),
+            label = "floating_ai_alpha"
+        )
+
+        val currentOffsetX = (minX + xFraction * rangeX).coerceIn(minX, maxX)
+        val currentOffsetY = (minY + yFraction * rangeY).coerceIn(minY, maxY)
+
+        Surface(
+            shape = CircleShape,
+            color = GlassPillSurface.copy(alpha = 0.92f),
+            border = BorderStroke(1.2.dp, CyanAccent.copy(alpha = if (isIdleDimmed) 0.45f else 0.9f)),
+            shadowElevation = if (isDragging) 14.dp else 8.dp,
+            modifier = Modifier
+                .offset { IntOffset(currentOffsetX.roundToInt(), currentOffsetY.roundToInt()) }
+                .size(buttonSizeDp)
+                .alpha(animatedAlpha)
+                .pointerInput(rangeX, rangeY) {
+                    detectDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                            interactionTick++
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            prefs.floatingAiX = xFraction
+                            prefs.floatingAiY = yFraction
+                            interactionTick++
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            prefs.floatingAiX = xFraction
+                            prefs.floatingAiY = yFraction
+                            interactionTick++
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val nextX = (minX + xFraction * rangeX + dragAmount.x).coerceIn(minX, maxX)
+                            val nextY = (minY + yFraction * rangeY + dragAmount.y).coerceIn(minY, maxY)
+                            xFraction = ((nextX - minX) / rangeX).coerceIn(0f, 1f)
+                            yFraction = ((nextY - minY) / rangeY).coerceIn(0f, 1f)
+                        }
+                    )
+                }
+                .clickable {
+                    interactionTick++
+                    onOpenAi()
+                }
+                .testTag("floating_ai_button")
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                ElectricBlue.copy(alpha = 0.85f),
+                                CyanAccent.copy(alpha = 0.78f)
+                            )
+                        )
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "Open AI Assistant",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FloatingPillBottomBar(
     activeTab: String,
     isForceUpdateActive: Boolean,
@@ -1492,8 +1947,8 @@ private fun FloatingPillBottomBar(
             listOf(
                 NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
                 NavTabItem("search", "Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-                NavTabItem("ai", "AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai"),
-                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download"),
+                NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
+                NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
                 NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
             )
         }
@@ -1501,10 +1956,17 @@ private fun FloatingPillBottomBar(
 
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = GlassPillSurface,
-        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.85f)),
-        shadowElevation = 16.dp,
-        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
+        color = Color.Transparent,
+        shadowElevation = 18.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 420.dp)
+            .obsidianGlassSurface(
+                shape = RoundedCornerShape(32.dp),
+                alpha = 0.80f,
+                borderWidth = 1.dp,
+                glowAccent = CyanAccent
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1559,9 +2021,8 @@ private fun TabletSidebarRail(
             listOf(
                 NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
                 NavTabItem("search", "Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-                NavTabItem("ai", "DMX AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai"),
                 NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
-                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download"),
+                NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
                 NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
                 NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
             )

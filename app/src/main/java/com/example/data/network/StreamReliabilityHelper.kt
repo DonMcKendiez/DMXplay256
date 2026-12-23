@@ -10,8 +10,13 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import com.example.data.model.PlayInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -47,10 +52,10 @@ object StreamReliabilityHelper {
     val sharedStreamOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(AppDohDns)
-            .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES)))
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES)))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -60,10 +65,10 @@ object StreamReliabilityHelper {
     val sharedDownloadOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(AppDohDns)
-            .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES)))
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(35, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES)))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(22, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -261,8 +266,9 @@ object StreamReliabilityHelper {
     }
 
     /**
-     * Searches secondary providers (Castle -> MxPlayer -> PikaShow) for both
+     * Races secondary providers (Castle || MxPlayer || PikaShow) in parallel for both
      * movies and TV series when the primary provider returns no usable stream.
+     * Returns the first usable result immediately and cancels slower providers.
      */
     suspend fun findSecondaryPlayInfoFailover(
         subjectTitle: String,
@@ -280,9 +286,10 @@ object StreamReliabilityHelper {
         val normTarget = normalizeTitle(cleanQuery)
         if (cleanQuery.isBlank() || normTarget.isBlank()) return@withContext null
 
-        // 1. Castle
+        val tasks = mutableListOf<Pair<String, suspend () -> PlayInfo?>>()
+
         if (!excludeCastle) {
-            try {
+            tasks.add("Castle" to {
                 val hits = CastleNetworkClient.search(cleanQuery)
                 val match = pickBestTitleMatch(hits, normTarget, isTvShow)
                 if (match != null) {
@@ -292,19 +299,13 @@ object StreamReliabilityHelper {
                         seasonNumber = if (isTvShow) season.coerceAtLeast(1) else 1
                     )
                     val usable = info.streamList.filter { isUsableStreamUrl(it.url) }
-                    if (usable.isNotEmpty()) {
-                        Log.i(TAG, "Failover resolved ${usable.size} streams via Castle for '$cleanQuery'")
-                        return@withContext info.copy(streamList = usable)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Castle failover skipped: ${e.message}")
-            }
+                    if (usable.isNotEmpty()) info.copy(streamList = usable) else null
+                } else null
+            })
         }
 
-        // 2. MxPlayer
         if (!excludeMxPlayer) {
-            try {
+            tasks.add("MxPlayer" to {
                 val hits = MxPlayerNetworkClient.search(cleanQuery)
                 val match = pickBestTitleMatch(hits, normTarget, isTvShow)
                 if (match != null) {
@@ -314,19 +315,13 @@ object StreamReliabilityHelper {
                         season = if (isTvShow) season.coerceAtLeast(1) else 0
                     )
                     val usable = info.streamList.filter { isUsableStreamUrl(it.url) }
-                    if (usable.isNotEmpty()) {
-                        Log.i(TAG, "Failover resolved ${usable.size} streams via MxPlayer for '$cleanQuery'")
-                        return@withContext info.copy(streamList = usable)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "MxPlayer failover skipped: ${e.message}")
-            }
+                    if (usable.isNotEmpty()) info.copy(streamList = usable) else null
+                } else null
+            })
         }
 
-        // 3. PikaShow (searches movies + series catalogs)
         if (!excludePikaShow) {
-            try {
+            tasks.add("PikaShow" to {
                 val hits = PikaShowNetworkClient.search(cleanQuery, isTvShow = isTvShow)
                 val match = pickBestTitleMatch(hits, normTarget, isTvShow)
                 if (match != null) {
@@ -336,17 +331,46 @@ object StreamReliabilityHelper {
                         episode = if (isTvShow) episode.coerceAtLeast(1) else 1
                     )
                     val usable = info.streamList.filter { isUsableStreamUrl(it.url) }
-                    if (usable.isNotEmpty()) {
-                        Log.i(TAG, "Failover resolved ${usable.size} streams via PikaShow for '$cleanQuery'")
-                        return@withContext info.copy(streamList = usable)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "PikaShow failover skipped: ${e.message}")
-            }
+                    if (usable.isNotEmpty()) info.copy(streamList = usable) else null
+                } else null
+            })
         }
 
-        null
+        if (tasks.isEmpty()) return@withContext null
+
+        val resultChannel = Channel<Pair<String, PlayInfo?>>(capacity = tasks.size)
+        var winner: PlayInfo? = null
+        try {
+            withTimeoutOrNull(9_000L) {
+                coroutineScope {
+                    val jobs = tasks.map { (name, providerTask) ->
+                        launch {
+                            val resolved = try {
+                                providerTask()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                Log.w(TAG, "$name failover skipped: ${e.message}")
+                                null
+                            }
+                            resultChannel.trySend(name to resolved)
+                        }
+                    }
+                    for (i in tasks.indices) {
+                        val (winnerName, candidate) = resultChannel.receive()
+                        if (candidate != null) {
+                            Log.i(TAG, "Parallel failover won by $winnerName (${candidate.streamList.size} streams) for '$cleanQuery'")
+                            winner = candidate
+                            jobs.forEach { it.cancel() }
+                            break
+                        }
+                    }
+                }
+            }
+        } finally {
+            resultChannel.close()
+        }
+        winner
     }
 }
 
@@ -392,6 +416,7 @@ private class OkHttpStreamDataSource(
     private var response: Response? = null
     private var responseByteStream: InputStream? = null
     private var opened = false
+    private var openedAtMs = 0L
     private var bytesToRead = C.LENGTH_UNSET.toLong()
     private var bytesRead = 0L
 
@@ -476,6 +501,7 @@ private class OkHttpStreamDataSource(
         }
         responseByteStream = body.byteStream()
         opened = true
+        openedAtMs = System.currentTimeMillis()
         transferStarted(dataSpec)
 
         val contentLength = body.contentLength()
@@ -521,6 +547,8 @@ private class OkHttpStreamDataSource(
             closeConnectionQuietly()
         } finally {
             if (opened) {
+                val elapsed = System.currentTimeMillis() - openedAtMs
+                NetworkSpeedAdvisor.recordThroughput(bytesRead, elapsed)
                 opened = false
                 transferEnded()
             }

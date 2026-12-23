@@ -1,6 +1,8 @@
 # DMXplay
 
-DMXplay is an Android media streaming application built with Kotlin, Jetpack Compose, Material 3, Media3 (ExoPlayer), Firebase Firestore, and Firebase AI Logic. It brings movies, series, anime, live TV, and music together inside a dark sapphire and electric-blue interface designed for both phones and tablets.
+**Your Ultimate Entertainment Portal** — *DMXplay is an official brand of KendiesData Technologies Inc.*
+
+DMXplay is an Android media streaming application built with Kotlin, Jetpack Compose, Material 3, Media3 (ExoPlayer), Firebase Firestore, and Firebase AI Logic. It brings movies, series, anime, live TV, and music together inside a dark sapphire obsidian-glass interface designed for both phones and tablets.
 
 **Official Website:** [https://www.dmxplay.site](https://www.dmxplay.site)
 

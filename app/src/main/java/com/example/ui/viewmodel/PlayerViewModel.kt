@@ -90,13 +90,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun selectStreamByPreference(streamList: List<StreamItem>, preference: String): StreamItem? {
         if (streamList.isEmpty()) return null
         val allowed = applyPlanQualityCap(streamList)
+        val numericStreams = allowed
+            .filter { parseQualityHeight(it.quality) > 0 }
+            .sortedBy { parseQualityHeight(it.quality) }
+        val maxStartupHeight = com.example.data.network.NetworkSpeedAdvisor.recommendedStartupMaxHeight(getApplication())
+
         if (!prefs.isPaidPremium) {
-            return allowed.maxByOrNull { parseQualityHeight(it.quality) } ?: allowed.firstOrNull()
+            // Non-premium: pick lowest suitable quality <= network tier for fastest start
+            return numericStreams.lastOrNull { parseQualityHeight(it.quality) <= maxStartupHeight }
+                ?: numericStreams.firstOrNull()
+                ?: allowed.firstOrNull()
         }
-        if (preference.equals("Auto", ignoreCase = true)) {
-            val autoStream = allowed.find { it.quality.equals("Auto", ignoreCase = true) }
-            if (autoStream != null) return autoStream
-            return selectHighestQualityStream(allowed)
+        if (preference.isBlank() || preference.equals("Auto", ignoreCase = true)) {
+            if (numericStreams.isNotEmpty()) {
+                return numericStreams.lastOrNull { parseQualityHeight(it.quality) <= maxStartupHeight }
+                    ?: numericStreams.first()
+            }
+            return allowed.find { it.quality.equals("Auto", ignoreCase = true) }
+                ?: allowed.firstOrNull()
         }
         if (preference.equals("Highest", ignoreCase = true)) {
             return selectHighestQualityStream(allowed)

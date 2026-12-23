@@ -186,9 +186,9 @@ object AniFamRetrofitClient {
         OkHttpClient.Builder()
             .dns(AppDohDns)
             .connectionPool(AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)))
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor(Interceptor { chain ->
                 val original = chain.request()

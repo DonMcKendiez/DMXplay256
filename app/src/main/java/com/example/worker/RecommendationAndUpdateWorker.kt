@@ -316,7 +316,7 @@ class RecommendationAndUpdateWorker(
                                 PreferencesManager.PROVIDER_ANIFAM -> "New Anime on AniFam"
                                 PreferencesManager.PROVIDER_CASTLE -> "Now streaming on Castle"
                                 PreferencesManager.PROVIDER_MXPLAYER -> "Now streaming on MX Player"
-                                else -> "Now streaming on MovieBox"
+                                else -> "Now streaming on DMXplay"
                             }
                         )
                     }

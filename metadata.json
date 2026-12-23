@@ -1,6 +1,6 @@
 {
   "name": "DMXplay",
-  "description": "An advanced multimedia streaming and entertainment hub with movie, music, live TV, and download capabilities.",
+  "description": "Your Ultimate Entertainment Portal — movies, series, animation, music, live TV, and offline downloads.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

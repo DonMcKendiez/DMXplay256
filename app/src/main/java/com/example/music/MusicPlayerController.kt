@@ -27,6 +27,11 @@ import com.example.data.network.JioSaavnNetworkClient
 import com.example.data.network.KaraMoeNetworkClient
 import com.example.data.network.LrcLibClient
 import com.example.data.network.YtMusicNetworkClient
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -235,8 +240,13 @@ object MusicPlayerController {
                 }
             }
 
-            // Fetch lyrics in parallel (LRCLIB primary, native fallback)
-            launch { loadLyricsForTrack(track) }
+            // Fetch lyrics in parallel (LRCLIB primary, native fallback) — skip for live radio
+            if (track.source != MusicSource.RADIO) {
+                launch { loadLyricsForTrack(track) }
+            } else {
+                _lyrics.value = null
+                _isLyricsLoading.value = false
+            }
 
             // Auto-populate Up Next if queue only has 1 track
             if (_queue.value.size <= 1) {
@@ -262,12 +272,27 @@ object MusicPlayerController {
             }
 
             val player = ensurePlayer(context)
+            val resolvedArtworkUri = when {
+                track.artworkUrl.isNotBlank() && !LocalMediaArtworkExtractor.isLocalSource(track.artworkUrl) ->
+                    track.artworkUrl
+                LocalMediaArtworkExtractor.isLocalSource(track.artworkUrl) ->
+                    LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, track.artworkUrl)
+                LocalMediaArtworkExtractor.isLocalSource(streamUrl) ->
+                    LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, streamUrl)
+                else -> null
+            }
+            if (!resolvedArtworkUri.isNullOrBlank() && resolvedArtworkUri != track.artworkUrl) {
+                val updated = track.copy(artworkUrl = resolvedArtworkUri)
+                if (_currentTrack.value?.id == track.id) {
+                    _currentTrack.value = updated
+                }
+            }
             val metadataBuilder = MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album.ifBlank { _playingFromLabel.value })
-            if (track.artworkUrl.isNotBlank()) {
-                metadataBuilder.setArtworkUri(Uri.parse(track.artworkUrl))
+            if (!resolvedArtworkUri.isNullOrBlank()) {
+                metadataBuilder.setArtworkUri(Uri.parse(resolvedArtworkUri))
             }
             val mediaItem = MediaItem.Builder()
                 .setUri(streamUrl)
@@ -280,7 +305,12 @@ object MusicPlayerController {
         }
     }
 
+    suspend fun resolvePlayableUrl(track: MusicTrack): String? = resolveStreamWithFallback(track)
+
     private suspend fun resolveStreamWithFallback(track: MusicTrack): String? {
+        if (track.source == MusicSource.RADIO) {
+            return com.example.data.network.RadioGardenClient.resolveLiveStreamUrl(track.id)
+        }
         track.streamUrl?.takeIf { it.isNotBlank() }?.let { return it }
 
         val primary = when (track.source) {
@@ -288,6 +318,7 @@ object MusicPlayerController {
             MusicSource.JIOSAAVN -> JioSaavnNetworkClient.resolveStreamUrl(track.id)
             MusicSource.GAANA -> GaanaNetworkClient.resolveStreamUrl(track.id)
             MusicSource.KARAMOE -> KaraMoeNetworkClient.resolveStreamUrl(track.id)
+            MusicSource.RADIO -> com.example.data.network.RadioGardenClient.resolveLiveStreamUrl(track.id)
         }
         if (!primary.isNullOrBlank()) return primary
 
@@ -323,9 +354,63 @@ object MusicPlayerController {
                 else -> null
             }
         }
+        if (result == null && track.source != MusicSource.RADIO) {
+            result = fetchAiLyricsFallback(track)
+        }
         if (_currentTrack.value?.id == track.id) {
             _lyrics.value = result
             _isLyricsLoading.value = false
+        }
+    }
+
+    fun setLiveTranscribedLyrics(lines: List<String>) {
+        if (lines.isEmpty()) return
+        _lyrics.value = MusicLyrics(
+            plainText = lines.joinToString("\n"),
+            syncedLines = emptyList(),
+            sourceLabel = "Live Speech-to-Text"
+        )
+        _isLyricsLoading.value = false
+    }
+
+    private suspend fun fetchAiLyricsFallback(track: MusicTrack): MusicLyrics? {
+        return try {
+            val prompt = "No official lyrics are available for \"${track.title}\" by \"${track.artist}\". " +
+                "Provide a concise, original 4-6 line summary of the song's themes, mood, and listening vibe (do NOT reproduce copyrighted lyrics)."
+            val text = kotlinx.coroutines.withTimeout(14_000L) {
+                try {
+                    val primary = Firebase.ai.generativeModel(
+                        modelName = "gemini-4-hydrogen",
+                        generationConfig = generationConfig {
+                            maxOutputTokens = 260
+                            thinkingConfig = thinkingConfig {
+                                thinkingLevel = ThinkingLevel.LOW
+                            }
+                        }
+                    )
+                    primary.generateContent(prompt).text?.trim()
+                } catch (_: Exception) {
+                    val fallback = Firebase.ai.generativeModel(
+                        modelName = "gemini-3.5-flash-lite",
+                        generationConfig = generationConfig {
+                            maxOutputTokens = 260
+                            thinkingConfig = thinkingConfig {
+                                thinkingLevel = ThinkingLevel.MINIMAL
+                            }
+                        }
+                    )
+                    fallback.generateContent(prompt).text?.trim()
+                }
+            }
+            if (!text.isNullOrBlank()) {
+                MusicLyrics(
+                    plainText = text,
+                    syncedLines = emptyList(),
+                    sourceLabel = "AI-Generated Notes"
+                )
+            } else null
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -336,6 +421,10 @@ object MusicPlayerController {
         } else {
             player.play()
         }
+    }
+
+    fun pausePlayback() {
+        exoPlayer?.pause()
     }
 
     fun seekTo(ms: Long) {

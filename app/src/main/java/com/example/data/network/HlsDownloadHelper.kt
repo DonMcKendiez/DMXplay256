@@ -134,23 +134,40 @@ object HlsDownloadHelper {
 
     fun selectBestVariant(variants: List<HlsVariant>, targetQuality: String?): HlsVariant? {
         if (variants.isEmpty()) return null
-        // Prefer muxed variants (no separate AUDIO group) when multiple share a resolution
+        val isAuto = targetQuality.isNullOrBlank() || targetQuality.equals("Auto", ignoreCase = true)
         val targetHeight = when {
-            targetQuality.isNullOrBlank() || targetQuality.equals("Auto", ignoreCase = true) -> null
+            isAuto -> NetworkSpeedAdvisor.recommendedDownloadMaxHeight()
             targetQuality.equals("Highest", ignoreCase = true) -> variants.maxOfOrNull { it.height ?: 0 }?.takeIf { it > 0 }
             else -> Regex("""(\d{3,4})p""", RegexOption.IGNORE_CASE).find(targetQuality)?.groupValues?.getOrNull(1)?.toIntOrNull()
         }
-        val ordered = variants.sortedWith(
+        val muxedFirstHighest = variants.sortedWith(
             compareByDescending<HlsVariant> { it.audioGroupId.isNullOrBlank() }
                 .thenByDescending { it.height ?: 0 }
                 .thenByDescending { it.bandwidth }
         )
-        if (targetHeight != null && ordered.any { it.height != null }) {
-            return ordered.firstOrNull { it.height == targetHeight }
-                ?: ordered.filter { it.height != null }
+        if (targetHeight != null && muxedFirstHighest.any { it.height != null }) {
+            if (isAuto) {
+                val withHeight = muxedFirstHighest.filter { (it.height ?: 0) > 0 }
+                // Prefer highest muxed variant <= network-recommended cap; otherwise pick smallest available
+                return withHeight.firstOrNull { (it.height ?: Int.MAX_VALUE) <= targetHeight }
+                    ?: withHeight.minWithOrNull(
+                        compareBy<HlsVariant> { it.height ?: Int.MAX_VALUE }
+                            .thenBy { if (it.audioGroupId.isNullOrBlank()) 0 else 1 }
+                            .thenBy { it.bandwidth }
+                    )
+            }
+            return muxedFirstHighest.firstOrNull { it.height == targetHeight }
+                ?: muxedFirstHighest.filter { it.height != null }
                     .minByOrNull { kotlin.math.abs((it.height ?: 0) - targetHeight) }
         }
-        return ordered.firstOrNull()
+        return if (isAuto) {
+            variants.minWithOrNull(
+                compareBy<HlsVariant> { if (it.audioGroupId.isNullOrBlank()) 0 else 1 }
+                    .thenBy { if (it.bandwidth > 0L) it.bandwidth else Long.MAX_VALUE }
+            ) ?: muxedFirstHighest.firstOrNull()
+        } else {
+            muxedFirstHighest.firstOrNull()
+        }
     }
 
     fun parseAudioRenditionUri(masterContent: String, audioGroupId: String?): String? {

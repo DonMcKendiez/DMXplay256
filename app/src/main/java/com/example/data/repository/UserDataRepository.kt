@@ -19,13 +19,15 @@ data class SubscriptionPlan(
     val durationLabel: String,
     val durationDays: Int?, // null for lifetime
     val badge: String? = null,
-    val description: String
+    val description: String,
+    val playProductId: String = "dmx_$id",
+    val isHdPassOnly: Boolean = false
 )
 
 enum class PaymentMethod(val id: String, val label: String) {
+    GOOGLE_PLAY("google_play", "Google Play"),
     MTN_MOMO("mtn_momo", "MTN MoMo"),
-    AIRTEL_MONEY("airtel_money", "Airtel Money"),
-    CARD("card", "Bank Card")
+    AIRTEL_MONEY("airtel_money", "Airtel Money")
 }
 
 object SubscriptionPlans {
@@ -34,6 +36,9 @@ object SubscriptionPlans {
     const val SIX_MONTHS_ID = "six_months"
     const val LIFETIME_ID = "lifetime"
 
+    const val HD_SINGLE_PASS_ID = "hd_single"
+    const val HD_DAY_PASS_ID = "hd_day_pass"
+
     val ALL = listOf(
         SubscriptionPlan(
             id = WEEKLY_ID,
@@ -41,7 +46,8 @@ object SubscriptionPlans {
             priceUgx = 3000,
             durationLabel = "7 days",
             durationDays = 7,
-            description = "Ad-free streaming, HD/4K quality above 460p, and all providers unlocked."
+            description = "Ad-free streaming, instant HD/4K downloads with no ads, and all providers unlocked.",
+            playProductId = "dmx_weekly"
         ),
         SubscriptionPlan(
             id = MONTHLY_ID,
@@ -50,7 +56,8 @@ object SubscriptionPlans {
             durationLabel = "30 days",
             durationDays = 30,
             badge = "Popular",
-            description = "Full month of uninterrupted HD/4K streaming across every provider."
+            description = "Full month of uninterrupted HD/4K streaming and ad-free downloads across every provider.",
+            playProductId = "dmx_monthly"
         ),
         SubscriptionPlan(
             id = SIX_MONTHS_ID,
@@ -59,7 +66,8 @@ object SubscriptionPlans {
             durationLabel = "180 days",
             durationDays = 180,
             badge = "Save 27%",
-            description = "Six months of ad-free access, full resolution playback, and private history."
+            description = "Six months of ad-free access, instant HD downloads, and private history.",
+            playProductId = "dmx_6month"
         ),
         SubscriptionPlan(
             id = LIFETIME_ID,
@@ -68,11 +76,41 @@ object SubscriptionPlans {
             durationLabel = "One-time",
             durationDays = null,
             badge = "Best Value",
-            description = "Permanent ad-free streaming, unlimited quality above 460p, and instant provider access."
+            description = "Permanent ad-free streaming, instant unlimited HD/4K downloads, and all providers unlocked.",
+            playProductId = "dmx_lifetime"
         )
     )
 
-    fun findById(planId: String?): SubscriptionPlan? = ALL.firstOrNull { it.id == planId }
+    val HD_PASSES = listOf(
+        SubscriptionPlan(
+            id = HD_SINGLE_PASS_ID,
+            name = "Single HD Unlock",
+            priceUgx = 1000,
+            durationLabel = "1 download",
+            durationDays = null,
+            badge = "Instant",
+            description = "Skip the rewarded ad for one HD, Full HD, or 4K download immediately.",
+            playProductId = "dmx_hd_single",
+            isHdPassOnly = true
+        ),
+        SubscriptionPlan(
+            id = HD_DAY_PASS_ID,
+            name = "24-Hour HD Pass",
+            priceUgx = 2000,
+            durationLabel = "24 hours",
+            durationDays = 1,
+            badge = "Save",
+            description = "Unlimited ad-free HD & 4K downloads for the next 24 hours.",
+            playProductId = "dmx_hd_day_pass",
+            isHdPassOnly = true
+        )
+    )
+
+    val ALL_PRODUCTS = ALL + HD_PASSES
+
+    fun findById(planId: String?): SubscriptionPlan? = ALL_PRODUCTS.firstOrNull { it.id == planId }
+
+    fun findByPlayProductId(productId: String?): SubscriptionPlan? = ALL_PRODUCTS.firstOrNull { it.playProductId == productId }
 
     fun formatUgx(amount: Int): String {
         val formatted = "%,d".format(amount)
@@ -174,6 +212,60 @@ class UserDataRepository(
         }
     }
 
+    suspend fun recordVerifiedPayment(
+        userId: String = getCurrentUserId(),
+        planId: String,
+        method: PaymentMethod,
+        referenceCode: String,
+        statusLabel: String
+    ): Result<SubscriptionPlan> {
+        val plan = SubscriptionPlans.findById(planId)
+            ?: return Result.failure(IllegalArgumentException("Unknown product or plan."))
+        val sanitizedRef = referenceCode.trim().ifEmpty { "DMX-${System.currentTimeMillis().toString().takeLast(8)}" }
+        val now = System.currentTimeMillis()
+
+        val payment = PaymentRecordEntity(
+            userId = userId,
+            planId = plan.id,
+            amountUgx = plan.priceUgx,
+            method = method.id,
+            referenceCode = sanitizedRef,
+            status = statusLabel,
+            createdAt = now
+        )
+        subscriptionDao.insertPayment(payment)
+
+        if (plan.isHdPassOnly) {
+            if (plan.id == SubscriptionPlans.HD_SINGLE_PASS_ID) {
+                prefs.hdUnlockCredits = prefs.hdUnlockCredits + 1
+            } else {
+                val base = maxOf(now, prefs.hdDayPassExpiresAt)
+                prefs.hdDayPassExpiresAt = base + 24L * 3600L * 1000L
+            }
+            return Result.success(plan)
+        }
+
+        val expiresAt = plan.durationDays?.let { now + it * 24L * 3600L * 1000L }
+        val subscription = UserSubscriptionEntity(
+            userId = userId,
+            planId = plan.id,
+            planName = plan.name,
+            priceUgx = plan.priceUgx,
+            startedAt = now,
+            expiresAt = expiresAt,
+            isActive = true,
+            isLifetime = plan.durationDays == null,
+            status = statusLabel
+        )
+        subscriptionDao.upsertSubscription(subscription)
+
+        if (userId == getCurrentUserId()) {
+            prefs.paidPremiumPlanId = subscription.planId
+            prefs.paidPremiumExpiresAt = subscription.expiresAt ?: Long.MAX_VALUE
+        }
+        return Result.success(plan)
+    }
+
     /**
      * Records a subscription request and activates it in local preview mode.
      * Production deployments should verify the transaction reference against a server-side
@@ -197,10 +289,32 @@ class UserDataRepository(
             amountUgx = plan.priceUgx,
             method = method.id,
             referenceCode = sanitizedRef,
-            status = "activated_preview",
+            status = "sandbox_preview",
             createdAt = now
         )
         subscriptionDao.insertPayment(payment)
+
+        if (plan.isHdPassOnly) {
+            if (plan.id == SubscriptionPlans.HD_SINGLE_PASS_ID) {
+                prefs.hdUnlockCredits = prefs.hdUnlockCredits + 1
+            } else {
+                val base = maxOf(now, prefs.hdDayPassExpiresAt)
+                prefs.hdDayPassExpiresAt = base + 24L * 3600L * 1000L
+            }
+            return Result.success(
+                UserSubscriptionEntity(
+                    userId = userId,
+                    planId = plan.id,
+                    planName = plan.name,
+                    priceUgx = plan.priceUgx,
+                    startedAt = now,
+                    expiresAt = prefs.hdDayPassExpiresAt.takeIf { plan.id == SubscriptionPlans.HD_DAY_PASS_ID },
+                    isActive = true,
+                    isLifetime = false,
+                    status = "sandbox_preview"
+                )
+            )
+        }
 
         val subscription = UserSubscriptionEntity(
             userId = userId,
@@ -211,7 +325,7 @@ class UserDataRepository(
             expiresAt = expiresAt,
             isActive = true,
             isLifetime = plan.durationDays == null,
-            status = "active_preview"
+            status = "sandbox_preview"
         )
         subscriptionDao.upsertSubscription(subscription)
 

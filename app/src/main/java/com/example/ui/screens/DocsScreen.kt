@@ -280,7 +280,7 @@ fun SectionView(section: DocSection, onCopy: (String, String) -> Unit) {
                         Text(
                             text = section.tag ?: "CODEPAYLOAD",
                             fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = UbuntuFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = CinematicRed
                         )
@@ -300,7 +300,7 @@ fun SectionView(section: DocSection, onCopy: (String, String) -> Unit) {
                     SelectionContainer {
                         Text(
                             text = section.codeBlock,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = UbuntuFontFamily,
                             fontSize = 11.sp,
                             color = Color(0xFFA8FFB2), // Terminal green
                             lineHeight = 16.sp

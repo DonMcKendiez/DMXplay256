@@ -34,6 +34,8 @@ object AppNotificationHelper {
     private const val WELCOME_NOTIFICATION_ID = 9100
     private const val UPDATE_NOTIFICATION_ID = 9101
     private const val RECOMMENDATION_NOTIFICATION_ID = 9102
+    private const val DMXPLAY_BLUE_ACCENT = 0xFF2166F3.toInt()
+    private const val BRAND_SUBTEXT = "DMXplay"
 
     private val imageClient by lazy {
         OkHttpClient.Builder()
@@ -93,7 +95,9 @@ object AppNotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dmxplay)
+            .setColor(DMXPLAY_BLUE_ACCENT)
+            .setSubText(BRAND_SUBTEXT)
             .setContentTitle("Welcome to DMXplay!")
             .setContentText("Stream movies, anime, series & live TV for free — tap to start watching.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -131,7 +135,9 @@ object AppNotificationHelper {
             ?: "Tap to download and install the latest version."
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dmxplay)
+            .setColor(DMXPLAY_BLUE_ACCENT)
+            .setSubText(BRAND_SUBTEXT)
             .setContentTitle("DMXplay v$versionName Update Available")
             .setContentText(summary)
             .setStyle(
@@ -178,7 +184,9 @@ object AppNotificationHelper {
         val typeLabel = if (isTvShow) "Series / Anime" else "Movie"
 
         val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dmxplay)
+            .setColor(DMXPLAY_BLUE_ACCENT)
+            .setSubText(BRAND_SUBTEXT)
             .setContentTitle("Now Available: $title")
             .setContentText(subtitle.ifBlank { "New $typeLabel matching your taste — tap to watch" })
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -226,7 +234,9 @@ object AppNotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dmxplay)
+            .setColor(DMXPLAY_BLUE_ACCENT)
+            .setSubText(BRAND_SUBTEXT)
             .setContentTitle("Starting Soon: $programmeTitle")
             .setContentText("On $channelName • $startLabel")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -264,7 +274,9 @@ object AppNotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_RECOMMENDATIONS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_dmxplay)
+            .setColor(DMXPLAY_BLUE_ACCENT)
+            .setSubText(BRAND_SUBTEXT)
             .setContentTitle("New Release: $title")
             .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

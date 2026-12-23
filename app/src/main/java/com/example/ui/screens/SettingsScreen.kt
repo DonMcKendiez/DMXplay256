@@ -42,10 +42,15 @@ fun SettingsScreen(
     viewModel: MovieViewModel,
     onNavigateToHistory: () -> Unit = {},
     onNavigateToWatchlist: () -> Unit = {},
+    onNavigateToDownloads: () -> Unit = {},
     onNavigateToManageCategories: () -> Unit = {},
-    onNavigateToInbox: () -> Unit = {}
+    onNavigateToInbox: () -> Unit = {},
+    showFloatingAiButton: Boolean = true,
+    onToggleFloatingAiButton: (Boolean) -> Unit = {}
 ) {
     var showLoginForm by remember { mutableStateOf(false) }
+    var authRegisterMode by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
     var showMxNoLoginDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val history by viewModel.historyList.collectAsState()
@@ -72,8 +77,12 @@ fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianDark)
-            .padding(horizontal = 16.dp, vertical = 20.dp)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF0A1B3D), ObsidianDark, Color(0xFF040812))
+                )
+            )
+            .padding(horizontal = if (showLoginForm) 0.dp else 16.dp, vertical = if (showLoginForm) 0.dp else 16.dp)
     ) {
         if (viewModel.isLoggedIn || !showLoginForm) {
             val user = viewModel.currentUserProfile
@@ -193,199 +202,21 @@ fun SettingsScreen(
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.Top
             ) {
-                // Section 1: Hero Profile Card
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (viewModel.isLoggedIn) {
-                                editNickname = user?.nickname ?: ""
-                                showEditNicknameDialog = true
-                            } else if (viewModel.isMxPlayer) {
-                                showMxNoLoginDialog = true
-                            } else {
-                                showLoginForm = true
-                            }
-                        },
-                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Avatar Circle
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF222538))
-                                .clickable {
-                                    if (viewModel.isLoggedIn) {
-                                        photoPickerLauncher.launch("image/*")
-                                    } else if (viewModel.isMxPlayer) {
-                                        showMxNoLoginDialog = true
-                                    } else {
-                                        showLoginForm = true
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val localAvatar = remember(user?.avatar, viewModel.isAniFam) {
-                                if (viewModel.isAniFam) {
-                                    val file = java.io.File(context.filesDir, "anifam_avatar.jpg")
-                                    if (file.exists() && file.length() > 0) file else user?.avatar
-                                } else {
-                                    val file = java.io.File(context.filesDir, "moviebox_avatar.jpg")
-                                    val legacy = java.io.File(context.filesDir, "avatar.jpg")
-                                    if (file.exists() && file.length() > 0) file 
-                                    else if (legacy.exists() && legacy.length() > 0) legacy 
-                                    else user?.avatar
-                                }
-                            }
-                            if (viewModel.isLoggedIn && (!user?.avatar.isNullOrEmpty() || (localAvatar is java.io.File && localAvatar.exists()))) {
-                                AsyncImage(
-                                    model = localAvatar,
-                                    contentDescription = "Avatar",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_default_avatar),
-                                    contentDescription = "Default Avatar",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        // Nickname and status
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (viewModel.isLoggedIn && !user?.nickname.isNullOrEmpty()) user!!.nickname else "Log in to your account",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            if (viewModel.isLoggedIn) {
-                                Text(
-                                    text = "ID: ${if (!user?.userId.isNullOrEmpty()) user!!.userId else "00000000"}",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            } else {
-                                Text(
-                                    text = "Sync history, favorites & settings",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-
-                        if (!viewModel.isLoggedIn) {
-                            Button(
-                                onClick = {
-                                    if (viewModel.isMxPlayer) {
-                                        showMxNoLoginDialog = true
-                                    } else {
-                                        showLoginForm = true
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = CinematicRed),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                modifier = Modifier.height(36.dp)
-                            ) {
-                                Text("Log In", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = "Edit Profile",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // DMXplay Premium Subscription Card
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.showSubscriptionScreen = true }
-                        .testTag("settings_subscription_card"),
-                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-                    shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (viewModel.isPaidPremium) CyanAccent.copy(alpha = 0.65f) else ElectricBlue.copy(alpha = 0.45f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        ElectricBlue.copy(alpha = 0.22f),
-                                        CyanAccent.copy(alpha = 0.10f)
-                                    )
-                                )
-                            )
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.WorkspacePremium,
-                                contentDescription = "DMXplay Premium",
-                                tint = CyanAccent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = if (viewModel.isPaidPremium) {
-                                        viewModel.currentSubscription?.planName ?: "Premium Active"
-                                    } else {
-                                        "Upgrade to DMXplay Premium"
-                                    },
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = if (viewModel.isPaidPremium) {
-                                        "Ad-free • HD & 4K • All providers unlocked"
-                                    } else {
-                                        "From 3,000 UGX/week • No ads • Above 460p"
-                                    },
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Filled.ChevronRight,
-                            contentDescription = "Manage subscription",
-                            tint = CyanAccent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                // Unified Frosted-Glass User Dashboard (Auth + Grade + Library Stats)
+                SettingsUserDashboardCard(
+                    viewModel = viewModel,
+                    watchlistCount = favorites.size,
+                    historyCount = groupedHistory.size,
+                    downloadsCount = viewModel.downloadedFiles.size,
+                    onOpenAuth = { registerMode ->
+                        authRegisterMode = registerMode
+                        showLoginForm = true
+                    },
+                    onOpenSubscription = { viewModel.showSubscriptionScreen = true },
+                    onNavigateToWatchlist = onNavigateToWatchlist,
+                    onNavigateToHistory = onNavigateToHistory,
+                    onNavigateToDownloads = onNavigateToDownloads
+                )
 
                 Spacer(modifier = Modifier.height(18.dp))
 
@@ -401,9 +232,11 @@ fun SettingsScreen(
 
                 // Group 1: Media Library Card (Watch History + Watchlist)
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsidianGlassSurface(shape = RoundedCornerShape(22.dp), alpha = 0.78f, glowAccent = RoyalBlueGlow),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Watch History Row
@@ -575,6 +408,77 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.06f),
+                            thickness = 1.dp,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+
+                        // Downloads Row
+                        val totalSavedDownloads = viewModel.downloadedFiles.size
+                        val totalActiveDownloads = viewModel.activeDownloads.size
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { onNavigateToDownloads() }
+                                .testTag("settings_downloads_row")
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Download,
+                                    contentDescription = "Downloads",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "Downloads",
+                                            fontSize = 15.sp,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (totalSavedDownloads + totalActiveDownloads > 0) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(CyanAccent.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${totalSavedDownloads + totalActiveDownloads}",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CyanAccent
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = when {
+                                            totalActiveDownloads > 0 && totalSavedDownloads > 0 -> "$totalActiveDownloads active · $totalSavedDownloads saved"
+                                            totalActiveDownloads > 0 -> "$totalActiveDownloads downloading now"
+                                            totalSavedDownloads > 0 -> "$totalSavedDownloads saved offline"
+                                            else -> "Manage offline movies & episodes"
+                                        },
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = "Navigate",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -595,9 +499,11 @@ fun SettingsScreen(
                 var showProviderDialog by remember { mutableStateOf(false) }
 
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsidianGlassSurface(shape = RoundedCornerShape(22.dp), alpha = 0.78f, glowAccent = RoyalBlueGlow),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Manage Providers Row
@@ -1616,9 +1522,11 @@ fun SettingsScreen(
                 }
 
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsidianGlassSurface(shape = RoundedCornerShape(22.dp), alpha = 0.78f, glowAccent = RoyalBlueGlow),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(22.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1654,6 +1562,60 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+
+                    HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.06f),
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+
+                    // Floating AI Button Visibility Toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { onToggleFloatingAiButton(!showFloatingAiButton) }
+                            .testTag("settings_floating_ai_toggle")
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = "Floating AI Button",
+                                tint = CyanAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Floating AI Button",
+                                    fontSize = 15.sp,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Show draggable AI shortcut on screen",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = showFloatingAiButton,
+                            onCheckedChange = onToggleFloatingAiButton,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = ElectricBlue,
+                                uncheckedThumbColor = TextSecondary,
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
+                            )
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -1682,9 +1644,11 @@ fun SettingsScreen(
                 }
 
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = ObsidianCard),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .obsidianGlassSurface(shape = RoundedCornerShape(22.dp), alpha = 0.78f, glowAccent = RoyalBlueGlow),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
 
@@ -1888,6 +1852,13 @@ fun SettingsScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Official Data, KendiesData Technologies Inc. Branding, Support & Legal Pages
+                SettingsOfficialDataCard(
+                    onOpenLegalDoc = { doc -> activeLegalDoc = doc }
+                )
+
                 if (showProviderDialog) {
                     AlertDialog(
                         onDismissRequest = { showProviderDialog = false },
@@ -2073,7 +2044,26 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(80.dp))
             }
         } else {
-            AuthSheet(viewModel = viewModel, onDismiss = { showLoginForm = false })
+            AuthSheet(
+                viewModel = viewModel,
+                initialRegisterMode = authRegisterMode,
+                onDismiss = { showLoginForm = false },
+                onOpenEncryptedInbox = {
+                    showLoginForm = false
+                    onNavigateToInbox()
+                }
+            )
+        }
+
+        activeLegalDoc?.let { doc ->
+            LegalDocumentDialog(
+                docType = doc,
+                onDismiss = { activeLegalDoc = null },
+                onOpenEncryptedInbox = {
+                    activeLegalDoc = null
+                    onNavigateToInbox()
+                }
+            )
         }
     }
 }

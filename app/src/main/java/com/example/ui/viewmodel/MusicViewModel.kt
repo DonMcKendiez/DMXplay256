@@ -161,6 +161,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 MusicSource.JIOSAAVN -> JioSaavnNetworkClient.getHomeSections()
                 MusicSource.GAANA -> GaanaNetworkClient.getHomeSections()
                 MusicSource.KARAMOE -> KaraMoeNetworkClient.getHomeSections()
+                MusicSource.RADIO -> emptyList()
             }
             if (sections.isNotEmpty()) {
                 homeCache[source] = sections
@@ -393,6 +394,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     searchTracks = KaraMoeNetworkClient.search(query)
                     searchPlaylists = emptyList()
                 }
+                MusicSource.RADIO -> {
+                    searchGroupedTracks = emptyMap()
+                    searchTracks = com.example.data.network.RadioGardenClient.search(query)
+                        .getOrDefault(emptyList())
+                        .map { it.toMusicTrack() }
+                    searchPlaylists = emptyList()
+                }
             }
             isSearching = false
         }
@@ -408,6 +416,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 MusicSource.JIOSAAVN -> JioSaavnNetworkClient.getPlaylistDetails(playlist.id)
                 MusicSource.GAANA -> GaanaNetworkClient.getPlaylistDetails(playlist.id)
                 MusicSource.KARAMOE -> playlist
+                MusicSource.RADIO -> playlist
             }
             if (loaded != null) {
                 selectedPlaylist = loaded

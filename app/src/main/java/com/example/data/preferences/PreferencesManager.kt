@@ -52,7 +52,34 @@ class PreferencesManager(context: Context) {
         const val KEY_PAID_PREMIUM_PLAN_ID = "paid_premium_plan_id"
         const val KEY_LAST_WHATSAPP_PROMPT_TS = "last_whatsapp_prompt_timestamp"
         const val DEFAULT_FREE_MAX_QUALITY = "460p"
+        const val KEY_SHOW_FLOATING_AI_BUTTON = "show_floating_ai_button"
+        const val KEY_FLOATING_AI_X = "floating_ai_x"
+        const val KEY_FLOATING_AI_Y = "floating_ai_y"
+        const val KEY_LAST_VIDEO_PROVIDER = "last_video_provider"
     }
+
+    var showFloatingAiButton: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_FLOATING_AI_BUTTON, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_FLOATING_AI_BUTTON, value).apply()
+
+    var floatingAiX: Float
+        get() = prefs.getFloat(KEY_FLOATING_AI_X, 0.94f).coerceIn(0f, 1f)
+        set(value) = prefs.edit().putFloat(KEY_FLOATING_AI_X, value.coerceIn(0f, 1f)).apply()
+
+    var floatingAiY: Float
+        get() = prefs.getFloat(KEY_FLOATING_AI_Y, 0.72f).coerceIn(0f, 1f)
+        set(value) = prefs.edit().putFloat(KEY_FLOATING_AI_Y, value.coerceIn(0f, 1f)).apply()
+
+    var lastVideoProvider: String
+        get() {
+            val saved = prefs.getString(KEY_LAST_VIDEO_PROVIDER, PROVIDER_MOVIEBOX) ?: PROVIDER_MOVIEBOX
+            return if (saved.isBlank() || saved == PROVIDER_MUSIC || saved == PROVIDER_MXPLAYER) PROVIDER_MOVIEBOX else saved
+        }
+        set(value) {
+            if (value.isNotBlank() && value != PROVIDER_MUSIC) {
+                prefs.edit().putString(KEY_LAST_VIDEO_PROVIDER, value).apply()
+            }
+        }
 
     var dohProvider: String
         get() = prefs.getString(KEY_DOH_PROVIDER, DOH_OFF) ?: DOH_OFF
@@ -250,6 +277,29 @@ class PreferencesManager(context: Context) {
             if (plan == "lifetime") return true
             return paidPremiumExpiresAt > System.currentTimeMillis()
         }
+
+    var hdUnlockCredits: Int
+        get() = prefs.getInt("hd_unlock_credits_$activeUserId", 0).coerceAtLeast(0)
+        set(value) = prefs.edit().putInt("hd_unlock_credits_$activeUserId", value.coerceAtLeast(0)).apply()
+
+    var hdDayPassExpiresAt: Long
+        get() = prefs.getLong("hd_day_pass_expires_$activeUserId", 0L)
+        set(value) = prefs.edit().putLong("hd_day_pass_expires_$activeUserId", value).apply()
+
+    val hasActiveHdDayPass: Boolean
+        get() = hdDayPassExpiresAt > System.currentTimeMillis()
+
+    fun hasInstantHdDownloadAccess(): Boolean = isPaidPremium || hasActiveHdDayPass || hdUnlockCredits > 0
+
+    fun consumeOneHdUnlockCreditIfNeeded(): Boolean {
+        if (isPaidPremium || hasActiveHdDayPass) return true
+        val credits = hdUnlockCredits
+        if (credits > 0) {
+            hdUnlockCredits = credits - 1
+            return true
+        }
+        return false
+    }
 
     var rewardAdsWatched: Int
         get() = prefs.getInt("${KEY_REWARD_ADS_WATCHED}_$activeUserId", 0)

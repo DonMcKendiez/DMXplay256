@@ -3,112 +3,108 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DMXplay — Movies, Series, Animation &amp; Music</title>
-  <meta name="description" content="DMXplay in deep sapphire blue. Android users get the fast native APK; desktop, tablet, iPhone, and iPad users stream directly on the web.">
-  <meta property="og:title" content="DMXplay — Movies, Series, Animation &amp; Music">
-  <meta property="og:description" content="Fast, clean streaming in deep electric blue and cyan. Download the Android app or stream directly from desktop, tablet, iPhone, and iPad.">
+  <title>DMXplay — Your Ultimate Entertainment Portal</title>
+  <meta name="description" content="DMXplay — Your Ultimate Entertainment Portal. Stream movies, series, and animation free on the web or download the official Android app. An official brand of KendiesData Technologies Inc.">
+  <meta property="og:title" content="DMXplay — Your Ultimate Entertainment Portal">
+  <meta property="og:description" content="Your Ultimate Entertainment Portal — movies, series, animation, HD streaming, and offline mobile downloads. Official brand of KendiesData Technologies Inc.">
   <meta property="og:url" content="https://www.dmxplay.site/">
   <meta property="og:type" content="website">
+  <meta property="og:image" content="./assets/favicon.png">
   <meta name="theme-color" content="#060B16">
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body class="mode-loading">
-  <!-- ANDROID-ONLY DOWNLOAD WALL (Strictly no streaming UI on Android browsers) -->
-  <div id="android-gate" class="android-gate" hidden>
-    <header class="android-header">
+  <!-- ANDROID-ONLY DOWNLOAD GATE (Strictly no streaming UI on Android browsers) -->
+  <div id="android-gate" class="standalone-page" hidden>
+    <header class="standalone-header">
       <a class="brand" href="./index.html" aria-label="DMXplay Home">
-        <img class="brand-logo" src="./assets/logo.png" alt="DMXplay logo">
+        <img class="brand-logo" src="./assets/favicon.png" alt="DMXplay logo">
         <span class="brand-text">DMX<span>play</span></span>
       </a>
-      <a class="btn btn-outline btn-sm" href="./inbox.html">Encrypted Inbox</a>
+      <a class="btn btn-glass btn-sm" href="./inbox.html">Encrypted Inbox</a>
     </header>
 
-    <main class="android-main">
-      <div class="android-mosaic" aria-hidden="true">
-        <div class="mosaic-tile t1"></div>
-        <div class="mosaic-tile t2"></div>
-        <div class="mosaic-tile t3"></div>
-        <div class="mosaic-tile t4"></div>
-        <div class="mosaic-tile t5"></div>
-        <div class="mosaic-tile t6"></div>
-      </div>
-
-      <section class="android-card">
+    <main class="standalone-main">
+      <section class="glass-panel availability-card">
+        <div class="availability-icon-wrap">
+          <img class="availability-logo" src="./assets/favicon.png" alt="DMXplay d emblem">
+        </div>
         <div class="pill-badge">
           <span class="dot"></span>
-          <span id="android-version-badge">Official Android Release</span>
+          <span id="android-version-badge">Official Android App</span>
         </div>
-        <img class="android-logo" src="./assets/logo.png" alt="DMXplay app logo">
-        <h1>Get the DMXplay App</h1>
-        <p class="lead">
-          Web streaming is turned off on Android devices. Download the official DMXplay Android app for instant movies, series, animation, live TV, offline downloads, and spoiler-free AI guides.
-        </p>
-        <div class="android-actions">
-          <a class="btn btn-primary btn-block" id="android-download-btn" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay.apk">
-            Download DMXplay APK
-          </a>
-          <a class="btn btn-ghost btn-block" href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">
-            Join WhatsApp Channel
-          </a>
-          <a class="btn btn-outline btn-block" href="https://wa.me/256707756855" target="_blank" rel="noopener">
-            Support: +256 707 756 855
-          </a>
-        </div>
-        <p class="release-meta" id="android-release-meta">
-          Verified releases from <code>DonMcKendiez/DMXplay256</code> &bull; Free up to 460p, Premium for HD/4K ad-free.
+        <h1>Your Ultimate Entertainment Portal</h1>
+        <p class="availability-lead">
+          Web streaming is disabled on Android browsers for the fastest native experience. Download the official <strong>DMXplay</strong> Android app to stream free and save movies, series, and music offline.
         </p>
 
-        <div class="android-plans">
-          <div class="mini-plan"><span>Weekly</span><strong>3,000 UGX</strong></div>
-          <div class="mini-plan featured"><span>Monthly</span><strong>8,000 UGX</strong></div>
-          <div class="mini-plan"><span>6 Months</span><strong>35,000 UGX</strong></div>
-          <div class="mini-plan"><span>Lifetime</span><strong>50,000 UGX</strong></div>
+        <div class="availability-actions">
+          <a class="btn btn-primary btn-lg" id="android-download-btn" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span id="android-download-label">Download DMXplay-latest.apk</span>
+          </a>
+          <a class="play-badge-link js-playstore-link" href="./playstore.html" aria-label="Get DMXplay on Google Play">
+            <img src="./assets/google-play-badge.svg" alt="Get it on Google Play" class="play-badge-img">
+          </a>
+        </div>
+
+        <p class="release-meta" id="android-release-meta">
+          Verified direct release from <code>DonMcKendiez/DMXplay256</code> &bull; Official brand of KendiesData Technologies Inc.
+        </p>
+
+        <div class="availability-links">
+          <a href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">WhatsApp Channel</a>
+          <span>&bull;</span>
+          <a href="https://wa.me/256707756855" target="_blank" rel="noopener">Support: +256 707 756 855</a>
         </div>
       </section>
     </main>
 
-    <footer class="android-footer">
-      <strong>DMXplay</strong> &bull; <a href="https://www.dmxplay.site/">www.dmxplay.site</a> &bull;
-      <a href="https://github.com/DonMcKendiez/DMXplay256" target="_blank" rel="noopener">GitHub</a>
+    <footer class="standalone-footer">
+      <strong>DMXplay</strong> &bull; Your Ultimate Entertainment Portal &bull; Official brand of <strong>KendiesData Technologies Inc.</strong> &bull;
+      <a href="https://www.dmxplay.site/">www.dmxplay.site</a>
     </footer>
   </div>
 
-  <!-- NON-ANDROID DIRECT STREAMING WORKSPACE (Desktop, Laptop, Tablet, iPhone, iPad, etc.) -->
+  <!-- RESPONSIVE DESKTOP & BROWSER WORKSPACE (PrimeVision Obsidian-Blue Glass Layout) -->
   <div id="web-workspace" class="workspace" hidden>
-    <aside class="sidebar" aria-label="Primary navigation">
+    <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+
+    <!-- Left Frosted Glass Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
       <div class="sidebar-top">
-        <a class="brand" href="./index.html">
-          <img class="brand-logo" src="./assets/logo.png" alt="DMXplay logo">
+        <a class="brand" href="./index.html" data-nav="home">
+          <img class="brand-logo" src="./assets/favicon.png" alt="DMXplay logo">
           <span class="brand-text">DMX<span>play</span></span>
         </a>
 
         <nav class="side-nav" id="side-nav">
           <button type="button" class="side-link active" data-view="home">
-            <span class="side-icon" aria-hidden="true">&#8962;</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>
             <span>Home</span>
           </button>
           <button type="button" class="side-link" data-view="explore">
-            <span class="side-icon" aria-hidden="true">&#10023;</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
             <span>Explore</span>
           </button>
-          <button type="button" class="side-link" data-view="animation">
-            <span class="side-icon" aria-hidden="true">&#9733;</span>
-            <span>Animation</span>
-          </button>
           <button type="button" class="side-link" data-view="favorites">
-            <span class="side-icon" aria-hidden="true">&#9829;</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
             <span>Favourites</span>
           </button>
-          <button type="button" class="side-link" data-view="plans">
-            <span class="side-icon" aria-hidden="true">&#9670;</span>
-            <span>Premium</span>
+          <div class="side-divider"></div>
+          <button type="button" class="side-link" data-view="profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Profile</span>
           </button>
-          <a class="side-link" href="./inbox.html">
-            <span class="side-icon" aria-hidden="true">&#128274;</span>
-            <span>Encrypted Inbox</span>
-          </a>
+          <button type="button" class="side-link" data-view="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Settings</span>
+          </button>
         </nav>
       </div>
 
@@ -118,268 +114,692 @@
       </div>
 
       <div class="sidebar-footer">
-        <a class="btn btn-outline btn-sm btn-block" id="sidebar-apk-btn" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay.apk">
-          Android APK
+        <a class="btn btn-primary btn-sm btn-block" id="sidebar-apk-btn" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="sidebar-apk-label">Download App</span>
         </a>
-        <a class="wa-link" href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">
-          WhatsApp Channel &rarr;
+        <a class="play-badge-link play-badge-sm js-playstore-link" href="./playstore.html" aria-label="Get DMXplay on Google Play">
+          <img src="./assets/google-play-badge.svg" alt="Get it on Google Play" class="play-badge-img">
         </a>
       </div>
     </aside>
 
+    <!-- Main Column -->
     <div class="main-column">
+      <!-- Top Glass Search & Account Bar -->
       <header class="topbar">
         <div class="topbar-left">
-          <select id="category-select" class="pill-select" aria-label="Filter category">
-            <option value="all">All</option>
-            <option value="movie">Movies</option>
-            <option value="series">Series</option>
-            <option value="animation">Animation</option>
-          </select>
+          <button type="button" class="circle-btn mobile-menu-btn" id="menu-toggle-btn" aria-label="Open menu">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
+          <div class="select-wrap">
+            <select id="category-select" class="pill-select" aria-label="Filter category">
+              <option value="all">All</option>
+              <option value="movie">Movies</option>
+              <option value="series">Series</option>
+              <option value="animation">Animation</option>
+            </select>
+          </div>
           <div class="search-pill">
-            <span class="search-glyph" aria-hidden="true">&#128269;</span>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <input id="search-input" type="search" placeholder="Search movies, series, animation, or cast..." aria-label="Search titles">
           </div>
         </div>
 
         <div class="topbar-right">
           <button type="button" class="circle-btn" id="open-custom-stream-btn" title="Play Direct Stream URL" aria-label="Open stream URL">
-            &#9654;
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           </button>
-          <a class="circle-btn" href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener" title="Updates &amp; WhatsApp Channel" aria-label="Updates">
-            &#128276;
-          </a>
-          <div class="avatar-pill" title="DMXplay Web Stream">
-            <span class="avatar-ring">D</span>
+          <div class="notif-wrap">
+            <button type="button" class="circle-btn" id="notif-btn" title="Updates & Notifications" aria-label="Notifications">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="notif-dot" aria-hidden="true"></span>
+            </button>
+            <div class="notif-popover glass-panel" id="notif-popover" hidden>
+              <div class="notif-head">Updates</div>
+              <a class="notif-item" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+                <strong>DMXplay Android Release</strong>
+                <span id="notif-version-text">Tap to download DMXplay-latest.apk</span>
+              </a>
+              <a class="notif-item" href="./playstore.html">
+                <strong>Google Play Status</strong>
+                <span>Coming soon — check availability page</span>
+              </a>
+              <a class="notif-item" href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">
+                <strong>WhatsApp Channel</strong>
+                <span>Follow new movie &amp; app drops</span>
+              </a>
+            </div>
           </div>
+
+          <button type="button" class="user-chip" id="topbar-user-btn" aria-label="Open account">
+            <span class="user-avatar" id="topbar-avatar">D</span>
+            <span class="user-chip-meta">
+              <strong id="topbar-user-name">Sign In</strong>
+              <span id="topbar-user-tier">FREE STREAM</span>
+            </span>
+          </button>
         </div>
       </header>
 
+      <!-- Scrollable Content Canvas -->
       <main class="content-scroll" id="main-scroll">
-        <!-- Hero Banner (PrimeVision + ANIMA style) -->
-        <section class="hero-banner" id="hero-banner">
-          <img id="hero-img" class="hero-bg" src="" alt="">
-          <div class="hero-scrim"></div>
-          <div class="hero-body">
-            <div class="hero-tags" id="hero-tags"></div>
-            <h1 id="hero-title">Dive Into Endless Stories</h1>
-            <p id="hero-desc"></p>
-            <div class="hero-cta-row">
-              <button type="button" class="btn btn-white" id="hero-watch-btn">&#9654;&nbsp; Watch Now</button>
-              <button type="button" class="btn btn-glass" id="hero-download-btn">&#8595;&nbsp; Download</button>
-              <button type="button" class="btn btn-glass" id="hero-details-btn">Reviews &amp; Cast</button>
+        <!-- DISCOVERY VIEW (Home / Explore / Favourites) -->
+        <section id="view-discovery" class="page-view">
+          <!-- PrimeVision-Style Hero Showcase -->
+          <div class="hero-banner" id="hero-banner">
+            <img id="hero-img" class="hero-bg" src="" alt="">
+            <div class="hero-scrim"></div>
+            <div class="hero-top-row">
+              <span class="hero-popular-pill">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2s.8 3.2-1.5 5.5c-.8.8-1.6 1.2-2 2.2-.2-1.1-.7-2-1.6-2.7C8 9.2 6 11.4 6 14.5 6 18.1 8.7 21 12 21s6-2.9 6-6.5c0-4.4-2.5-9.2-4.5-12.5z"/></svg>
+                Now Popular
+              </span>
+              <span class="hero-tier-pill" id="hero-tier-pill">Free Streaming</span>
+            </div>
+            <div class="hero-body">
+              <div class="hero-tags" id="hero-tags"></div>
+              <h1 id="hero-title">Your Ultimate Entertainment Portal</h1>
+              <p id="hero-desc"></p>
+              <div class="hero-cta-row">
+                <button type="button" class="btn btn-white" id="hero-watch-btn">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  Watch Now
+                </button>
+                <button type="button" class="btn btn-glass" id="hero-download-btn">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  Download
+                </button>
+                <button type="button" class="circle-btn circle-btn-glass" id="hero-more-btn" aria-label="More options" title="Add to Favourites">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section Heading & Filter Chips -->
+          <div class="section-head-row">
+            <div>
+              <h2 id="section-headline">You might like</h2>
+              <p class="section-sub" id="section-sub">Free to stream on web &bull; Get the mobile app for free downloads</p>
+            </div>
+            <div class="chip-row" id="chip-row">
+              <button type="button" class="filter-chip active" data-filter="all">All</button>
+              <button type="button" class="filter-chip" data-filter="movie">Movies</button>
+              <button type="button" class="filter-chip" data-filter="series">Series</button>
+              <button type="button" class="filter-chip" data-filter="animation">Animation</button>
+              <button type="button" class="filter-chip" data-filter="favorites">Favourites</button>
+            </div>
+          </div>
+
+          <!-- Catalog Poster Grid -->
+          <div class="media-grid" id="media-grid"></div>
+          <div class="empty-card glass-panel" id="empty-msg" hidden>
+            <strong>No matching titles found</strong>
+            <span>Try another search term or switch filters above.</span>
+          </div>
+
+          <!-- Get DMXplay Mobile App Banner -->
+          <section class="app-banner glass-panel">
+            <div class="app-banner-left">
+              <img src="./assets/favicon.png" alt="DMXplay emblem" class="app-banner-logo">
+              <div>
+                <div class="eyebrow">DMXplay Mobile App</div>
+                <h3>Stream Free Everywhere. Download Free on Android.</h3>
+                <p>No limits for Premium members on web or mobile. Free users can stream every title right here and grab the Android APK for free offline downloads.</p>
+              </div>
+            </div>
+            <div class="app-banner-actions">
+              <a class="btn btn-primary" id="banner-apk-btn" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span id="banner-apk-label">Download APK</span>
+              </a>
+              <a class="play-badge-link js-playstore-link" href="./playstore.html" aria-label="Get DMXplay on Google Play">
+                <img src="./assets/google-play-badge.svg" alt="Get it on Google Play" class="play-badge-img">
+              </a>
+            </div>
+          </section>
+        </section>
+
+        <!-- YOUTUBE-STYLE WATCH VIEW -->
+        <section id="view-watch" class="page-view watch-layout" hidden>
+          <div class="watch-primary">
+            <div class="watch-back-row">
+              <button type="button" class="btn btn-glass btn-sm" id="watch-back-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                Back to Browse
+              </button>
+              <span class="watch-mode-pill" id="watch-tier-indicator">Free Stream</span>
+            </div>
+
+            <!-- Custom YouTube-Style 16:9 Glass Video Player -->
+            <div class="yt-player-wrap" id="yt-player-wrap">
+              <video id="web-video-player" playsinline preload="metadata"></video>
+              <button type="button" class="yt-big-play" id="yt-big-play" aria-label="Play video">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              </button>
+              <div class="yt-spinner" id="yt-spinner" hidden></div>
+
+              <div class="yt-controls" id="yt-controls">
+                <div class="yt-progress-wrap" id="yt-progress-wrap" role="slider" aria-label="Seek timeline" tabindex="0">
+                  <div class="yt-progress-track">
+                    <div class="yt-progress-buffer" id="yt-progress-buffer"></div>
+                    <div class="yt-progress-fill" id="yt-progress-fill"></div>
+                  </div>
+                </div>
+
+                <div class="yt-controls-row">
+                  <div class="yt-ctrl-left">
+                    <button type="button" class="yt-btn" id="yt-play-btn" aria-label="Play or pause">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    </button>
+                    <button type="button" class="yt-btn" id="yt-rew-btn" title="Back 10s (←)" aria-label="Rewind 10 seconds">
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                    </button>
+                    <button type="button" class="yt-btn" id="yt-fwd-btn" title="Forward 10s (→)" aria-label="Forward 10 seconds">
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    </button>
+                    <div class="yt-vol-wrap">
+                      <button type="button" class="yt-btn" id="yt-mute-btn" title="Mute (M)" aria-label="Mute or unmute">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                      </button>
+                      <input type="range" id="yt-volume-slider" class="yt-vol-slider" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+                    </div>
+                    <span class="yt-time" id="yt-time-display">0:00 / 0:00</span>
+                  </div>
+
+                  <div class="yt-ctrl-right">
+                    <select id="yt-speed-select" class="yt-mini-select" aria-label="Playback speed" title="Playback speed">
+                      <option value="0.5">0.5x</option>
+                      <option value="0.75">0.75x</option>
+                      <option value="1" selected>1x</option>
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="2">2x</option>
+                    </select>
+                    <select id="yt-quality-select" class="yt-mini-select" aria-label="Video quality" title="Video quality">
+                      <option value="auto" selected>Auto</option>
+                      <option value="460p">460p Free</option>
+                      <option value="720p">720p HD ★</option>
+                      <option value="1080p">1080p FHD ★</option>
+                      <option value="2160p">4K UHD ★</option>
+                    </select>
+                    <button type="button" class="yt-btn" id="yt-pip-btn" title="Picture in Picture" aria-label="Picture in picture">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></svg>
+                    </button>
+                    <button type="button" class="yt-btn" id="yt-theater-btn" title="Theater Mode (T)" aria-label="Toggle theater mode">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg>
+                    </button>
+                    <button type="button" class="yt-btn" id="yt-full-btn" title="Fullscreen (F)" aria-label="Fullscreen">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- YouTube-Style Title & Actions Bar -->
+            <div class="watch-meta-card glass-panel">
+              <div class="watch-title-row">
+                <div>
+                  <h1 id="watch-title">Loading title...</h1>
+                  <div class="watch-submeta" id="watch-submeta"></div>
+                </div>
+                <span class="quality-badge" id="watch-quality-badge">HD</span>
+              </div>
+
+              <div class="watch-actions-bar">
+                <button type="button" class="action-pill" id="watch-fav-btn">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                  <span id="watch-fav-label">Favourite</span>
+                </button>
+                <button type="button" class="action-pill" id="watch-share-btn">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                  <span>Share</span>
+                </button>
+                <button type="button" class="action-pill action-pill-accent" id="watch-download-btn">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>Download</span>
+                </button>
+                <button type="button" class="action-pill" id="watch-upgrade-btn">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14 2 9.27l7.1-1.01L12 2z"/></svg>
+                  <span>Unlock HD/Web DL</span>
+                </button>
+              </div>
+
+              <div class="watch-desc-box" id="watch-desc-box">
+                <p id="watch-desc"></p>
+                <div class="watch-genres" id="watch-genres"></div>
+                <button type="button" class="link-btn" id="watch-desc-toggle">Show more</button>
+              </div>
+            </div>
+
+            <!-- Cast Strip -->
+            <div class="watch-section glass-panel">
+              <h3>Cast &amp; Crew</h3>
+              <div class="cast-row" id="watch-cast"></div>
+            </div>
+
+            <!-- Play Store-Style Ratings & Comments -->
+            <div class="watch-section glass-panel">
+              <div class="reviews-head">
+                <h3>Ratings &amp; Comments</h3>
+                <span class="muted-small" id="reviews-sync-label">Local + Cloud sync when signed in</span>
+              </div>
+              <div class="rating-summary">
+                <div class="rating-big">
+                  <div class="rating-score" id="rating-avg">4.8</div>
+                  <div class="rating-stars-static" id="rating-avg-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+                  <div class="rating-count" id="rating-count">0 reviews</div>
+                </div>
+                <div class="rating-bars" id="rating-bars"></div>
+              </div>
+
+              <form class="review-form" id="review-form">
+                <div class="star-picker" id="star-picker" role="radiogroup" aria-label="Rate this title"></div>
+                <div class="form-row">
+                  <input id="reviewer-name" type="text" placeholder="Display name (auto-filled when signed in)" maxlength="40">
+                  <button type="submit" class="btn btn-primary btn-sm">Post Comment</button>
+                </div>
+                <textarea id="review-text" rows="2" placeholder="Add a comment or review for this title..." maxlength="600" required></textarea>
+              </form>
+
+              <div class="comments-list" id="comments-list"></div>
+            </div>
+          </div>
+
+          <!-- Right Rail: Up Next / Queue -->
+          <aside class="watch-rail">
+            <div class="rail-card glass-panel">
+              <div class="rail-head">
+                <h3>Up Next</h3>
+                <label class="toggle-mini">
+                  <input type="checkbox" id="autoplay-toggle" checked>
+                  <span>Autoplay</span>
+                </label>
+              </div>
+              <div id="up-next-list" class="up-next-list"></div>
+            </div>
+
+            <div class="rail-card glass-panel">
+              <div class="rail-head">
+                <h3>Get the Android App</h3>
+              </div>
+              <p class="rail-copy">Streaming is free here. For free offline downloads, install DMXplay on Android—or upgrade to Premium for zero limits on web.</p>
+              <a class="btn btn-primary btn-sm btn-block" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">Download DMXplay-latest.apk</a>
+              <a class="play-badge-link play-badge-sm js-playstore-link" href="./playstore.html" aria-label="Get DMXplay on Google Play">
+                <img src="./assets/google-play-badge.svg" alt="Get it on Google Play" class="play-badge-img">
+              </a>
+            </div>
+          </aside>
+        </section>
+
+        <!-- PROFILE / USER DASHBOARD VIEW -->
+        <section id="view-profile" class="page-view" hidden>
+          <div class="profile-hero glass-panel">
+            <div class="profile-main">
+              <div class="profile-avatar" id="profile-avatar">D</div>
+              <div>
+                <div class="grade-badge" id="profile-grade-badge">FREE TIER</div>
+                <h1 id="profile-name">Guest Viewer</h1>
+                <p id="profile-email">Sign in with your DMXplay account to sync Premium status, favourites, and watch history.</p>
+              </div>
+            </div>
+            <div class="profile-cta-group" id="profile-cta-group">
+              <button type="button" class="btn btn-primary" id="profile-signin-btn">Sign In / Sign Up</button>
+              <button type="button" class="btn btn-glass" id="profile-upgrade-btn">Upgrade to Premium</button>
+              <button type="button" class="btn btn-glass" id="profile-signout-btn" hidden>Sign Out</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card glass-panel">
+              <span class="stat-label">Membership Grade</span>
+              <strong id="stat-plan">Free Tier</strong>
+              <span class="stat-sub" id="stat-expiry">Free streaming active</span>
+            </div>
+            <div class="stat-card glass-panel">
+              <span class="stat-label">Favourites</span>
+              <strong id="stat-favs">0</strong>
+              <span class="stat-sub">Synced with your account</span>
+            </div>
+            <div class="stat-card glass-panel">
+              <span class="stat-label">Web Downloads</span>
+              <strong id="stat-downloads">App Required</strong>
+              <span class="stat-sub" id="stat-downloads-sub">Upgrade or use Android APK</span>
+            </div>
+          </div>
+
+          <div class="glass-panel section-card">
+            <h2>DMXplay Premium Plans</h2>
+            <p class="section-sub">No feature limits for Premium users on web or Android. Free users enjoy unlimited free streaming.</p>
+            <div class="pricing-grid">
+              <article class="price-card">
+                <div class="plan-name">Weekly</div>
+                <div class="plan-amount">3,000 <span>UGX</span></div>
+                <p>7 days unrestricted HD/4K web &amp; mobile access.</p>
+              </article>
+              <article class="price-card featured">
+                <div class="plan-badge">Popular</div>
+                <div class="plan-name">Monthly</div>
+                <div class="plan-amount">8,000 <span>UGX</span></div>
+                <p>30 days unlimited streaming &amp; direct web downloads.</p>
+              </article>
+              <article class="price-card">
+                <div class="plan-badge plan-badge-soft">Save 27%</div>
+                <div class="plan-name">6 Months</div>
+                <div class="plan-amount">35,000 <span>UGX</span></div>
+                <p>180 days ad-free Premium across web &amp; Android.</p>
+              </article>
+              <article class="price-card">
+                <div class="plan-name">Lifetime</div>
+                <div class="plan-amount">50,000 <span>UGX</span></div>
+                <p>One-time unlock with permanent unrestricted access.</p>
+              </article>
             </div>
           </div>
         </section>
 
-        <!-- Greeting & Headline + Chips (ANIMA touch) -->
-        <section class="filter-strip">
-          <div class="headline-wrap">
-            <span class="eyebrow" id="device-status-label">Web Streaming Active &bull; Free HD Showcase</span>
-            <h2 id="section-headline">Featured Worlds</h2>
-          </div>
-          <div class="chip-row" id="chip-row">
-            <button type="button" class="filter-chip active" data-filter="all">Trending</button>
-            <button type="button" class="filter-chip" data-filter="animation">Animation</button>
-            <button type="button" class="filter-chip" data-filter="movie">Movies</button>
-            <button type="button" class="filter-chip" data-filter="series">Series</button>
-            <button type="button" class="filter-chip" data-filter="favorites">Favourites</button>
-          </div>
-        </section>
+        <!-- SETTINGS & OFFICIAL DATA VIEW -->
+        <section id="view-settings" class="page-view" hidden>
+          <div class="settings-grid">
+            <div class="glass-panel section-card">
+              <h2>Playback Preferences</h2>
+              <div class="setting-row">
+                <div>
+                  <strong>Autoplay Next Title</strong>
+                  <span>Automatically start the next queued video when playback ends</span>
+                </div>
+                <input type="checkbox" id="pref-autoplay" class="switch-input" checked>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Default Theater Mode</strong>
+                  <span>Open watch page with expanded widescreen player</span>
+                </div>
+                <input type="checkbox" id="pref-theater" class="switch-input">
+              </div>
+              <div class="setting-row">
+                <div>
+                  <strong>Direct Stream URL Launcher</strong>
+                  <span>Play any MP4 or HLS (.m3u8) link right in the DMXplay player</span>
+                </div>
+                <button type="button" class="btn btn-glass btn-sm" id="settings-stream-btn">Open</button>
+              </div>
+            </div>
 
-        <!-- Catalog Grid -->
-        <section class="catalog-section" id="catalog-section">
-          <div class="media-grid" id="media-grid"></div>
-          <p class="empty-msg" id="empty-msg" hidden>No matching titles found. Try another search or filter.</p>
-        </section>
+            <div class="glass-panel section-card">
+              <h2>Download DMXplay App</h2>
+              <p class="section-sub">Free downloads require the official Android app. Latest direct build hosted on GitHub Releases.</p>
+              <div class="settings-app-btns">
+                <a class="btn btn-primary" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+                  Download DMXplay-latest.apk
+                </a>
+                <a class="play-badge-link js-playstore-link" href="./playstore.html" aria-label="Get DMXplay on Google Play">
+                  <img src="./assets/google-play-badge.svg" alt="Get it on Google Play" class="play-badge-img">
+                </a>
+              </div>
+            </div>
+          </div>
 
-        <!-- Premium Plans Section (No media pricing on titles — subscription only) -->
-        <section class="plans-section" id="plans-section">
-          <div class="plans-head">
-            <h2>DMXplay Premium</h2>
-            <p>Movies and series are free to browse and watch up to 460p with short ads. Upgrade to Premium for ad-free HD, Full HD &amp; 4K streaming and downloads.</p>
+          <div class="glass-panel section-card official-data-card">
+            <div class="official-brand-head">
+              <img src="./assets/favicon.png" alt="DMXplay emblem" class="official-logo">
+              <div>
+                <div class="eyebrow">Official Data</div>
+                <h2>DMXplay — Your Ultimate Entertainment Portal</h2>
+                <p><strong>DMXplay is an official brand of KendiesData Technologies Inc.</strong> Stream movies, series, animation, and entertainment across web and Android with cloud-synced accounts.</p>
+              </div>
+            </div>
+            <div class="legal-links-grid">
+              <button type="button" class="legal-tile" data-legal="terms">
+                <strong>Terms &amp; Conditions</strong>
+                <span>Service usage, accounts &amp; Premium plans</span>
+              </button>
+              <button type="button" class="legal-tile" data-legal="privacy">
+                <strong>Privacy Policy</strong>
+                <span>Data handling, Firebase Auth &amp; sync</span>
+              </button>
+              <button type="button" class="legal-tile" data-legal="support">
+                <strong>Help &amp; Support</strong>
+                <span>WhatsApp, Email &amp; Encrypted Inbox</span>
+              </button>
+              <button type="button" class="legal-tile" data-legal="dmca">
+                <strong>DMCA &amp; Disclaimer</strong>
+                <span>Content rights &amp; takedown contact</span>
+              </button>
+            </div>
           </div>
-          <div class="pricing-grid">
-            <article class="price-card">
-              <div class="plan-name">Weekly</div>
-              <div class="plan-amount">3,000 <span>UGX</span></div>
-              <p>7 days unlimited ad-free access above 460p.</p>
-            </article>
-            <article class="price-card featured">
-              <div class="plan-badge">Popular</div>
-              <div class="plan-name">Monthly</div>
-              <div class="plan-amount">8,000 <span>UGX</span></div>
-              <p>30 days ad-free HD/4K streaming and downloads.</p>
-            </article>
-            <article class="price-card">
-              <div class="plan-badge plan-badge-soft">Save 27%</div>
-              <div class="plan-name">6-Month Bundle</div>
-              <div class="plan-amount">35,000 <span>UGX</span></div>
-              <p>180 days ad-free across all sources and private sync.</p>
-            </article>
-            <article class="price-card">
-              <div class="plan-name">Lifetime</div>
-              <div class="plan-amount">50,000 <span>UGX</span></div>
-              <p>One-time unlock for permanent ad-free viewing.</p>
-            </article>
-          </div>
-          <p class="pricing-note">
-            On Android, watch 3 short ads to unlock extra providers for 6 hours. For upgrades or title requests, message WhatsApp Business
-            <a href="https://wa.me/256707756855" target="_blank" rel="noopener">+256 707 756 855</a>.
-          </p>
         </section>
 
         <footer class="web-footer">
-          <div><strong>DMXplay</strong> &mdash; Official Site: <a href="https://www.dmxplay.site/">www.dmxplay.site</a></div>
+          <div>
+            <strong>DMXplay</strong> &mdash; Your Ultimate Entertainment Portal &bull; Official brand of <strong>KendiesData Technologies Inc.</strong>
+          </div>
           <div class="footer-links">
+            <a href="https://www.dmxplay.site/">www.dmxplay.site</a>
             <a href="https://github.com/DonMcKendiez/DMXplay256" target="_blank" rel="noopener">GitHub</a>
-            <a href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">WhatsApp Channel</a>
-            <a href="https://wa.me/256707756855" target="_blank" rel="noopener">+256 707 756 855</a>
-            <a href="./inbox.html">E2EE Inbox</a>
+            <a href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">WhatsApp</a>
+            <a href="./playstore.html">Google Play Status</a>
+            <a href="./inbox.html">Encrypted Inbox</a>
           </div>
         </footer>
       </main>
     </div>
 
-    <!-- Mobile-width Pill Bottom Nav (only shown on narrow non-Android screens like iPhone) -->
+    <!-- Compact Floating Glass Bottom Nav (narrow non-Android viewports only) -->
     <nav class="floating-pill-nav" id="floating-pill-nav" aria-label="Quick navigation">
-      <button type="button" class="pill-btn active" data-view="home" aria-label="Home">&#8962;</button>
-      <button type="button" class="pill-btn" data-view="explore" aria-label="Explore">&#10023;</button>
-      <button type="button" class="pill-btn" data-view="animation" aria-label="Animation">&#9733;</button>
-      <button type="button" class="pill-btn" data-view="favorites" aria-label="Favourites">&#9829;</button>
-      <button type="button" class="pill-btn" data-view="plans" aria-label="Premium">&#9670;</button>
+      <button type="button" class="pill-btn active" data-view="home" aria-label="Home">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>
+      </button>
+      <button type="button" class="pill-btn" data-view="explore" aria-label="Explore">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+      </button>
+      <button type="button" class="pill-btn" data-view="favorites" aria-label="Favourites">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+      </button>
+      <button type="button" class="pill-btn" data-view="profile" aria-label="Profile">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </button>
+      <button type="button" class="pill-btn" data-view="settings" aria-label="Settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
     </nav>
   </div>
 
-  <!-- Title Detail + Direct Stream + Play Store Rating & Reply Modal -->
-  <div class="modal-backdrop" id="detail-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-card modal-wide">
-      <div class="modal-hero">
-        <img id="modal-poster" src="" alt="">
-        <div class="modal-hero-scrim"></div>
-        <button type="button" class="modal-close circle-btn" id="detail-close-btn" aria-label="Close">&times;</button>
-        <div class="modal-quality-pills">
-          <span class="frosted-pill">460p Free</span>
-          <span class="frosted-pill">HD 720p</span>
-          <span class="frosted-pill">Full HD 1080p</span>
-          <span class="frosted-pill">4K Ultra HD</span>
+  <!-- AUTH MODAL (Single-page Sign In & Sign Up + Authentic Multicolor Google G) -->
+  <div class="modal-backdrop" id="auth-modal" hidden role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card modal-narrow glass-panel">
+      <div class="modal-simple-head">
+        <div class="auth-brand-row">
+          <img src="./assets/favicon.png" alt="DMXplay logo" class="auth-logo">
+          <div>
+            <h3 id="auth-modal-title">Welcome to DMXplay</h3>
+            <p class="muted-small">Your Ultimate Entertainment Portal</p>
+          </div>
         </div>
+        <button type="button" class="circle-btn" id="auth-close-btn" aria-label="Close">&times;</button>
       </div>
 
-      <div class="modal-body">
-        <div class="detail-glass-card">
-          <div class="detail-head">
-            <div>
-              <h2 id="modal-title"></h2>
-              <div class="detail-meta" id="modal-meta"></div>
-            </div>
-            <span class="age-ring" id="modal-badge">HD</span>
-          </div>
-          <p id="modal-desc"></p>
-          <div class="detail-actions">
-            <button type="button" class="btn btn-white" id="modal-play-btn">&#9654;&nbsp; Watch Now</button>
-            <button type="button" class="btn btn-glass" id="modal-dl-btn">&#8595;&nbsp; Download</button>
-            <button type="button" class="circle-btn" id="modal-fav-btn" aria-label="Toggle favourite">&#9825;</button>
-          </div>
-        </div>
-
-        <!-- Inline HTML5 / HLS Video Player (Only activated on non-Android devices) -->
-        <div class="player-shell" id="player-shell" hidden>
-          <video id="web-video-player" controls playsinline preload="metadata"></video>
-          <div class="player-hint">Direct web stream &bull; Supports MP4 &amp; HLS (.m3u8)</div>
-        </div>
-
-        <!-- Cast Row (opens Actor Modal) -->
-        <div class="modal-section">
-          <h3>Cast</h3>
-          <div class="cast-row" id="modal-cast"></div>
-        </div>
-
-        <!-- Play Store Style Ratings, Comments & Replies (Newest First) -->
-        <div class="modal-section reviews-panel">
-          <h3>Ratings &amp; Reviews</h3>
-          <div class="rating-summary">
-            <div class="rating-big">
-              <div class="rating-score" id="rating-avg">4.8</div>
-              <div class="rating-stars-static" id="rating-avg-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
-              <div class="rating-count" id="rating-count">0 reviews</div>
-            </div>
-            <div class="rating-bars" id="rating-bars"></div>
-          </div>
-
-          <form class="review-form" id="review-form">
-            <div class="star-picker" id="star-picker" role="radiogroup" aria-label="Rate this title"></div>
-            <div class="form-row">
-              <input id="reviewer-name" type="text" placeholder="Your name (optional)" maxlength="40">
-              <button type="submit" class="btn btn-primary btn-sm">Post Review</button>
-            </div>
-            <textarea id="review-text" rows="2" placeholder="Share what you liked about this movie or series..." maxlength="600" required></textarea>
-          </form>
-
-          <div class="comments-list" id="comments-list"></div>
-        </div>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="signin" role="tab">Sign In</button>
+        <button type="button" class="auth-tab" data-auth-tab="signup" role="tab">Sign Up</button>
       </div>
+
+      <form id="auth-form" class="auth-form">
+        <div id="auth-name-field" hidden>
+          <label for="auth-name">Full Name</label>
+          <input id="auth-name" type="text" placeholder="Your name" maxlength="80">
+        </div>
+        <div>
+          <label for="auth-email">Email</label>
+          <input id="auth-email" type="email" placeholder="you@example.com" required autocomplete="email">
+        </div>
+        <div>
+          <label for="auth-password">Password</label>
+          <input id="auth-password" type="password" placeholder="••••••••" required minlength="6" autocomplete="current-password">
+        </div>
+        <div class="auth-error" id="auth-error" hidden></div>
+        <div class="auth-success" id="auth-success" hidden></div>
+        <button type="submit" class="btn btn-primary btn-block" id="auth-submit-btn">Sign In</button>
+        <button type="button" class="link-btn auth-forgot" id="auth-forgot-btn">Forgot password?</button>
+      </form>
+
+      <div class="auth-divider"><span>or continue with</span></div>
+
+      <button type="button" class="google-btn" id="google-signin-btn">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+
+      <p class="auth-legal">
+        By continuing, you agree to DMXplay's
+        <button type="button" class="link-inline" data-legal="terms">Terms</button>,
+        <button type="button" class="link-inline" data-legal="privacy">Privacy Policy</button>, and
+        <button type="button" class="link-inline" data-legal="dmca">DMCA Notice</button>.
+      </p>
     </div>
   </div>
 
-  <!-- Download Quality + File Size Modal (>460p Locked Behind Premium) -->
+  <!-- DOWNLOAD GATE / QUALITY PICKER MODAL (Free = Mobile App Required, Premium = Unlimited Web Downloads) -->
   <div class="modal-backdrop" id="download-modal" hidden role="dialog" aria-modal="true" aria-labelledby="dl-modal-title">
-    <div class="modal-card modal-narrow">
+    <div class="modal-card modal-narrow glass-panel">
       <div class="modal-simple-head">
         <div>
-          <h3 id="dl-modal-title">Select Download Quality</h3>
+          <h3 id="dl-modal-title">Download Title</h3>
           <p id="dl-modal-sub" class="muted-small"></p>
         </div>
         <button type="button" class="circle-btn" id="dl-close-btn" aria-label="Close">&times;</button>
       </div>
-      <div class="dl-note">Free downloads up to <strong>460p</strong>. Upgrade to DMXplay Premium for HD 720p, 1080p &amp; 4K.</div>
-      <div id="dl-quality-list" class="dl-quality-list"></div>
+
+      <!-- Free / Signed-Out Gate View -->
+      <div id="dl-free-gate">
+        <div class="gate-callout">
+          <strong>Streaming is Free. Free Downloads Require the Mobile App.</strong>
+          <p>Download the official DMXplay Android app to save movies and series offline for free—or sign in with a Premium account to download directly on the web with zero limits.</p>
+        </div>
+        <div class="gate-actions">
+          <a class="btn btn-primary btn-block" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+            Download DMXplay-latest.apk (Free)
+          </a>
+          <a class="play-badge-link play-badge-center js-playstore-link" href="./playstore.html" aria-label="Get DMXplay on Google Play">
+            <img src="./assets/google-play-badge.svg" alt="Get it on Google Play" class="play-badge-img">
+          </a>
+          <div class="auth-divider"><span>or unlock web downloads</span></div>
+          <button type="button" class="btn btn-glass btn-block" id="dl-upgrade-btn">Upgrade to Premium / Sign In</button>
+        </div>
+      </div>
+
+      <!-- Premium Unrestricted Download View -->
+      <div id="dl-premium-list" hidden>
+        <div class="dl-note dl-note-premium">Premium Active &mdash; All web download qualities unlocked.</div>
+        <div id="dl-quality-list" class="dl-quality-list"></div>
+      </div>
     </div>
   </div>
 
-  <!-- Actor Detail Modal (Matches Snapshot Card Styling) -->
+  <!-- PREMIUM UPGRADE MODAL -->
+  <div class="modal-backdrop" id="upgrade-modal" hidden role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
+    <div class="modal-card modal-wide glass-panel">
+      <div class="modal-simple-head">
+        <div>
+          <h3 id="upgrade-title">Upgrade to DMXplay Premium</h3>
+          <p class="muted-small">Unlimited HD/4K streaming &amp; direct web downloads with zero feature restrictions.</p>
+        </div>
+        <button type="button" class="circle-btn" id="upgrade-close-btn" aria-label="Close">&times;</button>
+      </div>
+      <div class="pricing-grid">
+        <article class="price-card">
+          <div class="plan-name">Weekly</div>
+          <div class="plan-amount">3,000 <span>UGX</span></div>
+          <p>7 days unrestricted web &amp; mobile access.</p>
+        </article>
+        <article class="price-card featured">
+          <div class="plan-badge">Popular</div>
+          <div class="plan-name">Monthly</div>
+          <div class="plan-amount">8,000 <span>UGX</span></div>
+          <p>30 days unlimited HD/4K &amp; direct downloads.</p>
+        </article>
+        <article class="price-card">
+          <div class="plan-badge plan-badge-soft">Save 27%</div>
+          <div class="plan-name">6 Months</div>
+          <div class="plan-amount">35,000 <span>UGX</span></div>
+          <p>180 days ad-free across every device.</p>
+        </article>
+        <article class="price-card">
+          <div class="plan-name">Lifetime</div>
+          <div class="plan-amount">50,000 <span>UGX</span></div>
+          <p>One-time unlock forever.</p>
+        </article>
+      </div>
+      <div class="upgrade-actions">
+        <a class="btn btn-primary" href="https://wa.me/256707756855?text=Hello%20DMXplay%2C%20I%20would%20like%20to%20activate%20a%20Premium%20plan." target="_blank" rel="noopener">Activate via Airtel Money / MTN MoMo</a>
+        <a class="btn btn-glass" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">Get Android App (Google Play Billing)</a>
+        <button type="button" class="btn btn-glass" id="upgrade-signin-btn">Already Premium? Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACTOR MODAL -->
   <div class="modal-backdrop" id="actor-modal" hidden role="dialog" aria-modal="true" aria-labelledby="actor-name">
-    <div class="modal-card modal-narrow">
+    <div class="modal-card modal-narrow glass-panel">
       <div class="modal-hero modal-hero-sm">
         <img id="actor-img" src="" alt="">
         <div class="modal-hero-scrim"></div>
         <button type="button" class="modal-close circle-btn" id="actor-close-btn" aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body">
-        <div class="detail-glass-card">
-          <h2 id="actor-name"></h2>
-          <div class="detail-meta" id="actor-role"></div>
-          <p id="actor-bio"></p>
-        </div>
-        <div class="modal-section">
-          <h3>Known For</h3>
-          <div class="actor-credits" id="actor-credits"></div>
-        </div>
+      <div class="modal-body-pad">
+        <h2 id="actor-name"></h2>
+        <div class="detail-meta" id="actor-role"></div>
+        <p id="actor-bio"></p>
+        <h3 class="mt-sm">Known For</h3>
+        <div class="actor-credits" id="actor-credits"></div>
       </div>
     </div>
   </div>
 
-  <!-- Custom Direct Stream URL Modal (Non-Android) -->
+  <!-- CUSTOM DIRECT STREAM URL MODAL -->
   <div class="modal-backdrop" id="custom-stream-modal" hidden role="dialog" aria-modal="true" aria-labelledby="custom-stream-title">
-    <div class="modal-card modal-narrow">
+    <div class="modal-card modal-narrow glass-panel">
       <div class="modal-simple-head">
         <div>
           <h3 id="custom-stream-title">Play Direct Stream URL</h3>
-          <p class="muted-small">Paste an MP4 or HLS (.m3u8) link to stream right here.</p>
+          <p class="muted-small">Paste an MP4 or HLS (.m3u8) URL to open it in the YouTube-style player.</p>
         </div>
         <button type="button" class="circle-btn" id="custom-close-btn" aria-label="Close">&times;</button>
       </div>
       <form id="custom-stream-form" class="custom-stream-form">
+        <input id="custom-stream-title-input" type="text" placeholder="Stream title (optional)" maxlength="80">
         <input id="custom-stream-url" type="url" placeholder="https://example.com/stream.m3u8" required>
-        <button type="submit" class="btn btn-primary btn-block">Start Streaming</button>
+        <button type="submit" class="btn btn-primary btn-block">Play in Theater Player</button>
       </form>
-      <div class="player-shell" id="custom-player-shell" hidden>
-        <video id="custom-video-player" controls playsinline></video>
-      </div>
     </div>
   </div>
 
+  <!-- LEGAL / SUPPORT DIALOG -->
+  <div class="modal-backdrop" id="legal-modal" hidden role="dialog" aria-modal="true" aria-labelledby="legal-title">
+    <div class="modal-card modal-narrow glass-panel">
+      <div class="modal-simple-head">
+        <div>
+          <h3 id="legal-title">Legal Information</h3>
+          <p class="muted-small">DMXplay &bull; KendiesData Technologies Inc.</p>
+        </div>
+        <button type="button" class="circle-btn" id="legal-close-btn" aria-label="Close">&times;</button>
+      </div>
+      <div id="legal-content" class="legal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-box" class="toast-box" aria-live="polite"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
+  <script type="module" src="./firebase-web.js"></script>
   <script src="./app.js" defer></script>
 </body>
 </html>

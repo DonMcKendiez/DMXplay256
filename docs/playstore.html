@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DMXplay on Google Play — Coming Soon</title>
+  <meta name="description" content="DMXplay — Your Ultimate Entertainment Portal. Google Play Store availability status and direct official Android APK download.">
+  <meta name="theme-color" content="#060B16">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="standalone-page">
+  <header class="standalone-header">
+    <a class="brand" href="./index.html" aria-label="DMXplay Home">
+      <img class="brand-logo" src="./assets/favicon.png" alt="DMXplay logo">
+      <span class="brand-text">DMX<span>play</span></span>
+    </a>
+    <a class="btn btn-glass btn-sm" href="./index.html">Back to Web Portal</a>
+  </header>
+
+  <main class="standalone-main">
+    <section class="glass-panel availability-card">
+      <div class="availability-icon-wrap">
+        <img src="./assets/favicon.png" alt="DMXplay d emblem" class="availability-logo">
+      </div>
+      <div class="pill-badge">
+        <span class="dot dot-amber"></span>
+        <span>Google Play Listing Not Yet Live</span>
+      </div>
+      <h1>DMXplay is Coming Soon to Google Play</h1>
+      <p class="availability-lead">
+        Our official Google Play Store listing for <strong>DMXplay</strong> (<code>com.dmxplay.app</code>) is currently being prepared for release. While we finalize Play Store publication, you can install the verified official Android app directly from our GitHub Release below—completely free to stream and download.
+      </p>
+
+      <div class="availability-actions">
+        <a class="btn btn-primary btn-lg" id="ps-apk-btn" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="ps-apk-label">Download DMXplay-latest.apk</span>
+        </a>
+        <a class="btn btn-glass btn-lg" href="https://play.google.com/store/apps/details?id=com.dmxplay.app" target="_blank" rel="noopener">
+          Check Google Play Directly
+        </a>
+      </div>
+
+      <div class="availability-meta-grid">
+        <div class="meta-tile">
+          <span class="meta-label">Package ID</span>
+          <strong>com.dmxplay.app</strong>
+        </div>
+        <div class="meta-tile">
+          <span class="meta-label">Latest Release</span>
+          <strong id="ps-version-text">DMXplay-latest.apk</strong>
+        </div>
+        <div class="meta-tile">
+          <span class="meta-label">Publisher</span>
+          <strong>KendiesData Technologies Inc.</strong>
+        </div>
+      </div>
+
+      <div class="availability-note">
+        <p><strong>Tip:</strong> On Android, tap the downloaded APK file and allow installation from your browser when prompted. Once DMXplay launches on Google Play, this badge will route directly to the Play Store app.</p>
+      </div>
+
+      <div class="availability-links">
+        <a href="https://whatsapp.com/channel/0029VbBiSUsCnA7n30eNn51i" target="_blank" rel="noopener">Join WhatsApp Release Channel</a>
+        <span>&bull;</span>
+        <a href="https://wa.me/256707756855" target="_blank" rel="noopener">Support: +256 707 756 855</a>
+        <span>&bull;</span>
+        <a href="https://github.com/DonMcKendiez/DMXplay256/releases/latest" target="_blank" rel="noopener">All GitHub Releases</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="standalone-footer">
+    <strong>DMXplay</strong> &mdash; Your Ultimate Entertainment Portal &bull; Official brand of <strong>KendiesData Technologies Inc.</strong> &bull;
+    <a href="https://www.dmxplay.site/">www.dmxplay.site</a>
+  </footer>
+
+  <script>
+    (function () {
+      var versionUrl = "https://cdn.jsdelivr.net/gh/DonMcKendiez/DMXplay256@main/version.json?t=" + Date.now();
+      fetch(versionUrl, { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || !d.versionName) return;
+          var ver = String(d.versionName).trim();
+          var vEl = document.getElementById("ps-version-text");
+          var lEl = document.getElementById("ps-apk-label");
+          if (vEl) vEl.textContent = "v" + ver;
+          if (lEl) lEl.textContent = "Download DMXplay v" + ver + " APK";
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 package com.example.ui.music
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -51,509 +53,410 @@ import com.example.data.preferences.PreferencesManager
 import com.example.music.MusicPlayerController
 import com.example.ui.viewmodel.MovieViewModel
 import com.example.ui.viewmodel.MusicViewModel
+import com.example.ui.theme.BorderGlow
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.GlassPillSurface
+import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.ObsidianDark
+import com.example.ui.theme.RoyalBlueGlow
+import com.example.ui.theme.SapphireElevated
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+private data class MusicPillTab(
+    val index: Int,
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val tag: String
+)
 
 @Composable
-fun MusicRootShell(
-    movieViewModel: MovieViewModel,
+fun MusicPage(
     onOpenSettings: () -> Unit,
+    onExitToHome: () -> Unit,
+    onRequestAddToPlaylist: (MusicTrack) -> Unit,
+    onRequestCreatePlaylist: (MusicTrack?) -> Unit,
+    isBlockedByOverlay: Boolean = false,
     musicViewModel: MusicViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    var currentTab by remember { mutableIntStateOf(0) } // 0=Home, 1=Search, 2=Your Library
-    var showFullPlayer by remember { mutableStateOf(false) }
-    var trackForPlaylistSheet by remember { mutableStateOf<MusicTrack?>(null) }
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var pendingTrackAfterCreate by remember { mutableStateOf<MusicTrack?>(null) }
+    var currentTab by remember { mutableIntStateOf(0) } // 0=Discover, 1=Search, 2=Library, 3=Device
     var activeUserPlaylistId by remember { mutableStateOf<Long?>(null) }
     var showLikedSongs by remember { mutableStateOf(false) }
     var showRecentlyPlayed by remember { mutableStateOf(false) }
-    var showProviderDialog by remember { mutableStateOf(false) }
 
     val currentTrack by MusicPlayerController.currentTrack.collectAsState()
-    val isPlaying by MusicPlayerController.isPlaying.collectAsState()
-    val isBuffering by MusicPlayerController.isBuffering.collectAsState()
-    val positionMs by MusicPlayerController.positionMs.collectAsState()
-    val durationMs by MusicPlayerController.durationMs.collectAsState()
-
     val userPlaylists by musicViewModel.userPlaylists.collectAsState()
     val allPlaylistTracks by musicViewModel.allPlaylistTracks.collectAsState()
     val likedTracks by musicViewModel.likedTracks.collectAsState()
     val recentHistory by musicViewModel.recentHistory.collectAsState()
 
-    val isCurrentLiked = remember(currentTrack, likedTracks) {
-        val t = currentTrack ?: return@remember false
-        val dbId = "${t.source.id}_${t.id}"
-        likedTracks.any { it.trackId == dbId }
-    }
+    val isDetailOpen = musicViewModel.selectedPlaylist != null ||
+        musicViewModel.selectedMoodCategory != null ||
+        activeUserPlaylistId != null ||
+        showLikedSongs ||
+        showRecentlyPlayed
 
-    BackHandler(enabled = showFullPlayer || musicViewModel.selectedPlaylist != null || musicViewModel.selectedMoodCategory != null || activeUserPlaylistId != null || showLikedSongs || showRecentlyPlayed) {
+    BackHandler(enabled = !isBlockedByOverlay && (isDetailOpen || currentTab != 0)) {
         when {
-            showFullPlayer -> showFullPlayer = false
             musicViewModel.selectedPlaylist != null -> musicViewModel.closePlaylist()
             musicViewModel.selectedMoodCategory != null -> musicViewModel.closeMoodCategory()
             activeUserPlaylistId != null -> activeUserPlaylistId = null
             showLikedSongs -> showLikedSongs = false
             showRecentlyPlayed -> showRecentlyPlayed = false
+            currentTab != 0 -> currentTab = 0
+            else -> onExitToHome()
         }
+    }
+
+    val tabs = remember {
+        listOf(
+            MusicPillTab(0, "Discover", Icons.Filled.Explore, "music_tab_discover"),
+            MusicPillTab(1, "Search", Icons.Filled.Search, "music_tab_search"),
+            MusicPillTab(4, "Radio", Icons.Filled.Radio, "music_tab_radio"),
+            MusicPillTab(2, "Library", Icons.Filled.LibraryMusic, "music_tab_library"),
+            MusicPillTab(3, "Device", Icons.Filled.FolderOpen, "music_tab_device")
+        )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MusicSurfaceDark)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF0B162C), ObsidianDark, ObsidianDark)
+                )
+            )
     ) {
-        Scaffold(
-            containerColor = MusicSurfaceDark,
-            bottomBar = {
-                Column(modifier = Modifier.background(Color(0xFF0E0E12))) {
-                    currentTrack?.let { ct ->
-                        val progress = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f
-                        MusicMiniPlayer(
-                            track = ct,
-                            isPlaying = isPlaying,
-                            isBuffering = isBuffering,
-                            isLiked = isCurrentLiked,
-                            progress = progress,
-                            onTogglePlay = { MusicPlayerController.togglePlayPause(context) },
-                            onToggleLike = { MusicPlayerController.toggleLike(context, ct, isCurrentLiked) },
-                            onClick = { showFullPlayer = true }
-                        )
-                    }
-                    NavigationBar(
-                        containerColor = Color(0xFF0E0E12),
-                        tonalElevation = 0.dp
-                    ) {
-                        NavigationBarItem(
-                            selected = currentTab == 0 && musicViewModel.selectedPlaylist == null && activeUserPlaylistId == null && !showLikedSongs && !showRecentlyPlayed,
-                            onClick = {
-                                currentTab = 0
-                                musicViewModel.closePlaylist()
-                                musicViewModel.closeMoodCategory()
-                                activeUserPlaylistId = null
-                                showLikedSongs = false
-                                showRecentlyPlayed = false
-                            },
-                            icon = {
-                                Icon(if (currentTab == 0) Icons.Filled.Home else Icons.Outlined.Home, contentDescription = "Home")
-                            },
-                            label = { Text("Home", fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color.White,
-                                unselectedIconColor = Color.White.copy(alpha = 0.55f),
-                                unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                                indicatorColor = Color.Transparent
-                            )
-                        )
-                        NavigationBarItem(
-                            selected = currentTab == 1 && musicViewModel.selectedPlaylist == null && activeUserPlaylistId == null && !showLikedSongs && !showRecentlyPlayed,
-                            onClick = {
-                                currentTab = 1
-                                musicViewModel.closePlaylist()
-                                musicViewModel.closeMoodCategory()
-                                activeUserPlaylistId = null
-                                showLikedSongs = false
-                                showRecentlyPlayed = false
-                            },
-                            icon = {
-                                Icon(if (currentTab == 1) Icons.Filled.Search else Icons.Outlined.Search, contentDescription = "Search")
-                            },
-                            label = { Text("Search", fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color.White,
-                                unselectedIconColor = Color.White.copy(alpha = 0.55f),
-                                unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                                indicatorColor = Color.Transparent
-                            )
-                        )
-                        NavigationBarItem(
-                            selected = currentTab == 2 || activeUserPlaylistId != null || showLikedSongs,
-                            onClick = {
-                                currentTab = 2
-                                musicViewModel.closePlaylist()
-                                musicViewModel.closeMoodCategory()
-                                showRecentlyPlayed = false
-                            },
-                            icon = {
-                                Icon(if (currentTab == 2) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic, contentDescription = "Your Library")
-                            },
-                            label = { Text("Library", fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color.White,
-                                unselectedIconColor = Color.White.copy(alpha = 0.55f),
-                                unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                                indicatorColor = Color.Transparent
-                            )
-                        )
-                        NavigationBarItem(
-                            selected = currentTab == 3,
-                            onClick = {
-                                currentTab = 3
-                                musicViewModel.closePlaylist()
-                                musicViewModel.closeMoodCategory()
-                                activeUserPlaylistId = null
-                                showLikedSongs = false
-                                showRecentlyPlayed = false
-                            },
-                            icon = {
-                                Icon(Icons.Filled.FolderOpen, contentDescription = "Device & Import")
-                            },
-                            label = { Text("Device", fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = Color.White,
-                                unselectedIconColor = Color.White.copy(alpha = 0.55f),
-                                unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                                indicatorColor = Color.Transparent
-                            )
-                        )
-                    }
-                }
+        val remotePlaylist = musicViewModel.selectedPlaylist
+        val activeUserPl = userPlaylists.firstOrNull { it.id == activeUserPlaylistId }
+
+        when {
+            remotePlaylist != null -> {
+                MusicPlaylistDetailView(
+                    playlist = remotePlaylist,
+                    isLoading = musicViewModel.isPlaylistLoading,
+                    currentTrackId = currentTrack?.id,
+                    onBack = { musicViewModel.closePlaylist() },
+                    onPlayAll = { shuffle ->
+                        val list = remotePlaylist.tracks
+                        if (list.isNotEmpty()) {
+                            if (shuffle && !MusicPlayerController.shuffleEnabled.value) {
+                                MusicPlayerController.toggleShuffle()
+                            }
+                            val first = if (shuffle) list.random() else list.first()
+                            MusicPlayerController.playTrack(context, first, list, remotePlaylist.title)
+                        }
+                    },
+                    onTrackClick = { track ->
+                        MusicPlayerController.playTrack(context, track, remotePlaylist.tracks, remotePlaylist.title)
+                    },
+                    onAddToPlaylist = onRequestAddToPlaylist
+                )
             }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                val remotePlaylist = musicViewModel.selectedPlaylist
-                val activeUserPl = userPlaylists.firstOrNull { it.id == activeUserPlaylistId }
-
-                when {
-                    remotePlaylist != null -> {
-                        MusicPlaylistDetailView(
-                            playlist = remotePlaylist,
-                            isLoading = musicViewModel.isPlaylistLoading,
-                            currentTrackId = currentTrack?.id,
-                            onBack = { musicViewModel.closePlaylist() },
-                            onPlayAll = { shuffle ->
-                                val list = remotePlaylist.tracks
-                                if (list.isNotEmpty()) {
-                                    if (shuffle && !MusicPlayerController.shuffleEnabled.value) {
-                                        MusicPlayerController.toggleShuffle()
-                                    }
-                                    val first = if (shuffle) list.random() else list.first()
-                                    MusicPlayerController.playTrack(context, first, list, remotePlaylist.title)
-                                }
-                            },
-                            onTrackClick = { track ->
-                                MusicPlayerController.playTrack(context, track, remotePlaylist.tracks, remotePlaylist.title)
-                            },
-                            onAddToPlaylist = { trackForPlaylistSheet = it }
-                        )
-                    }
-                    musicViewModel.selectedMoodCategory != null -> {
-                        val cat = musicViewModel.selectedMoodCategory!!
-                        MusicCategoryDetailView(
-                            title = cat.title,
-                            accentColor = Color(cat.colorArgb.toInt()),
-                            sections = musicViewModel.moodCategorySections,
-                            isLoading = musicViewModel.isMoodCategoryLoading,
-                            currentTrackId = currentTrack?.id,
-                            onBack = { musicViewModel.closeMoodCategory() },
-                            onPlayTrack = { track, list, label ->
-                                MusicPlayerController.playTrack(context, track, list, label)
-                            },
-                            onOpenPlaylist = { musicViewModel.openPlaylist(it) }
-                        )
-                    }
-                    showRecentlyPlayed -> {
-                        val tracks = recentHistory.map {
-                            MusicTrack(
-                                id = it.trackId.removePrefix("${it.source}_"),
-                                source = MusicSource.fromId(it.source),
-                                title = it.title,
-                                artist = it.artist,
-                                album = it.album,
-                                artworkUrl = it.artworkUrl,
-                                durationSec = it.durationSec
-                            )
-                        }
-                        MusicPlaylistDetailView(
-                            playlist = MusicPlaylist(
-                                id = "recently_played",
-                                source = MusicSource.YTMUSIC,
-                                title = "Recently Played",
-                                subtitle = "${tracks.size} songs",
-                                artworkUrl = tracks.firstOrNull()?.artworkUrl ?: "",
-                                trackCount = tracks.size,
-                                tracks = tracks
-                            ),
-                            isLoading = false,
-                            currentTrackId = currentTrack?.id,
-                            onBack = { showRecentlyPlayed = false },
-                            onPlayAll = { shuffle ->
-                                if (tracks.isNotEmpty()) {
-                                    val first = if (shuffle) tracks.random() else tracks.first()
-                                    MusicPlayerController.playTrack(context, first, tracks, "Recently Played")
-                                }
-                            },
-                            onTrackClick = { track ->
-                                MusicPlayerController.playTrack(context, track, tracks, "Recently Played")
-                            },
-                            onAddToPlaylist = { trackForPlaylistSheet = it },
-                            removeFromPlaylist = { track ->
-                                MusicPlayerController.removeFromHistory(context, track)
-                            },
-                            removeActionLabel = "Remove from Recently Played"
-                        )
-                    }
-                    showLikedSongs -> {
-                        val tracks = likedTracks.map {
-                            MusicTrack(
-                                id = it.trackId.removePrefix("${it.source}_"),
-                                source = MusicSource.fromId(it.source),
-                                title = it.title,
-                                artist = it.artist,
-                                album = it.album,
-                                artworkUrl = it.artworkUrl,
-                                durationSec = it.durationSec
-                            )
-                        }
-                        MusicPlaylistDetailView(
-                            playlist = MusicPlaylist(
-                                id = "liked",
-                                source = MusicSource.YTMUSIC,
-                                title = "Liked Songs",
-                                subtitle = "${tracks.size} songs",
-                                artworkUrl = tracks.firstOrNull()?.artworkUrl ?: "",
-                                trackCount = tracks.size,
-                                tracks = tracks
-                            ),
-                            isLoading = false,
-                            currentTrackId = currentTrack?.id,
-                            onBack = { showLikedSongs = false },
-                            onPlayAll = { shuffle ->
-                                if (tracks.isNotEmpty()) {
-                                    val first = if (shuffle) tracks.random() else tracks.first()
-                                    MusicPlayerController.playTrack(context, first, tracks, "Liked Songs")
-                                }
-                            },
-                            onTrackClick = { track ->
-                                MusicPlayerController.playTrack(context, track, tracks, "Liked Songs")
-                            },
-                            onAddToPlaylist = { trackForPlaylistSheet = it }
-                        )
-                    }
-                    activeUserPl != null -> {
-                        val plTracks = allPlaylistTracks
-                            .filter { it.playlistId == activeUserPl.id }
-                            .map {
-                                MusicTrack(
-                                    id = it.trackId.removePrefix("${it.source}_"),
-                                    source = MusicSource.fromId(it.source),
-                                    title = it.title,
-                                    artist = it.artist,
-                                    album = it.album,
-                                    artworkUrl = it.artworkUrl,
-                                    durationSec = it.durationSec
-                                )
-                            }
-                        var showRenameDialog by remember { mutableStateOf(false) }
-                        if (showRenameDialog) {
-                            CreatePlaylistDialog(
-                                initialTitle = activeUserPl.name,
-                                confirmLabel = "Save",
-                                dialogTitle = "Rename Playlist",
-                                onDismiss = { showRenameDialog = false },
-                                onConfirm = { newName ->
-                                    MusicPlayerController.renamePlaylist(context, activeUserPl.id, newName)
-                                    showRenameDialog = false
-                                }
-                            )
-                        }
-                        MusicPlaylistDetailView(
-                            playlist = MusicPlaylist(
-                                id = activeUserPl.id.toString(),
-                                source = MusicSource.YTMUSIC,
-                                title = activeUserPl.name,
-                                subtitle = "${plTracks.size} songs",
-                                artworkUrl = plTracks.firstOrNull()?.artworkUrl ?: "",
-                                trackCount = plTracks.size,
-                                tracks = plTracks
-                            ),
-                            isLoading = false,
-                            currentTrackId = currentTrack?.id,
-                            onBack = { activeUserPlaylistId = null },
-                            onPlayAll = { shuffle ->
-                                if (plTracks.isNotEmpty()) {
-                                    val first = if (shuffle) plTracks.random() else plTracks.first()
-                                    MusicPlayerController.playTrack(context, first, plTracks, activeUserPl.name)
-                                }
-                            },
-                            onTrackClick = { track ->
-                                MusicPlayerController.playTrack(context, track, plTracks, activeUserPl.name)
-                            },
-                            onAddToPlaylist = { trackForPlaylistSheet = it },
-                            onRenamePlaylist = { showRenameDialog = true },
-                            onDeletePlaylist = {
-                                MusicPlayerController.deletePlaylist(context, activeUserPl.id)
-                                activeUserPlaylistId = null
-                            },
-                            removeFromPlaylist = { track ->
-                                MusicPlayerController.toggleTrackInPlaylist(context, activeUserPl.id, track, alreadyIn = true)
-                            }
-                        )
-                    }
-                    currentTab == 0 -> {
-                        MusicHomeTab(
-                            viewModel = musicViewModel,
-                            currentTrackId = currentTrack?.id,
-                            recentHistory = recentHistory,
-                            onPlayTrack = { track, list, label ->
-                                MusicPlayerController.playTrack(context, track, list, label)
-                            },
-                            onOpenPlaylist = { musicViewModel.openPlaylist(it) },
-                            onAddToPlaylist = { trackForPlaylistSheet = it },
-                            onOpenRecentlyPlayed = { showRecentlyPlayed = true }
-                        )
-                    }
-                    currentTab == 1 -> {
-                        MusicSearchTab(
-                            viewModel = musicViewModel,
-                            currentTrackId = currentTrack?.id,
-                            onPlayTrack = { track, list ->
-                                MusicPlayerController.playTrack(context, track, list, "Search")
-                            },
-                            onOpenPlaylist = { musicViewModel.openPlaylist(it) },
-                            onAddToPlaylist = { trackForPlaylistSheet = it }
-                        )
-                    }
-                    currentTab == 3 -> {
-                        LocalMediaAndImportHub(
-                            onPlayAudioTrack = { track, queue ->
-                                MusicPlayerController.playTrack(context, track, queue, "Device & Import")
-                            }
-                        )
-                    }
-                    else -> {
-                        MusicLibraryTab(
-                            playlists = userPlaylists,
-                            allPlaylistTracks = allPlaylistTracks,
-                            likedCount = likedTracks.size,
-                            onCreatePlaylist = {
-                                pendingTrackAfterCreate = null
-                                showCreatePlaylistDialog = true
-                            },
-                            onOpenLikedSongs = { showLikedSongs = true },
-                            onOpenUserPlaylist = { activeUserPlaylistId = it.id },
-                            onOpenSettings = { showProviderDialog = true }
-                        )
-                    }
-                }
+            musicViewModel.selectedMoodCategory != null -> {
+                val cat = musicViewModel.selectedMoodCategory!!
+                MusicCategoryDetailView(
+                    title = cat.title,
+                    sections = musicViewModel.moodCategorySections,
+                    isLoading = musicViewModel.isMoodCategoryLoading,
+                    currentTrackId = currentTrack?.id,
+                    onBack = { musicViewModel.closeMoodCategory() },
+                    onPlayTrack = { track, list, label ->
+                        MusicPlayerController.playTrack(context, track, list, label)
+                    },
+                    onOpenPlaylist = { musicViewModel.openPlaylist(it) }
+                )
             }
-        }
-
-        if (showFullPlayer && currentTrack != null) {
-            MusicFullPlayerScreen(
-                isLiked = isCurrentLiked,
-                onCollapse = { showFullPlayer = false },
-                onAddToPlaylist = { trackForPlaylistSheet = it }
-            )
-        }
-
-        trackForPlaylistSheet?.let { tr ->
-            AddToPlaylistSheet(
-                track = tr,
-                playlists = userPlaylists,
-                allPlaylistTracks = allPlaylistTracks,
-                onDismiss = { trackForPlaylistSheet = null },
-                onCreateNew = {
-                    pendingTrackAfterCreate = tr
-                    showCreatePlaylistDialog = true
+            showRecentlyPlayed -> {
+                val tracks = recentHistory.map {
+                    MusicTrack(
+                        id = it.trackId.removePrefix("${it.source}_"),
+                        source = MusicSource.fromId(it.source),
+                        title = it.title,
+                        artist = it.artist,
+                        album = it.album,
+                        artworkUrl = it.artworkUrl,
+                        durationSec = it.durationSec
+                    )
                 }
-            )
-        }
-
-        if (showCreatePlaylistDialog) {
-            CreatePlaylistDialog(
-                onDismiss = { showCreatePlaylistDialog = false },
-                onConfirm = { name ->
-                    MusicPlayerController.createPlaylist(context, name, pendingTrackAfterCreate)
-                    pendingTrackAfterCreate = null
-                    showCreatePlaylistDialog = false
+                MusicPlaylistDetailView(
+                    playlist = MusicPlaylist(
+                        id = "recently_played",
+                        source = MusicSource.YTMUSIC,
+                        title = "Recently Played",
+                        subtitle = "${tracks.size} songs",
+                        artworkUrl = tracks.firstOrNull()?.artworkUrl ?: "",
+                        trackCount = tracks.size,
+                        tracks = tracks
+                    ),
+                    isLoading = false,
+                    currentTrackId = currentTrack?.id,
+                    onBack = { showRecentlyPlayed = false },
+                    onPlayAll = { shuffle ->
+                        if (tracks.isNotEmpty()) {
+                            val first = if (shuffle) tracks.random() else tracks.first()
+                            MusicPlayerController.playTrack(context, first, tracks, "Recently Played")
+                        }
+                    },
+                    onTrackClick = { track ->
+                        MusicPlayerController.playTrack(context, track, tracks, "Recently Played")
+                    },
+                    onAddToPlaylist = onRequestAddToPlaylist,
+                    removeFromPlaylist = { track ->
+                        MusicPlayerController.removeFromHistory(context, track)
+                    },
+                    removeActionLabel = "Remove from Recently Played"
+                )
+            }
+            showLikedSongs -> {
+                val tracks = likedTracks.map {
+                    MusicTrack(
+                        id = it.trackId.removePrefix("${it.source}_"),
+                        source = MusicSource.fromId(it.source),
+                        title = it.title,
+                        artist = it.artist,
+                        album = it.album,
+                        artworkUrl = it.artworkUrl,
+                        durationSec = it.durationSec
+                    )
                 }
-            )
-        }
-
-        if (showProviderDialog) {
-            AlertDialog(
-                onDismissRequest = { showProviderDialog = false },
-                containerColor = Color(0xFF1A1A22),
-                title = { Text("Select Provider", color = Color.White, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val providers = listOf(
-                            Triple(PreferencesManager.PROVIDER_MOVIEBOX, "MovieBox", R.drawable.ic_provider_moviebox),
-                            Triple(PreferencesManager.PROVIDER_ANIFAM, "AniFam", R.drawable.ic_provider_anifam),
-                            Triple(PreferencesManager.PROVIDER_CASTLE, "Castle", R.drawable.ic_provider_castle),
-                            Triple(PreferencesManager.PROVIDER_MUSIC, "Music", R.drawable.ic_provider_music)
+                MusicPlaylistDetailView(
+                    playlist = MusicPlaylist(
+                        id = "liked",
+                        source = MusicSource.YTMUSIC,
+                        title = "Liked Songs",
+                        subtitle = "${tracks.size} songs",
+                        artworkUrl = tracks.firstOrNull()?.artworkUrl ?: "",
+                        trackCount = tracks.size,
+                        tracks = tracks
+                    ),
+                    isLoading = false,
+                    currentTrackId = currentTrack?.id,
+                    onBack = { showLikedSongs = false },
+                    onPlayAll = { shuffle ->
+                        if (tracks.isNotEmpty()) {
+                            val first = if (shuffle) tracks.random() else tracks.first()
+                            MusicPlayerController.playTrack(context, first, tracks, "Liked Songs")
+                        }
+                    },
+                    onTrackClick = { track ->
+                        MusicPlayerController.playTrack(context, track, tracks, "Liked Songs")
+                    },
+                    onAddToPlaylist = onRequestAddToPlaylist
+                )
+            }
+            activeUserPl != null -> {
+                val plTracks = allPlaylistTracks
+                    .filter { it.playlistId == activeUserPl.id }
+                    .map {
+                        MusicTrack(
+                            id = it.trackId.removePrefix("${it.source}_"),
+                            source = MusicSource.fromId(it.source),
+                            title = it.title,
+                            artist = it.artist,
+                            album = it.album,
+                            artworkUrl = it.artworkUrl,
+                            durationSec = it.durationSec
                         )
-                        providers.forEach { prov ->
-                            val isSelected = movieViewModel.activeProvider == prov.first
-                            val isMovieBox = prov.first == PreferencesManager.PROVIDER_MOVIEBOX
-                            val isUnlocked = isMovieBox || movieViewModel.refreshPremiumUnlockStatus()
-                            val onSelect = {
-                                if (isUnlocked) {
-                                    movieViewModel.switchProvider(prov.first)
-                                    showProviderDialog = false
-                                } else {
-                                    movieViewModel.pendingProviderSwitch = prov.first
-                                    movieViewModel.showSupportDialog = true
-                                    showProviderDialog = false
-                                }
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) MusicAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
-                                    .clickable { onSelect() }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Image(
-                                        painter = painterResource(id = prov.third),
-                                        contentDescription = prov.second,
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                    }
+                var showRenameDialog by remember { mutableStateOf(false) }
+                if (showRenameDialog) {
+                    CreatePlaylistDialog(
+                        initialTitle = activeUserPl.name,
+                        confirmLabel = "Save",
+                        dialogTitle = "Rename Playlist",
+                        onDismiss = { showRenameDialog = false },
+                        onConfirm = { newName ->
+                            MusicPlayerController.renamePlaylist(context, activeUserPl.id, newName)
+                            showRenameDialog = false
+                        }
+                    )
+                }
+                MusicPlaylistDetailView(
+                    playlist = MusicPlaylist(
+                        id = activeUserPl.id.toString(),
+                        source = MusicSource.YTMUSIC,
+                        title = activeUserPl.name,
+                        subtitle = "${plTracks.size} songs",
+                        artworkUrl = plTracks.firstOrNull()?.artworkUrl ?: "",
+                        trackCount = plTracks.size,
+                        tracks = plTracks
+                    ),
+                    isLoading = false,
+                    currentTrackId = currentTrack?.id,
+                    onBack = { activeUserPlaylistId = null },
+                    onPlayAll = { shuffle ->
+                        if (plTracks.isNotEmpty()) {
+                            val first = if (shuffle) plTracks.random() else plTracks.first()
+                            MusicPlayerController.playTrack(context, first, plTracks, activeUserPl.name)
+                        }
+                    },
+                    onTrackClick = { track ->
+                        MusicPlayerController.playTrack(context, track, plTracks, activeUserPl.name)
+                    },
+                    onAddToPlaylist = onRequestAddToPlaylist,
+                    onRenamePlaylist = { showRenameDialog = true },
+                    onDeletePlaylist = {
+                        MusicPlayerController.deletePlaylist(context, activeUserPl.id)
+                        activeUserPlaylistId = null
+                    },
+                    removeFromPlaylist = { track ->
+                        MusicPlayerController.toggleTrackInPlaylist(context, activeUserPl.id, track, alreadyIn = true)
+                    }
+                )
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let { if (currentTab == 0) it else it.statusBarsPadding() }
+                ) {
+                    if (currentTab != 0) {
+                        // Compact header on secondary music tabs (Search, Radio, Library, Device)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent)))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MusicNote,
+                                        contentDescription = "Music",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(prov.second, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                        if (!isMovieBox && movieViewModel.remoteAdsEnabled) {
-                                            Text(
-                                                text = when {
-                                                    movieViewModel.isPaidPremium -> "Included with Premium"
-                                                    isUnlocked -> "Unlocked (${movieViewModel.getRemainingUnlockTimeFormatted()})"
-                                                    else -> "6h Pass (3 Ads)"
-                                                },
-                                                fontSize = 11.sp,
-                                                color = if (isUnlocked) MusicAccent else Color.White.copy(alpha = 0.6f)
-                                            )
-                                        }
-                                    }
                                 }
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = { onSelect() },
-                                    colors = RadioButtonDefaults.colors(selectedColor = MusicAccent)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Music",
+                                    color = TextPrimary,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier.testTag("music_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Settings,
+                                    contentDescription = "Open Settings",
+                                    tint = TextSecondary
                                 )
                             }
                         }
+
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(tabs, key = { it.index }) { tab ->
+                                val selected = currentTab == tab.index
+                                Surface(
+                                    onClick = { currentTab = tab.index },
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = Color.Transparent,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (selected) CyanAccent.copy(alpha = 0.65f) else BorderGlow.copy(alpha = 0.65f)
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag(tab.tag)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .background(
+                                                if (selected) {
+                                                    Brush.linearGradient(listOf(ElectricBlue, CyanAccent))
+                                                } else {
+                                                    Brush.linearGradient(listOf(GlassPillSurface, ObsidianCard))
+                                                }
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = null,
+                                            tint = if (selected) Color.White else TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = tab.label,
+                                            color = if (selected) Color.White else TextSecondary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showProviderDialog = false }) {
-                        Text("Close", color = Color.White.copy(alpha = 0.75f))
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (currentTab) {
+                            0 -> MusicHomeTab(
+                                viewModel = musicViewModel,
+                                tabs = tabs,
+                                currentTab = currentTab,
+                                onSelectTab = { currentTab = it },
+                                onOpenSettings = onOpenSettings,
+                                onAddToPlaylist = onRequestAddToPlaylist,
+                                currentTrackId = currentTrack?.id,
+                                recentHistory = recentHistory,
+                                onPlayTrack = { track, list, label ->
+                                    MusicPlayerController.playTrack(context, track, list, label)
+                                },
+                                onOpenPlaylist = { musicViewModel.openPlaylist(it) },
+                                onOpenRecentlyPlayed = { showRecentlyPlayed = true }
+                            )
+                            1 -> MusicSearchTab(
+                                viewModel = musicViewModel,
+                                currentTrackId = currentTrack?.id,
+                                onPlayTrack = { track, list ->
+                                    MusicPlayerController.playTrack(context, track, list, "Search")
+                                },
+                                onOpenPlaylist = { musicViewModel.openPlaylist(it) },
+                                onAddToPlaylist = onRequestAddToPlaylist
+                            )
+                            4 -> RadioGardenTab(
+                                currentTrackId = currentTrack?.id,
+                                onPlayStation = { track, list, label ->
+                                    MusicPlayerController.playTrack(context, track, list, label)
+                                }
+                            )
+                            3 -> LocalMediaAndImportHub(
+                                onPlayAudioTrack = { track, queue ->
+                                    MusicPlayerController.playTrack(context, track, queue, "Device & Import")
+                                }
+                            )
+                            else -> MusicLibraryTab(
+                                playlists = userPlaylists,
+                                allPlaylistTracks = allPlaylistTracks,
+                                likedCount = likedTracks.size,
+                                onCreatePlaylist = { onRequestCreatePlaylist(null) },
+                                onOpenLikedSongs = { showLikedSongs = true },
+                                onOpenUserPlaylist = { activeUserPlaylistId = it.id }
+                            )
+                        }
                     }
                 }
-            )
+            }
         }
     }
 }
@@ -561,51 +464,205 @@ fun MusicRootShell(
 @Composable
 private fun MusicHomeTab(
     viewModel: MusicViewModel,
+    tabs: List<MusicPillTab>,
+    currentTab: Int,
+    onSelectTab: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
+    onAddToPlaylist: (MusicTrack) -> Unit,
     currentTrackId: String?,
     recentHistory: List<com.example.data.local.MusicHistoryEntity>,
     onPlayTrack: (MusicTrack, List<MusicTrack>, String) -> Unit,
     onOpenPlaylist: (MusicPlaylist) -> Unit,
-    onAddToPlaylist: (MusicTrack) -> Unit,
     onOpenRecentlyPlayed: () -> Unit
 ) {
     val platforms = listOf(
-        Triple(MusicSource.YTMUSIC, "Music", R.drawable.ic_provider_music),
+        Triple(MusicSource.YTMUSIC, "YouTube Music", R.drawable.ic_provider_music),
         Triple(MusicSource.JIOSAAVN, "JioSaavn", R.drawable.ic_music_jiosaavn),
         Triple(MusicSource.GAANA, "Gaana", R.drawable.ic_music_gaana),
         Triple(MusicSource.KARAMOE, "Karaoke Mugen", R.drawable.ic_music_karamoe)
     )
 
+    val latestHeroItems = remember(viewModel.homeSections, viewModel.activeSource, recentHistory) {
+        val items = mutableListOf<com.example.ui.components.HeroShowcaseItem>()
+        viewModel.homeSections.flatMap { it.items }.take(6).forEach { browse ->
+            when (browse) {
+                is MusicBrowseItem.TrackItem -> {
+                    val tr = browse.track
+                    items.add(
+                        com.example.ui.components.HeroShowcaseItem(
+                            id = tr.id,
+                            title = tr.title,
+                            imageUrl = tr.artworkUrl,
+                            localArtworkSource = tr.streamUrl,
+                            badgePrefix = "NEW",
+                            badgeValue = "RELEASE",
+                            badgeColor = CyanAccent,
+                            badgeFilled = false,
+                            metadataItems = listOf(
+                                viewModel.activeSource.displayName,
+                                if (tr.durationSec > 0) formatDurationMs(tr.durationSec * 1000L) else "Single",
+                                "Hi-Fi"
+                            ),
+                            synopsis = "${tr.artist}${if (tr.album.isNotBlank()) " • ${tr.album}" else ""} — tap Play Now to listen or open More for playlists.",
+                            primaryLabel = "Play Now",
+                            secondaryIcon = Icons.Filled.PlaylistAdd,
+                            secondaryContentDescription = "Add ${tr.title} to playlist",
+                            onPrimaryClick = { onPlayTrack(tr, listOf(tr), "Latest Release") },
+                            onSecondaryClick = { onAddToPlaylist(tr) },
+                            onMoreClick = { onPlayTrack(tr, listOf(tr), "Latest Release") },
+                            onCardClick = { onPlayTrack(tr, listOf(tr), "Latest Release") }
+                        )
+                    )
+                }
+                is MusicBrowseItem.PlaylistItem -> {
+                    val pl = browse.playlist
+                    items.add(
+                        com.example.ui.components.HeroShowcaseItem(
+                            id = pl.id,
+                            title = pl.title,
+                            imageUrl = pl.artworkUrl,
+                            badgePrefix = "NEW",
+                            badgeValue = "ALBUM",
+                            badgeColor = CyanAccent,
+                            badgeFilled = false,
+                            metadataItems = listOf(
+                                viewModel.activeSource.displayName,
+                                if (pl.trackCount > 0) "${pl.trackCount} tracks" else "Playlist",
+                                "Hi-Fi"
+                            ),
+                            synopsis = pl.subtitle.ifBlank { "Fresh featured collection curated on ${viewModel.activeSource.displayName}." },
+                            primaryLabel = "Play Now",
+                            secondaryIcon = Icons.Filled.QueueMusic,
+                            secondaryContentDescription = "Open ${pl.title}",
+                            onPrimaryClick = { onOpenPlaylist(pl) },
+                            onSecondaryClick = { onOpenPlaylist(pl) },
+                            onMoreClick = { onOpenPlaylist(pl) },
+                            onCardClick = { onOpenPlaylist(pl) }
+                        )
+                    )
+                }
+            }
+        }
+        if (items.isEmpty() && recentHistory.isNotEmpty()) {
+            val h = recentHistory.first()
+            val tr = MusicTrack(
+                id = h.trackId.removePrefix("${h.source}_"),
+                source = MusicSource.fromId(h.source),
+                title = h.title,
+                artist = h.artist,
+                album = h.album,
+                artworkUrl = h.artworkUrl,
+                durationSec = h.durationSec
+            )
+            items.add(
+                com.example.ui.components.HeroShowcaseItem(
+                    id = tr.id,
+                    title = tr.title,
+                    imageUrl = tr.artworkUrl,
+                    badgePrefix = "RECENT",
+                    badgeValue = "PLAY",
+                    badgeColor = ElectricBlue,
+                    badgeFilled = false,
+                    metadataItems = listOf(tr.source.displayName, "Hi-Fi"),
+                    synopsis = "${tr.artist} — jump right back into your latest listening session.",
+                    primaryLabel = "Play Now",
+                    secondaryIcon = Icons.Filled.PlaylistAdd,
+                    secondaryContentDescription = "Add to playlist",
+                    onPrimaryClick = { onPlayTrack(tr, listOf(tr), "Recently Played") },
+                    onSecondaryClick = { onAddToPlaylist(tr) },
+                    onMoreClick = { onOpenRecentlyPlayed() }
+                )
+            )
+        }
+        items
+    }
+
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 176.dp)
     ) {
-        // Header
+        // Unified Movie-Style Rounded-Bottom Hero showcasing Latest Release
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            if (latestHeroItems.isNotEmpty()) {
+                com.example.ui.components.CinematicHeroShowcase(
+                    items = latestHeroItems,
+                    heroHeight = 360.dp,
+                    testTagPrefix = "music_hero",
+                    topRightActions = {
+                        com.example.ui.components.GlassCircleActionButton(
+                            icon = Icons.Filled.Search,
+                            contentDescription = "Search Music",
+                            onClick = { onSelectTab(1) },
+                            modifier = Modifier.testTag("music_hero_search_button")
+                        )
+                        com.example.ui.components.GlassCircleActionButton(
+                            icon = Icons.Filled.Radio,
+                            contentDescription = "Radio Garden",
+                            tint = CyanAccent,
+                            onClick = { onSelectTab(4) },
+                            modifier = Modifier.testTag("music_hero_radio_button")
+                        )
+                        com.example.ui.components.GlassCircleActionButton(
+                            icon = Icons.Filled.Settings,
+                            contentDescription = "Settings",
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("music_settings_button")
+                        )
+                    }
+                )
+            } else {
+                Spacer(modifier = Modifier.statusBarsPadding().height(8.dp))
+            }
+        }
+
+        // Mode Pills styled identically to Home quick-hub shortcuts
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_provider_music),
-                        contentDescription = "Music",
+                items(tabs, key = { it.index }) { tab ->
+                    val selected = currentTab == tab.index
+                    Surface(
+                        onClick = { onSelectTab(tab.index) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selected) CyanAccent.copy(alpha = 0.65f) else BorderGlow.copy(alpha = 0.65f)
+                        ),
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Music",
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                            .heightIn(min = 48.dp)
+                            .testTag(tab.tag)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    if (selected) {
+                                        Brush.linearGradient(listOf(ElectricBlue, CyanAccent))
+                                    } else {
+                                        Brush.linearGradient(listOf(GlassPillSurface, ObsidianCard))
+                                    }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = null,
+                                tint = if (selected) Color.White else TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = tab.label,
+                                color = if (selected) Color.White else TextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -614,10 +671,10 @@ private fun MusicHomeTab(
         item {
             Text(
                 text = "Music Platforms",
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -625,34 +682,36 @@ private fun MusicHomeTab(
             ) {
                 items(platforms) { (src, label, iconRes) ->
                     val selected = viewModel.activeSource == src
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(if (selected) MusicAccent.copy(alpha = 0.22f) else MusicCardDark)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) MusicAccent else Color.White.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(24.dp)
-                            )
-                            .clickable { viewModel.selectSource(src) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        onClick = { viewModel.selectSource(src) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (selected) ElectricBlue.copy(alpha = 0.24f) else ObsidianCard,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selected) CyanAccent.copy(alpha = 0.85f) else BorderGlow.copy(alpha = 0.65f)
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = iconRes),
-                            contentDescription = label,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = label,
-                            color = if (selected) MusicAccent else Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(id = iconRes),
+                                contentDescription = label,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = label,
+                                color = if (selected) CyanAccent else TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -710,8 +769,10 @@ private fun MusicHomeTab(
                             MusicArtwork(
                                 url = tr.artworkUrl,
                                 title = tr.title,
-                                modifier = Modifier.size(124.dp),
-                                cornerRadius = 8
+                                modifier = Modifier
+                                    .size(128.dp)
+                                    .border(1.dp, BorderGlow.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                                cornerRadius = 14
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -759,7 +820,8 @@ private fun MusicHomeTab(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { viewModel.loadHome(forceRefresh = true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = MusicAccent, contentColor = Color.Black)
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White)
                     ) {
                         Text("Retry", fontWeight = FontWeight.Bold)
                     }
@@ -791,13 +853,15 @@ private fun MusicHomeTab(
                                     MusicArtwork(
                                         url = pl.artworkUrl,
                                         title = pl.title,
-                                        modifier = Modifier.size(148.dp),
-                                        cornerRadius = 8
+                                        modifier = Modifier
+                                            .size(148.dp)
+                                            .border(1.dp, BorderGlow.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                                        cornerRadius = 14
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = pl.title,
-                                        color = Color.White,
+                                        color = TextPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -806,7 +870,7 @@ private fun MusicHomeTab(
                                     if (pl.subtitle.isNotBlank()) {
                                         Text(
                                             text = pl.subtitle,
-                                            color = Color.White.copy(alpha = 0.6f),
+                                            color = TextSecondary,
                                             fontSize = 11.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -827,8 +891,10 @@ private fun MusicHomeTab(
                                     MusicArtwork(
                                         url = tr.artworkUrl,
                                         title = tr.title,
-                                        modifier = Modifier.size(148.dp),
-                                        cornerRadius = 8
+                                        modifier = Modifier
+                                            .size(148.dp)
+                                            .border(1.dp, BorderGlow.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                                        cornerRadius = 14
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
@@ -868,32 +934,22 @@ private fun MusicSearchTab(
     val focusManager = LocalFocusManager.current
     var input by remember { mutableStateOf(viewModel.searchQuery) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-    ) {
-        Text(
-            text = "Search",
-            color = Color.White,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        )
+    Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.White)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .heightIn(min = 50.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(ObsidianCard)
+                .border(1.dp, BorderGlow.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Filled.Search,
                 contentDescription = null,
-                tint = Color.Black,
+                tint = CyanAccent,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -903,8 +959,8 @@ private fun MusicSearchTab(
             ) {
                 if (input.isEmpty()) {
                     Text(
-                        text = "What do you want to listen to?",
-                        color = Color(0xFF555555),
+                        text = "Songs, artists, or moods...",
+                        color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -916,7 +972,7 @@ private fun MusicSearchTab(
                     onValueChange = { input = it },
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = Color.Black,
+                        color = TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     ),
@@ -933,14 +989,13 @@ private fun MusicSearchTab(
                     onClick = {
                         input = ""
                         viewModel.performSearch("")
-                    },
-                    modifier = Modifier.size(32.dp)
+                    }
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "Clear",
-                        tint = Color.Black,
-                        modifier = Modifier.size(18.dp)
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -960,15 +1015,23 @@ private fun MusicSearchTab(
                     CircularProgressIndicator(color = MusicAccent)
                 }
             } else {
+                val blueCardGradients = remember {
+                    listOf(
+                        listOf(ElectricBlue.copy(alpha = 0.42f), SapphireElevated),
+                        listOf(CyanAccent.copy(alpha = 0.34f), Color(0xFF0E2242)),
+                        listOf(RoyalBlueGlow.copy(alpha = 0.36f), ObsidianCard),
+                        listOf(Color(0xFF1A3A70), Color(0xFF0D1D38))
+                    )
+                }
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 164.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     groups.forEach { (groupTitle, cats) ->
                         item {
                             Text(
                                 text = groupTitle,
-                                color = Color.White,
+                                color = TextPrimary,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
@@ -979,15 +1042,15 @@ private fun MusicSearchTab(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                pair.forEach { cat ->
-                                    val rawColor = Color(cat.colorArgb.toInt())
-                                    val bgColor = if (rawColor.alpha == 0f) Color(0xFF455A64) else rawColor
+                                pair.forEachIndexed { idx, cat ->
+                                    val grad = blueCardGradients[(kotlin.math.abs(cat.title.hashCode()) + idx) % blueCardGradients.size]
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(92.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(bgColor)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Brush.linearGradient(grad))
+                                            .border(1.dp, BorderGlow.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                                             .clickable {
                                                 focusManager.clearFocus()
                                                 viewModel.openMoodCategory(cat)
@@ -995,24 +1058,24 @@ private fun MusicSearchTab(
                                     ) {
                                         Text(
                                             text = cat.title,
-                                            color = Color.White,
+                                            color = TextPrimary,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
-                                                .padding(12.dp)
-                                                .fillMaxWidth(0.75f)
+                                                .padding(14.dp)
+                                                .fillMaxWidth(0.78f)
                                         )
                                         Box(
                                             modifier = Modifier
-                                                .size(62.dp)
+                                                .size(56.dp)
                                                 .align(Alignment.BottomEnd)
                                                 .offset(x = 12.dp, y = 14.dp)
                                                 .rotate(22f)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color.Black.copy(alpha = 0.25f))
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(CyanAccent.copy(alpha = 0.16f))
                                         )
                                     }
                                 }
@@ -1025,7 +1088,7 @@ private fun MusicSearchTab(
                 }
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 164.dp)) {
                 if (viewModel.searchPlaylists.isNotEmpty()) {
                     item {
                         Text(
@@ -1045,7 +1108,7 @@ private fun MusicSearchTab(
                                         .width(132.dp)
                                         .clickable { onOpenPlaylist(pl) }
                                 ) {
-                                    MusicArtwork(pl.artworkUrl, pl.title, Modifier.size(132.dp), 8)
+                                    MusicArtwork(pl.artworkUrl, pl.title, Modifier.size(132.dp), 14)
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(pl.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -1062,6 +1125,7 @@ private fun MusicSearchTab(
                                 MusicSource.JIOSAAVN -> R.drawable.ic_music_jiosaavn
                                 MusicSource.GAANA -> R.drawable.ic_music_gaana
                                 MusicSource.KARAMOE -> R.drawable.ic_music_karamoe
+                                MusicSource.RADIO -> R.drawable.ic_provider_music
                             }
                             Row(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -1093,7 +1157,7 @@ private fun MusicSearchTab(
                                             .width(136.dp)
                                             .clickable { onPlayTrack(tr, tracks) }
                                     ) {
-                                        MusicArtwork(tr.artworkUrl, tr.title, Modifier.size(136.dp), 8)
+                                        MusicArtwork(tr.artworkUrl, tr.title, Modifier.size(136.dp), 14)
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = tr.title,
@@ -1148,30 +1212,35 @@ private fun MusicLibraryTab(
     likedCount: Int,
     onCreatePlaylist: () -> Unit,
     onOpenLikedSongs: () -> Unit,
-    onOpenUserPlaylist: (MusicPlaylistEntity) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenUserPlaylist: (MusicPlaylistEntity) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 164.dp)
     ) {
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Your Library", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Row {
-                    IconButton(onClick = onCreatePlaylist) {
-                        Icon(Icons.Filled.Add, contentDescription = "Create Playlist", tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
+                Text("Your Library", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    onClick = onCreatePlaylist,
+                    shape = RoundedCornerShape(20.dp),
+                    color = ElectricBlue.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Create Playlist", tint = CyanAccent, modifier = Modifier.size(18.dp))
+                        Text("New", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1179,26 +1248,33 @@ private fun MusicLibraryTab(
 
         // Liked Songs pinned row
         item {
-            Row(
+            Surface(
+                onClick = onOpenLikedSongs,
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenLikedSongs)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column {
-                    Text("Liked Songs", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Playlist • $likedCount songs", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text("Liked Songs", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Playlist • $likedCount songs", color = TextSecondary, fontSize = 13.sp)
+                    }
                 }
             }
         }
@@ -1223,33 +1299,41 @@ private fun MusicLibraryTab(
                 )
             }
 
-            Row(
+            Surface(
+                onClick = { onOpenUserPlaylist(pl) },
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenUserPlaylist(pl) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 5.dp)
             ) {
-                MusicArtwork(
-                    url = tracks.firstOrNull()?.artworkUrl ?: "",
-                    title = pl.name,
-                    modifier = Modifier.size(56.dp),
-                    cornerRadius = 8
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(pl.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Playlist • ${tracks.size} songs", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
-                }
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = Color.White.copy(alpha = 0.7f))
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MusicArtwork(
+                        url = tracks.firstOrNull()?.artworkUrl ?: "",
+                        title = pl.name,
+                        modifier = Modifier.size(56.dp),
+                        cornerRadius = 14
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(pl.name, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Playlist • ${tracks.size} songs", color = TextSecondary, fontSize = 13.sp)
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = MusicCardDark
-                    ) {
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = TextSecondary)
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = ObsidianCard,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.65f))
+                        ) {
                         DropdownMenuItem(
                             text = { Text("Rename", color = Color.White) },
                             leadingIcon = { Icon(Icons.Filled.Edit, null, tint = Color.White) },
@@ -1268,6 +1352,7 @@ private fun MusicLibraryTab(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -1294,11 +1379,11 @@ private fun MusicPlaylistDetailView(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF284735), MusicSurfaceDark, MusicSurfaceDark)
+                    listOf(SapphireElevated, ElectricBlue.copy(alpha = 0.16f), ObsidianDark, ObsidianDark)
                 )
             )
             .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 164.dp)
     ) {
         item {
             Row(
@@ -1319,7 +1404,9 @@ private fun MusicPlaylistDetailView(
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
-                            containerColor = MusicCardDark
+                            containerColor = ObsidianCard,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.65f))
                         ) {
                             onRenamePlaylist?.let { rename ->
                                 DropdownMenuItem(
@@ -1355,8 +1442,10 @@ private fun MusicPlaylistDetailView(
                 MusicArtwork(
                     url = playlist.artworkUrl,
                     title = playlist.title,
-                    modifier = Modifier.size(200.dp),
-                    cornerRadius = 10
+                    modifier = Modifier
+                        .size(204.dp)
+                        .border(1.dp, BorderGlow.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                    cornerRadius = 18
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -1391,13 +1480,13 @@ private fun MusicPlaylistDetailView(
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(54.dp)
                                 .clip(CircleShape)
-                                .background(MusicAccent)
+                                .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent)))
                                 .clickable { onPlayAll(false) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.Black, modifier = Modifier.size(32.dp))
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(32.dp))
                         }
                     }
                 }
@@ -1428,7 +1517,6 @@ private fun MusicPlaylistDetailView(
 @Composable
 private fun MusicCategoryDetailView(
     title: String,
-    accentColor: Color,
     sections: List<com.example.data.model.MusicHomeSection>,
     isLoading: Boolean,
     currentTrackId: String?,
@@ -1441,11 +1529,11 @@ private fun MusicCategoryDetailView(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(accentColor.copy(alpha = 0.55f), MusicSurfaceDark, MusicSurfaceDark)
+                    listOf(ElectricBlue.copy(alpha = 0.3f), ObsidianCard, ObsidianDark)
                 )
             )
             .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 164.dp)
     ) {
         item {
             Row(
@@ -1514,11 +1602,11 @@ private fun MusicCategoryDetailView(
                                         .width(148.dp)
                                         .clickable { onOpenPlaylist(pl) }
                                 ) {
-                                    MusicArtwork(pl.artworkUrl, pl.title, Modifier.size(148.dp), 8)
+                                    MusicArtwork(pl.artworkUrl, pl.title, Modifier.size(148.dp), 14)
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text(pl.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(pl.title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (pl.subtitle.isNotBlank()) {
-                                        Text(pl.subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(pl.subtitle, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -1532,7 +1620,7 @@ private fun MusicCategoryDetailView(
                                             onPlayTrack(tr, q, section.title)
                                         }
                                 ) {
-                                    MusicArtwork(tr.artworkUrl, tr.title, Modifier.size(148.dp), 8)
+                                    MusicArtwork(tr.artworkUrl, tr.title, Modifier.size(148.dp), 14)
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = tr.title,

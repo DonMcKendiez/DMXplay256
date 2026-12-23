@@ -110,12 +110,13 @@ object AdMobManager {
     fun showRewardedAd(
         activity: Activity,
         onRewardEarned: () -> Unit,
-        onUnavailableOrFailed: () -> Unit
+        onDismissedWithoutReward: () -> Unit,
+        onAdUnavailable: (String) -> Unit
     ) {
         val ad = rewardedAd
         if (ad == null) {
             preloadRewarded(activity)
-            onUnavailableOrFailed()
+            onAdUnavailable("Ad is still loading. Please try again in a moment.")
             return
         }
         rewardedAd = null
@@ -123,18 +124,31 @@ object AdMobManager {
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 preloadRewarded(activity)
-                if (!earned) onUnavailableOrFailed()
+                if (!earned) onDismissedWithoutReward()
             }
 
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
                 preloadRewarded(activity)
-                onUnavailableOrFailed()
+                onAdUnavailable(error.message.ifBlank { "Unable to display ad right now." })
             }
         }
         ad.show(activity) {
             earned = true
             onRewardEarned()
         }
+    }
+
+    fun showRewardedAd(
+        activity: Activity,
+        onRewardEarned: () -> Unit,
+        onUnavailableOrFailed: () -> Unit
+    ) {
+        showRewardedAd(
+            activity = activity,
+            onRewardEarned = onRewardEarned,
+            onDismissedWithoutReward = onUnavailableOrFailed,
+            onAdUnavailable = { onUnavailableOrFailed() }
+        )
     }
 
     fun showInterstitialAd(

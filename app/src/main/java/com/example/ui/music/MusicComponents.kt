@@ -1,7 +1,9 @@
 package com.example.ui.music
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,10 +30,20 @@ import com.example.data.local.MusicPlaylistEntity
 import com.example.data.local.MusicPlaylistTrackEntity
 import com.example.data.model.MusicTrack
 import com.example.music.MusicPlayerController
+import com.example.ui.theme.BorderGlow
+import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.GlassPillSurface
+import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.ObsidianDark
+import com.example.ui.theme.RoyalBlueGlow
+import com.example.ui.theme.SapphireElevated
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
-val MusicAccent = com.example.ui.theme.CyanAccent
-val MusicSurfaceDark = com.example.ui.theme.ObsidianDark
-val MusicCardDark = com.example.ui.theme.ObsidianCard
+val MusicAccent = CyanAccent
+val MusicSurfaceDark = ObsidianDark
+val MusicCardDark = ObsidianCard
 const val DMXPLAY_DOWNLOAD_URL = "https://www.dmxplay.site/"
 
 fun shareMusicTrack(context: android.content.Context, track: MusicTrack) {
@@ -57,11 +69,33 @@ fun MusicArtwork(
     url: String,
     title: String,
     modifier: Modifier = Modifier,
-    cornerRadius: Int = 8
+    cornerRadius: Int = 8,
+    localSourceUri: String? = null
 ) {
-    if (url.isNotBlank()) {
+    val context = LocalContext.current
+    val resolvedLocalArt by produceState<String?>(
+        initialValue = null,
+        key1 = url,
+        key2 = localSourceUri
+    ) {
+        value = when {
+            url.isNotBlank() && !com.example.music.LocalMediaArtworkExtractor.isLocalSource(url) -> null
+            com.example.music.LocalMediaArtworkExtractor.isLocalSource(url) ->
+                com.example.music.LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, url)
+            com.example.music.LocalMediaArtworkExtractor.isLocalSource(localSourceUri) ->
+                com.example.music.LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, localSourceUri)
+            else -> null
+        }
+    }
+    val displayUrl = when {
+        resolvedLocalArt != null -> resolvedLocalArt!!
+        url.isNotBlank() && !com.example.music.LocalMediaArtworkExtractor.isLocalSource(url) -> url
+        else -> ""
+    }
+
+    if (displayUrl.isNotBlank()) {
         AsyncImage(
-            model = url,
+            model = displayUrl,
             contentDescription = title,
             contentScale = ContentScale.Crop,
             modifier = modifier
@@ -70,18 +104,23 @@ fun MusicArtwork(
         )
     } else {
         val hash = kotlin.math.abs(title.hashCode())
-        val c1 = Color(0xFF283593 + (hash % 0x333333))
-        val c2 = Color(0xFF121212)
+        val fallbackPalettes = listOf(
+            listOf(ElectricBlue.copy(alpha = 0.55f), SapphireElevated, ObsidianDark),
+            listOf(CyanAccent.copy(alpha = 0.45f), SapphireElevated, ObsidianDark),
+            listOf(RoyalBlueGlow.copy(alpha = 0.5f), Color(0xFF0E1D3D), ObsidianDark),
+            listOf(SapphireElevated, Color(0xFF16325C), ObsidianDark)
+        )
+        val palette = fallbackPalettes[hash % fallbackPalettes.size]
         Box(
             modifier = modifier
                 .clip(RoundedCornerShape(cornerRadius.dp))
-                .background(Brush.linearGradient(listOf(c1, c2))),
+                .background(Brush.linearGradient(palette)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Filled.MusicNote,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.75f),
+                tint = TextPrimary.copy(alpha = 0.85f),
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -100,77 +139,97 @@ fun MusicMiniPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = GlassPillSurface,
+        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.85f)),
+        shadowElevation = 14.dp,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF26232E))
-            .clickable(onClick = onClick)
+            .widthIn(max = 420.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MusicArtwork(
-                url = track.artworkUrl,
-                title = track.title,
-                modifier = Modifier.size(44.dp),
-                cornerRadius = 6
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MusicArtwork(
+                    url = track.artworkUrl,
+                    title = track.title,
+                    modifier = Modifier.size(44.dp),
+                    cornerRadius = 12,
+                    localSourceUri = track.streamUrl
                 )
-                Text(
-                    text = track.artist,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Like",
-                    tint = if (isLiked) MusicAccent else Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
-                if (isBuffering) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
+                    Text(
+                        text = track.artist,
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                IconButton(onClick = onToggleLike) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isLiked) "Unlike track" else "Like track",
+                        tint = if (isLiked) CyanAccent else TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onTogglePlay) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = CyanAccent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+            // Glowing blue-to-cyan progress indicator clipped inside rounded pill
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 5.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(BorderGlow.copy(alpha = 0.55f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(clampedProgress)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(ElectricBlue, CyanAccent)
+                            )
+                        )
+                )
             }
         }
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp),
-            color = Color.White,
-            trackColor = Color.White.copy(alpha = 0.2f)
-        )
     }
 }
 
@@ -188,21 +247,25 @@ fun MusicTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isCurrent) SapphireElevated.copy(alpha = 0.72f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         MusicArtwork(
             url = track.artworkUrl,
             title = track.title,
             modifier = Modifier.size(48.dp),
-            cornerRadius = 6
+            cornerRadius = 10,
+            localSourceUri = track.streamUrl
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                color = if (isCurrent) MusicAccent else Color.White,
+                color = if (isCurrent) MusicAccent else TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
@@ -210,7 +273,7 @@ fun MusicTrackRow(
             )
             Text(
                 text = track.artist,
-                color = Color.White.copy(alpha = 0.65f),
+                color = TextSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -221,16 +284,18 @@ fun MusicTrackRow(
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
                     contentDescription = "More",
-                    tint = Color.White.copy(alpha = 0.7f)
+                    tint = TextSecondary
                 )
             }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = MusicCardDark
+                containerColor = ObsidianCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.65f))
             ) {
                 DropdownMenuItem(
-                    text = { Text("Add to playlist", color = Color.White) },
+                    text = { Text("Add to playlist", color = TextPrimary) },
                     leadingIcon = { Icon(Icons.Filled.PlaylistAdd, null, tint = Color.White) },
                     onClick = {
                         menuExpanded = false
@@ -290,28 +355,30 @@ fun AddToPlaylistSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1A1A22),
-        contentColor = Color.White
+        containerColor = ObsidianCard,
+        contentColor = TextPrimary,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(
                 text = "Add to playlist",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = TextPrimary,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
             ListItem(
-                headlineContent = { Text("New playlist", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                headlineContent = { Text("New playlist", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
                 leadingContent = {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MusicAccent.copy(alpha = 0.2f)),
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ElectricBlue.copy(alpha = 0.22f))
+                            .border(1.dp, BorderGlow.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Add, null, tint = MusicAccent)
+                        Icon(Icons.Filled.Add, null, tint = CyanAccent)
                     }
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -332,7 +399,7 @@ fun AddToPlaylistSheet(
                                 url = tracksInPl.firstOrNull()?.artworkUrl ?: "",
                                 title = pl.name,
                                 modifier = Modifier.size(44.dp),
-                                cornerRadius = 6
+                                cornerRadius = 12
                             )
                         },
                         trailingContent = {
@@ -366,33 +433,37 @@ fun CreatePlaylistDialog(
     var name by remember { mutableStateOf(initialTitle) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E26),
-        title = { Text(dialogTitle, color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = ObsidianCard,
+        shape = RoundedCornerShape(20.dp),
+        title = { Text(dialogTitle, color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                placeholder = { Text("My Playlist", color = Color.White.copy(alpha = 0.4f)) },
+                shape = RoundedCornerShape(14.dp),
+                placeholder = { Text("My Playlist", color = TextSecondary.copy(alpha = 0.7f)) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = MusicAccent,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedBorderColor = CyanAccent,
+                    unfocusedBorderColor = BorderGlow,
+                    cursorColor = CyanAccent
                 )
             )
         },
         confirmButton = {
             Button(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = MusicAccent, contentColor = Color.Black)
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White)
             ) {
                 Text(confirmLabel, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                Text("Cancel", color = TextSecondary)
             }
         }
     )
