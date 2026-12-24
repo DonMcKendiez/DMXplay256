@@ -23,8 +23,10 @@ object AppNotificationHelper {
 
     const val CHANNEL_UPDATES = "dmxplay_updates"
     const val CHANNEL_RECOMMENDATIONS = "dmxplay_recommendations"
+    const val CHANNEL_CHATS = "dmxplay_chats"
 
     const val EXTRA_OPEN_UPDATE = "extra_open_update"
+    const val EXTRA_OPEN_CHAT_ROOM = "extra_open_chat_room"
     const val EXTRA_SUBJECT_ID = "extra_subject_id"
     const val EXTRA_SUBJECT_NAME = "extra_subject_name"
     const val EXTRA_SUBJECT_POSTER = "extra_subject_poster"
@@ -68,8 +70,19 @@ object AppNotificationHelper {
             enableVibration(true)
         }
 
+        val chatChannel = NotificationChannel(
+            CHANNEL_CHATS,
+            "Chats, @Mentions & Invites",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Instant alerts when you are mentioned in chat or reviews, invited to groups, or sent a DM"
+            enableLights(true)
+            enableVibration(true)
+        }
+
         manager.createNotificationChannel(updateChannel)
         manager.createNotificationChannel(recChannel)
+        manager.createNotificationChannel(chatChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -279,6 +292,42 @@ object AppNotificationHelper {
             .setSubText(BRAND_SUBTEXT)
             .setContentTitle("New Release: $title")
             .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    }
+
+    fun showChatAlertNotification(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        message: String,
+        roomId: String? = null
+    ) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (!roomId.isNullOrBlank()) putExtra(EXTRA_OPEN_CHAT_ROOM, roomId)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_CHATS)
+            .setSmallIcon(R.drawable.ic_stat_dmxplay)
+            .setColor(DMXPLAY_BLUE_ACCENT)
+            .setSubText("DMXplay Chats")
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)

@@ -195,7 +195,9 @@ fun SearchScreen(viewModel: MovieViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianDark)
-            .padding(16.dp)
+            .statusBarsPadding()
+            .displayCutoutPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         OutlinedTextField(
             value = searchInput,
@@ -208,7 +210,7 @@ fun SearchScreen(viewModel: MovieViewModel) {
                     viewModel.loadSearchSuggestions(it)
                 }
             },
-            placeholder = { Text("Search", color = TextSecondary) },
+            placeholder = { Text("Search IMDb movies, series & anime…", color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = {
                 IconButton(onClick = {
                     if (searchInput.isNotBlank()) {

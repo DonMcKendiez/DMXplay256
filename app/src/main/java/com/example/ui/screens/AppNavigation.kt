@@ -98,6 +98,8 @@ import kotlin.math.roundToInt
 
 
 import com.example.ui.player.*
+import com.example.firebase.authStateFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun SplashScreen(
@@ -1068,12 +1070,53 @@ fun AppUpdateDialog(
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun MainContent(viewModel: MovieViewModel) {
-    var activeTab by remember { mutableStateOf("home") } // home, search, watchlist, history, account
+    var activeTab by remember { mutableStateOf("home") } // home, search, watchlist, history, account, chats
+    var pendingChatRoomId by remember { mutableStateOf<String?>(null) }
+    var unreadChatAlerts by remember { mutableIntStateOf(0) }
+    var liveChatBannerAlert by remember { mutableStateOf<com.example.firebase.ChatAlertDoc?>(null) }
+    val seenAlertIds = remember { mutableStateListOf<String>() }
     val updateInfo = viewModel.availableUpdateInfo
     val isForceUpdateActive = updateInfo?.isForceUpdate == true
     var forceUpdateAllowDownloadsOnly by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val chatAuthUser by remember { com.google.firebase.auth.FirebaseAuth.getInstance().authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser)
+
+    LaunchedEffect(chatAuthUser?.uid) {
+        val uid = chatAuthUser?.uid
+        unreadChatAlerts = 0
+        liveChatBannerAlert = null
+        seenAlertIds.clear()
+        if (uid.isNullOrBlank()) return@LaunchedEffect
+        val repo = com.example.firebase.SocialChatRepository(context.applicationContext)
+        repo.ensurePublicProfile(
+            tierLabel = if (viewModel.isPremiumUnlocked) "PREMIUM" else "FREE"
+        )
+        var initialLoad = true
+        repo.observeMyAlerts(uid).collect { list ->
+            unreadChatAlerts = list.count { !it.readState }
+            if (initialLoad) {
+                list.forEach { if (it.id.isNotBlank()) seenAlertIds.add(it.id) }
+                initialLoad = false
+            } else {
+                val newest = list.firstOrNull { !it.readState && it.id.isNotBlank() && it.id !in seenAlertIds }
+                if (newest != null) {
+                    seenAlertIds.add(newest.id)
+                    if (activeTab != "chats") {
+                        liveChatBannerAlert = newest
+                    }
+                    com.example.util.AppNotificationHelper.showChatAlertNotification(
+                        context = context,
+                        notificationId = 9200 + (newest.id.hashCode() and 0x3FF),
+                        title = newest.title,
+                        message = newest.preview,
+                        roomId = newest.roomId
+                    )
+                }
+            }
+        }
+    }
     val prefs = remember(context) { context.getSharedPreferences("app_settings_prefs", android.content.Context.MODE_PRIVATE) }
     val lastShownMillis = remember { prefs.getLong("last_whatsapp_prompt_timestamp", 0L) }
     val cooldownPeriodMillis = 168L * 60 * 60 * 1000 // 168 hours (7 days)
@@ -1236,7 +1279,8 @@ fun MainContent(viewModel: MovieViewModel) {
             !viewModel.isLiveTvPlaying &&
             !viewModel.showSubscriptionScreen &&
             activeTab != "ai" &&
-            activeTab != "inbox"
+            activeTab != "inbox" &&
+            activeTab != "chats"
 
         Row(modifier = Modifier.fillMaxSize()) {
             // PrimeVision-inspired dark-sapphire sidebar for tablets & wide displays
@@ -1244,6 +1288,7 @@ fun MainContent(viewModel: MovieViewModel) {
                 TabletSidebarRail(
                     activeTab = activeTab,
                     isForceUpdateActive = isForceUpdateActive,
+                    unreadChatAlerts = unreadChatAlerts,
                     historyItems = historyItems,
                     onSelectTab = handleTabSelection,
                     onResumeItem = { entry ->
@@ -1351,6 +1396,78 @@ fun MainContent(viewModel: MovieViewModel) {
                         "inbox" -> EncryptedInboxScreen(
                             onBack = { activeTab = "settings" }
                         )
+                        "chats" -> {
+                            val trending by viewModel.trendingMovies.collectAsStateWithLifecycle()
+                            val favs by viewModel.favoritesList.collectAsStateWithLifecycle()
+                            val mentionCatalog = remember(trending, favs, historyItems) {
+                                val out = mutableListOf<com.example.firebase.MentionSuggestion>()
+                                (trending + favs.map {
+                                    MovieSubject(id = it.id, name = it.name, poster = it.poster, isTvShow = it.isTvShow)
+                                }).distinctBy { it.id }.take(40).forEach { m ->
+                                    val isAnime = m.genres.any { it.contains("anim", true) }
+                                    val cat = when {
+                                        isAnime -> com.example.firebase.MentionCategory.ANIME
+                                        m.isTvShow -> com.example.firebase.MentionCategory.SERIES
+                                        else -> com.example.firebase.MentionCategory.MOVIE
+                                    }
+                                    out += com.example.firebase.MentionSuggestion(
+                                        category = cat,
+                                        targetId = m.id,
+                                        displayTitle = m.name,
+                                        subtitle = listOfNotNull(m.year, m.rating?.let { "★ $it" }).joinToString(" • ").ifBlank { cat.label }
+                                    )
+                                    out += com.example.firebase.MentionSuggestion(
+                                        category = com.example.firebase.MentionCategory.RATING,
+                                        targetId = m.id,
+                                        displayTitle = "${m.name} (${m.rating ?: "4.8"}★)",
+                                        subtitle = "User Ratings & Reviews"
+                                    )
+                                }
+                                out += com.example.firebase.MentionSuggestion(
+                                    category = com.example.firebase.MentionCategory.IPTV,
+                                    targetId = "live_tv",
+                                    displayTitle = "DMXplay Live TV",
+                                    subtitle = "Live IPTV Channels & Guide"
+                                )
+                                out += com.example.firebase.MentionSuggestion(
+                                    category = com.example.firebase.MentionCategory.MUSIC,
+                                    targetId = "music_hub",
+                                    displayTitle = "DMXplay Music Player",
+                                    subtitle = "Stream Songs & Radio"
+                                )
+                                out
+                            }
+                            com.example.ui.screens.chat.SocialChatsScreen(
+                                tierLabel = if (viewModel.isPremiumUnlocked) "PREMIUM" else "FREE",
+                                catalogSuggestions = mentionCatalog,
+                                initialRoomId = pendingChatRoomId,
+                                onBack = {
+                                    pendingChatRoomId = null
+                                    activeTab = "home"
+                                },
+                                onOpenSupportInbox = { activeTab = "inbox" },
+                                onMentionTap = { cat, targetId, label ->
+                                    when (cat) {
+                                        com.example.firebase.MentionCategory.IPTV -> activeTab = "livetv"
+                                        com.example.firebase.MentionCategory.MUSIC -> openMusicMode()
+                                        com.example.firebase.MentionCategory.MOVIE,
+                                        com.example.firebase.MentionCategory.SERIES,
+                                        com.example.firebase.MentionCategory.ANIME,
+                                        com.example.firebase.MentionCategory.RATING -> {
+                                            viewModel.selectSubject(
+                                                MovieSubject(
+                                                    id = targetId,
+                                                    name = label.substringBefore(" ("),
+                                                    poster = "",
+                                                    isTvShow = cat == com.example.firebase.MentionCategory.SERIES
+                                                )
+                                            )
+                                        }
+                                        com.example.firebase.MentionCategory.USER -> Unit
+                                    }
+                                }
+                            )
+                        }
                         "settings" -> SettingsScreen(
                             viewModel,
                             onNavigateToHistory = { activeTab = "history" },
@@ -1409,11 +1526,40 @@ fun MainContent(viewModel: MovieViewModel) {
                             FloatingPillBottomBar(
                                 activeTab = activeTab,
                                 isForceUpdateActive = isForceUpdateActive,
+                                unreadChatAlerts = unreadChatAlerts,
                                 onSelectTab = handleTabSelection
                             )
                         }
                     }
-                } else {
+                }
+                liveChatBannerAlert?.let { bannerAlert ->
+                    com.example.ui.screens.chat.LiveChatAlertBanner(
+                        alert = bannerAlert,
+                        onOpen = {
+                            liveChatBannerAlert = null
+                            if (!bannerAlert.roomId.isNullOrBlank()) {
+                                pendingChatRoomId = bannerAlert.roomId
+                                activeTab = "chats"
+                            } else if (!bannerAlert.subjectId.isNullOrBlank()) {
+                                viewModel.selectSubject(
+                                    MovieSubject(
+                                        id = bannerAlert.subjectId,
+                                        name = "Mentioned Title",
+                                        poster = "",
+                                        isTvShow = false
+                                    )
+                                )
+                            } else {
+                                activeTab = "chats"
+                            }
+                        },
+                        onDismiss = { liveChatBannerAlert = null },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                    )
+                }
+                if (isWideScreen) {
                     // Tablet floating glassy mini-player (auto-hides on scroll)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = canShowNav && isBottomBarVisible && currentMusicTrack != null,
@@ -1936,6 +2082,7 @@ private fun DraggableFloatingAiButton(
 private fun FloatingPillBottomBar(
     activeTab: String,
     isForceUpdateActive: Boolean,
+    unreadChatAlerts: Int = 0,
     onSelectTab: (String) -> Unit
 ) {
     val items = remember(isForceUpdateActive) {
@@ -1947,6 +2094,7 @@ private fun FloatingPillBottomBar(
             listOf(
                 NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
                 NavTabItem("search", "Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+                NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
                 NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
                 NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
                 NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
@@ -1971,7 +2119,7 @@ private fun FloatingPillBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1996,8 +2144,18 @@ private fun FloatingPillBottomBar(
                         imageVector = if (selected) item.filledIcon else item.outlinedIcon,
                         contentDescription = item.label,
                         tint = if (selected) Color.White else TextSecondary,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(22.dp)
                     )
+                    if (item.id == "chats" && unreadChatAlerts > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFEF4444))
+                        )
+                    }
                 }
             }
         }
@@ -2008,6 +2166,7 @@ private fun FloatingPillBottomBar(
 private fun TabletSidebarRail(
     activeTab: String,
     isForceUpdateActive: Boolean,
+    unreadChatAlerts: Int = 0,
     historyItems: List<HistoryEntity>,
     onSelectTab: (String) -> Unit,
     onResumeItem: (HistoryEntity) -> Unit
@@ -2021,6 +2180,7 @@ private fun TabletSidebarRail(
             listOf(
                 NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
                 NavTabItem("search", "Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+                NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
                 NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
                 NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
                 NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
@@ -2099,8 +2259,23 @@ private fun TabletSidebarRail(
                             text = item.label,
                             color = if (selected) TextPrimary else TextSecondary,
                             fontSize = 14.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (item.id == "chats" && unreadChatAlerts > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xFFEF4444)
+                            ) {
+                                Text(
+                                    text = unreadChatAlerts.coerceAtMost(99).toString(),
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

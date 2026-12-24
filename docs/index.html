@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>DMXplay — Your Ultimate Entertainment Portal</title>
   <meta name="description" content="DMXplay — Your Ultimate Entertainment Portal. Stream movies, series, and animation free on the web or download the official Android app. An official brand of KendiesData Technologies Inc.">
   <meta property="og:title" content="DMXplay — Your Ultimate Entertainment Portal">
@@ -23,16 +23,15 @@
   <div id="android-gate" class="standalone-page" hidden>
     <header class="standalone-header">
       <a class="brand" href="./index.html" aria-label="DMXplay Home">
-        <img class="brand-logo" src="./assets/favicon.png" alt="DMXplay logo">
-        <span class="brand-text">DMX<span>play</span></span>
+        <img class="brand-wordmark" src="./assets/wordmark.png" alt="DMXplay">
       </a>
       <a class="btn btn-glass btn-sm" href="./inbox.html">Encrypted Inbox</a>
     </header>
 
     <main class="standalone-main">
       <section class="glass-panel availability-card">
-        <div class="availability-icon-wrap">
-          <img class="availability-logo" src="./assets/favicon.png" alt="DMXplay d emblem">
+        <div class="availability-logo-row">
+          <img class="availability-wordmark" src="./assets/wordmark.png" alt="DMXplay">
         </div>
         <div class="pill-badge">
           <span class="dot"></span>
@@ -78,9 +77,8 @@
     <!-- Left Frosted Glass Sidebar -->
     <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
       <div class="sidebar-top">
-        <a class="brand" href="./index.html" data-nav="home">
-          <img class="brand-logo" src="./assets/favicon.png" alt="DMXplay logo">
-          <span class="brand-text">DMX<span>play</span></span>
+        <a class="brand" href="./index.html" data-nav="home" aria-label="DMXplay Home">
+          <img class="brand-wordmark" src="./assets/wordmark.png" alt="DMXplay">
         </a>
 
         <nav class="side-nav" id="side-nav">
@@ -95,6 +93,11 @@
           <button type="button" class="side-link" data-view="favorites">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
             <span>Favourites</span>
+          </button>
+          <button type="button" class="side-link" data-view="chats">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Chats</span>
+            <span class="nav-unread-badge js-chats-badge" hidden>0</span>
           </button>
           <div class="side-divider"></div>
           <button type="button" class="side-link" data-view="profile">
@@ -137,12 +140,14 @@
               <option value="all">All</option>
               <option value="movie">Movies</option>
               <option value="series">Series</option>
-              <option value="animation">Animation</option>
+              <option value="anime">Anime</option>
+              <option value="iptv">Live TV</option>
+              <option value="music">Music</option>
             </select>
           </div>
           <div class="search-pill">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="search-input" type="search" placeholder="Search movies, series, animation, or cast..." aria-label="Search titles">
+            <input id="search-input" type="search" placeholder="Search IMDb movies, series, anime, TV &amp; music..." aria-label="Search titles">
           </div>
         </div>
 
@@ -188,10 +193,13 @@
         <section id="view-discovery" class="page-view">
           <!-- PrimeVision-Style Hero Showcase -->
           <div class="hero-banner" id="hero-banner">
+            <img id="hero-border-halo" class="hero-border-halo" src="" alt="" aria-hidden="true">
             <img id="hero-img" class="hero-bg" src="" alt="">
+            <img id="hero-img-next" class="hero-bg hero-bg-next" src="" alt="" aria-hidden="true">
+            <div class="hero-edge-glow" id="hero-edge-glow" aria-hidden="true"></div>
             <div class="hero-scrim"></div>
             <div class="hero-top-row">
-              <span class="hero-popular-pill">
+              <span class="hero-popular-pill" id="hero-badge-pill">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2s.8 3.2-1.5 5.5c-.8.8-1.6 1.2-2 2.2-.2-1.1-.7-2-1.6-2.7C8 9.2 6 11.4 6 14.5 6 18.1 8.7 21 12 21s6-2.9 6-6.5c0-4.4-2.5-9.2-4.5-12.5z"/></svg>
                 Now Popular
               </span>
@@ -204,30 +212,37 @@
               <div class="hero-cta-row">
                 <button type="button" class="btn btn-white" id="hero-watch-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                  Watch Now
+                  <span>Watch Now</span>
                 </button>
                 <button type="button" class="btn btn-glass" id="hero-download-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  Download
+                  <span>Download</span>
                 </button>
                 <button type="button" class="circle-btn circle-btn-glass" id="hero-more-btn" aria-label="More options" title="Add to Favourites">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                 </button>
               </div>
+              <div class="hero-dots" id="hero-dots" aria-label="Hero slide pagination"></div>
             </div>
           </div>
+
+          <!-- Dismissible Promo Banner & In-App Promo Cards Strip -->
+          <div id="promo-banner-slot" hidden></div>
+          <div id="promo-cards-strip" class="promo-cards-strip" hidden></div>
 
           <!-- Section Heading & Filter Chips -->
           <div class="section-head-row">
             <div>
-              <h2 id="section-headline">You might like</h2>
-              <p class="section-sub" id="section-sub">Free to stream on web &bull; Get the mobile app for free downloads</p>
+              <h2 id="section-headline">Live Entertainment</h2>
+              <p class="section-sub" id="section-sub">Real movies, series, anime, live TV &amp; music &bull; zero demo stand-ins</p>
             </div>
             <div class="chip-row" id="chip-row">
               <button type="button" class="filter-chip active" data-filter="all">All</button>
               <button type="button" class="filter-chip" data-filter="movie">Movies</button>
               <button type="button" class="filter-chip" data-filter="series">Series</button>
-              <button type="button" class="filter-chip" data-filter="animation">Animation</button>
+              <button type="button" class="filter-chip" data-filter="anime">Anime</button>
+              <button type="button" class="filter-chip" data-filter="iptv">Live TV</button>
+              <button type="button" class="filter-chip" data-filter="music">Music</button>
               <button type="button" class="filter-chip" data-filter="favorites">Favourites</button>
             </div>
           </div>
@@ -235,14 +250,15 @@
           <!-- Catalog Poster Grid -->
           <div class="media-grid" id="media-grid"></div>
           <div class="empty-card glass-panel" id="empty-msg" hidden>
-            <strong>No matching titles found</strong>
-            <span>Try another search term or switch filters above.</span>
+            <strong id="empty-title">No matching titles found</strong>
+            <span id="empty-desc">Try another search term, switch filters above, or retry live API loading.</span>
+            <button type="button" class="btn btn-glass btn-sm" id="retry-catalog-btn" style="margin:0.75rem auto 0;">Reload Live Catalogs</button>
           </div>
 
           <!-- Get DMXplay Mobile App Banner -->
           <section class="app-banner glass-panel">
             <div class="app-banner-left">
-              <img src="./assets/favicon.png" alt="DMXplay emblem" class="app-banner-logo">
+              <img src="./assets/wordmark.png" alt="DMXplay" class="app-banner-wordmark">
               <div>
                 <div class="eyebrow">DMXplay Mobile App</div>
                 <h3>Stream Free Everywhere. Download Free on Android.</h3>
@@ -275,10 +291,21 @@
             <!-- Custom YouTube-Style 16:9 Glass Video Player -->
             <div class="yt-player-wrap" id="yt-player-wrap">
               <video id="web-video-player" playsinline preload="metadata"></video>
+              <iframe id="yt-embed-iframe" class="yt-embed-iframe" hidden title="Trailer player" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
               <button type="button" class="yt-big-play" id="yt-big-play" aria-label="Play video">
                 <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
               </button>
               <div class="yt-spinner" id="yt-spinner" hidden></div>
+              <div class="yt-status-overlay" id="yt-status-overlay" hidden>
+                <div class="yt-status-card glass-panel">
+                  <strong id="yt-status-title">Resolving live stream…</strong>
+                  <p id="yt-status-desc" class="muted-small"></p>
+                  <div class="yt-status-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="yt-retry-stream-btn">Retry Stream</button>
+                    <button type="button" class="btn btn-glass btn-sm" id="yt-open-settings-btn">Configure API Worker</button>
+                  </div>
+                </div>
+              </div>
 
               <div class="yt-controls" id="yt-controls">
                 <div class="yt-progress-wrap" id="yt-progress-wrap" role="slider" aria-label="Seek timeline" tabindex="0">
@@ -361,6 +388,11 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   <span>Download</span>
                 </button>
+                <button type="button" class="action-pill action-pill-accent" id="watch-trailer-btn" hidden>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span>Watch Trailer</span>
+                </button>
+                <span class="watch-mode-pill is-upcoming" id="watch-coming-soon-pill" hidden>Coming Soon</span>
                 <button type="button" class="action-pill" id="watch-upgrade-btn">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14 2 9.27l7.1-1.01L12 2z"/></svg>
                   <span>Unlock HD/Web DL</span>
@@ -526,6 +558,16 @@
                 </div>
                 <button type="button" class="btn btn-glass btn-sm" id="settings-stream-btn">Open</button>
               </div>
+              <div class="setting-row setting-row-stack">
+                <div>
+                  <strong>Live Media API Worker URL</strong>
+                  <span id="worker-status-label">Connects MovieBox, AniFam &amp; JioSaavn live streams (default: https://api.dmxplay.site)</span>
+                </div>
+                <div class="worker-input-row">
+                  <input type="url" id="worker-url-input" class="worker-input" placeholder="https://api.dmxplay.site">
+                  <button type="button" class="btn btn-primary btn-sm" id="worker-save-btn">Save &amp; Reload</button>
+                </div>
+              </div>
             </div>
 
             <div class="glass-panel section-card">
@@ -544,7 +586,7 @@
 
           <div class="glass-panel section-card official-data-card">
             <div class="official-brand-head">
-              <img src="./assets/favicon.png" alt="DMXplay emblem" class="official-logo">
+              <img src="./assets/wordmark.png" alt="DMXplay" class="official-wordmark">
               <div>
                 <div class="eyebrow">Official Data</div>
                 <h2>DMXplay — Your Ultimate Entertainment Portal</h2>
@@ -572,6 +614,93 @@
           </div>
         </section>
 
+        <!-- ENCRYPTED SOCIAL CHATS VIEW (Synced live with Android app via Firebase) -->
+        <section id="view-chats" class="page-view" hidden>
+          <div id="web-chats-signed-out" class="glass-panel chats-auth-gate">
+            <div class="chats-auth-icon">💬</div>
+            <h2>DMXplay Encrypted Chats</h2>
+            <p class="muted-small">
+              Join public fan rooms, create WhatsApp-style groups, send private DMs, drop rich <strong>@movie</strong>, <strong>@anime</strong>, <strong>@series</strong>, <strong>@music</strong>, <strong>@iptv</strong>, and <strong>@rating</strong> pills, and share photos securely with end-to-end encryption — synced live with your Android app.
+            </p>
+            <button type="button" class="btn btn-primary btn-lg" id="web-chats-signin-btn">Sign in to Start Chatting</button>
+          </div>
+
+          <div id="web-chats-shell" class="chats-shell glass-panel" hidden>
+            <div class="chats-sidebar">
+              <div class="chats-head">
+                <div>
+                  <h2>Chats</h2>
+                  <p id="web-chat-handle" class="muted-small">Encrypted Rooms &amp; DMs</p>
+                </div>
+                <div class="chats-head-actions">
+                  <button type="button" class="circle-btn" id="web-chat-notif-perm-btn" title="Enable browser mention alerts" aria-label="Enable notifications">🔔</button>
+                  <button type="button" class="circle-btn" id="web-chat-new-dm-btn" title="Start Private DM" aria-label="New DM">👤</button>
+                  <button type="button" class="circle-btn" id="web-chat-new-group-btn" title="Create Group or Public Room" aria-label="Create group">＋</button>
+                </div>
+              </div>
+              <div class="chat-filter-row">
+                <button type="button" class="chat-filter-pill active" data-chat-filter="ALL">All</button>
+                <button type="button" class="chat-filter-pill" data-chat-filter="PUBLIC">Public</button>
+                <button type="button" class="chat-filter-pill" data-chat-filter="GROUP">Groups</button>
+                <button type="button" class="chat-filter-pill" data-chat-filter="DM">DMs</button>
+                <button type="button" class="chat-filter-pill" data-chat-filter="ALERTS">Alerts</button>
+              </div>
+              <div class="chats-alerts-tools">
+                <button type="button" class="btn-link" id="web-chat-mark-read-btn">Mark alerts read</button>
+                <a class="btn-link" href="./inbox.html">Support Inbox</a>
+              </div>
+              <div id="web-chat-list" class="chats-room-list"></div>
+            </div>
+
+            <div class="chats-thread">
+              <div id="web-chat-thread-empty" class="chats-thread-empty">
+                <div class="chats-auth-icon">🛡️</div>
+                <h3>Select a room or start a private DM</h3>
+                <p class="muted-small">All messages use cross-platform AES-256-GCM encryption with optional room lock passphrases.</p>
+              </div>
+
+              <div id="web-chat-thread-active" class="chats-thread-active" hidden>
+                <div class="chats-thread-head">
+                  <div>
+                    <h3 id="web-chat-room-title">Room</h3>
+                    <p id="web-chat-room-sub" class="muted-small">AES-256 E2EE</p>
+                  </div>
+                  <div class="chats-head-actions">
+                    <button type="button" class="btn btn-glass btn-sm" id="web-chat-add-member-btn" hidden>+ Member</button>
+                    <button type="button" class="btn btn-glass btn-sm" id="web-chat-delete-room-btn" hidden>Delete</button>
+                  </div>
+                </div>
+
+                <div id="web-chat-unlock-bar" class="chat-unlock-bar" hidden>
+                  <span>🔒 Passphrase-locked E2EE room</span>
+                  <input id="web-chat-unlock-input" type="password" placeholder="Enter room passphrase">
+                  <button type="button" class="btn btn-primary btn-sm" id="web-chat-unlock-btn">Unlock</button>
+                </div>
+
+                <div id="web-chat-messages" class="chat-messages"></div>
+
+                <div id="web-chat-mention-tray" class="mention-tray" hidden></div>
+                <div id="web-chat-sticker-row" class="chat-sticker-row" hidden></div>
+
+                <div id="web-chat-reply-bar" class="chat-reply-bar" hidden>
+                  <span id="web-chat-reply-text">Replying...</span>
+                  <button type="button" id="web-chat-reply-cancel" class="circle-btn" aria-label="Cancel reply">&times;</button>
+                </div>
+
+                <div class="chat-composer">
+                  <input id="web-chat-photo-input" type="file" accept="image/*" hidden>
+                  <button type="button" class="circle-btn" id="web-chat-photo-btn" title="Upload photo" aria-label="Upload photo">🖼️</button>
+                  <button type="button" class="circle-btn" id="web-chat-sticker-btn" title="Stickers" aria-label="Stickers">😄</button>
+                  <button type="button" class="circle-btn" id="web-chat-link-btn" title="Share media link" aria-label="Share link">🔗</button>
+                  <input id="web-chat-input" type="text" placeholder="Message or type @ to tag movies, anime, music, users..." maxlength="1600">
+                  <button type="button" class="circle-btn" id="web-chat-at-btn" title="Insert @mention" aria-label="Mention">@</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="web-chat-send-btn">Send</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <footer class="web-footer">
           <div>
             <strong>DMXplay</strong> &mdash; Your Ultimate Entertainment Portal &bull; Official brand of <strong>KendiesData Technologies Inc.</strong>
@@ -587,6 +716,21 @@
       </main>
     </div>
 
+    <!-- Persistent Frosted-Glass Mini Audio Player Bar -->
+    <div class="mini-audio-bar glass-panel" id="mini-audio-bar" hidden role="region" aria-label="Audio player">
+      <img id="mini-audio-art" class="mini-audio-art" src="./assets/logo.png" alt="Track cover">
+      <div class="mini-audio-meta">
+        <strong id="mini-audio-title">DMXplay Audio</strong>
+        <span id="mini-audio-artist">Select a track to play</span>
+        <div class="mini-audio-progress"><div id="mini-audio-fill"></div></div>
+      </div>
+      <div class="mini-audio-actions">
+        <button type="button" class="circle-btn" id="mini-audio-toggle-btn" aria-label="Play or pause audio">▶</button>
+        <button type="button" class="circle-btn" id="mini-audio-close-btn" aria-label="Close audio player">&times;</button>
+      </div>
+      <audio id="web-audio-player" preload="none"></audio>
+    </div>
+
     <!-- Compact Floating Glass Bottom Nav (narrow non-Android viewports only) -->
     <nav class="floating-pill-nav" id="floating-pill-nav" aria-label="Quick navigation">
       <button type="button" class="pill-btn active" data-view="home" aria-label="Home">
@@ -595,14 +739,14 @@
       <button type="button" class="pill-btn" data-view="explore" aria-label="Explore">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
       </button>
+      <button type="button" class="pill-btn" data-view="chats" aria-label="Chats">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </button>
       <button type="button" class="pill-btn" data-view="favorites" aria-label="Favourites">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
       </button>
       <button type="button" class="pill-btn" data-view="profile" aria-label="Profile">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-      </button>
-      <button type="button" class="pill-btn" data-view="settings" aria-label="Settings">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
     </nav>
   </div>
@@ -611,11 +755,11 @@
   <div class="modal-backdrop" id="auth-modal" hidden role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
     <div class="modal-card modal-narrow glass-panel">
       <div class="modal-simple-head">
-        <div class="auth-brand-row">
-          <img src="./assets/favicon.png" alt="DMXplay logo" class="auth-logo">
+        <div class="auth-brand-stack">
+          <img src="./assets/wordmark.png" alt="DMXplay" class="auth-wordmark">
           <div>
-            <h3 id="auth-modal-title">Welcome to DMXplay</h3>
-            <p class="muted-small">Your Ultimate Entertainment Portal</p>
+            <h3 id="auth-modal-title">Sign in to DMXplay</h3>
+            <p class="muted-small">Secured by <strong>auth.dmxplay.site</strong> &bull; dmxplay.site</p>
           </div>
         </div>
         <button type="button" class="circle-btn" id="auth-close-btn" aria-label="Close">&times;</button>
@@ -795,11 +939,35 @@
     </div>
   </div>
 
+  <!-- Special-Offer Promo Modal -->
+  <div class="modal-backdrop" id="promo-offer-modal" hidden>
+    <div class="modal-card glass-panel promo-modal-card" role="dialog" aria-modal="true" aria-labelledby="promo-modal-title">
+      <button type="button" class="circle-btn modal-close" id="promo-modal-close-btn" aria-label="Close promo" style="position:absolute;top:0.75rem;right:0.75rem;z-index:4;">&times;</button>
+      <div class="promo-modal-hero" id="promo-modal-hero">
+        <img id="promo-modal-img" src="" alt="" hidden>
+        <span class="promo-badge-pill" id="promo-modal-badge">SPECIAL OFFER</span>
+      </div>
+      <div class="promo-modal-body">
+        <h3 id="promo-modal-title">Special Offer</h3>
+        <p id="promo-modal-subtitle" class="muted-small"></p>
+        <button type="button" class="promo-code-chip" id="promo-modal-code-btn" hidden>
+          <span class="promo-code-label">PROMO CODE</span>
+          <strong id="promo-modal-code-text">DMXHD</strong>
+          <span class="promo-code-copy">Tap to copy</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="promo-modal-cta-btn" style="width:100%;">Explore Offer</button>
+        <button type="button" class="btn btn-glass btn-sm" id="promo-modal-dismiss-btn" style="width:100%;">Maybe Later</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Stack -->
   <div id="toast-box" class="toast-box" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
   <script type="module" src="./firebase-web.js"></script>
+  <script src="./catalog-api.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./chats.js" defer></script>
 </body>
 </html>

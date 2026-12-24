@@ -322,7 +322,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
     val isFullscreen = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val playerHeight = minOf(screenWidth * (9f / 16f), screenHeight * 0.32f)
+    val playerHeight = minOf(screenWidth * (9f / 16f), screenHeight * 0.40f)
     var isControllerVisible by remember { mutableStateOf(true) }
     var isScreenLocked by remember { mutableStateOf(false) }
     var isNightMode by remember { mutableStateOf(false) }
@@ -430,6 +430,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 viewModel.leaveActiveW2GRoom()
                 viewModel.selectedSubject = null
             }
+            viewModel.clearTrailerMode()
             viewModel.playInfo = null
             val activity = context as? android.app.Activity
             if (activity != null) {
@@ -1258,6 +1259,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                         onClick = {
                             viewModel.leaveActiveW2GRoom()
                             viewModel.selectedSubject = null
+                            viewModel.clearTrailerMode()
                             viewModel.playInfo = null
                         },
                         modifier = Modifier.size(36.dp)
@@ -1291,6 +1293,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                         onClick = {
                             viewModel.leaveActiveW2GRoom()
                             viewModel.selectedSubject = null
+                            viewModel.clearTrailerMode()
                             viewModel.playInfo = null
                         }
                     ) {
@@ -1314,7 +1317,114 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     .height(playerHeight)
             }
         ) {
-            if (streamUrl.isNotEmpty()) {
+            val youtubeTrailerId = remember(viewModel.isTrailerMode, viewModel.activeTrailerUrl) {
+                if (viewModel.isTrailerMode) {
+                    com.example.util.ReleaseStateHelper.extractYouTubeVideoId(viewModel.activeTrailerUrl)
+                } else null
+            }
+
+            if (youtubeTrailerId != null) {
+                val embedUrl = remember(youtubeTrailerId) {
+                    com.example.util.ReleaseStateHelper.buildPrivacyEnhancedEmbedUrl(youtubeTrailerId)
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            webChromeClient = android.webkit.WebChromeClient()
+                            webViewClient = android.webkit.WebViewClient()
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            loadUrl(embedUrl)
+                        }
+                    },
+                    update = { webView ->
+                        if (webView.url != embedUrl) webView.loadUrl(embedUrl)
+                    },
+                    onRelease = { webView ->
+                        webView.stopLoading()
+                        webView.loadUrl("about:blank")
+                        webView.destroy()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Minimal non-blocking top bar so YouTube native controls remain clickable
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val activity = context as? android.app.Activity
+                                if (isFullscreen) {
+                                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                                } else {
+                                    viewModel.clearTrailerMode()
+                                    viewModel.playInfo = null
+                                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                                }
+                            },
+                            modifier = Modifier
+                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                .testTag("trailer_back_button")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.7f))
+                        ) {
+                            Text(
+                                text = "TRAILER",
+                                color = CyanAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            val activity = context as? android.app.Activity
+                            if (activity != null) {
+                                if (isFullscreen) {
+                                    activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                                } else {
+                                    activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            .testTag("trailer_fullscreen_button")
+                    ) {
+                        Icon(
+                            if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            contentDescription = "Toggle Fullscreen",
+                            tint = Color.White
+                        )
+                    }
+                }
+            } else if (streamUrl.isNotEmpty()) {
                 AndroidView(
                     factory = { ctx ->
                         val view = android.view.LayoutInflater.from(ctx).inflate(com.example.R.layout.texture_player_view, null) as androidx.media3.ui.PlayerView
@@ -1380,6 +1490,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
 
 
+            if (youtubeTrailerId == null) {
                 // Universal Gestures Layer (Single tap toggles UI, Double tap Left = -5s, Center = Pause/Play, Right = +10s)
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val coroutineScope = rememberCoroutineScope()
@@ -1387,8 +1498,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(isScreenLocked) {
-                            if (isScreenLocked) return@pointerInput
+                        .pointerInput(isScreenLocked, youtubeTrailerId) {
+                            if (isScreenLocked || youtubeTrailerId != null) return@pointerInput
                             val width = size.width
                             val height = size.height
                             detectVerticalDragGestures(
@@ -1952,6 +2063,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
+            }
         }
 
         // Portrait Details panel scroll container at bottom (only in portrait mode)
@@ -1960,6 +2072,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 com.example.ui.components.EmbeddedPlayerQuickBar(
                     subject = subject,
                     isAudioOnly = isAudioOnlyMode,
+                    isTrailerMode = viewModel.isTrailerMode,
                     onToggleAudioOnly = { isAudioOnlyMode = !isAudioOnlyMode },
                     onAutoMatchSubtitles = {
                         playerCoroutineScope.launch {
@@ -2053,7 +2166,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 }
 
             // Sticky Bottom Action Bar for Download All / Selected (Always visible on screen, no need to scroll to bottom!)
-            if (activeSheet == null && viewModel.activeW2GRoom == null && isDownloadSelectionMode && subject.isTvShow) {
+            if (activeSheet == null && viewModel.activeW2GRoom == null && isDownloadSelectionMode && subject.isTvShow && !viewModel.isTrailerMode) {
                 Card(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -2183,7 +2296,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             )
         }
     }
-    if (showPlayerDownloadQualitySheet) {
+    if (showPlayerDownloadQualitySheet && !viewModel.isTrailerMode) {
         val playerDownloadQualities = remember(playInfo.streamList) {
             viewModel.filterDownloadableStreams(playInfo.streamList)
         }
@@ -2381,7 +2494,8 @@ private fun BoxScope.PlayerVishaControlsSection(
     }
 
     androidx.compose.animation.AnimatedVisibility(
-        visible = isControllerVisible && !isInPip && vishaDrawerMode == VishaDrawerMode.NONE,
+        visible = isControllerVisible && !isInPip && vishaDrawerMode == VishaDrawerMode.NONE &&
+            !(viewModel.isTrailerMode && com.example.util.ReleaseStateHelper.extractYouTubeVideoId(viewModel.activeTrailerUrl) != null),
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = Modifier.fillMaxSize()
@@ -2412,6 +2526,7 @@ private fun BoxScope.PlayerVishaControlsSection(
                         viewModel.leaveActiveW2GRoom()
                         viewModel.selectedSubject = null
                     }
+                    viewModel.clearTrailerMode()
                     viewModel.playInfo = null
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE

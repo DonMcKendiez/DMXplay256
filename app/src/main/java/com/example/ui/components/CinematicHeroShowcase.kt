@@ -21,12 +21,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,7 +75,9 @@ data class HeroShowcaseItem(
     val onPrimaryClick: () -> Unit = {},
     val onSecondaryClick: () -> Unit = {},
     val onMoreClick: () -> Unit = {},
-    val onCardClick: () -> Unit = onMoreClick
+    val onCardClick: () -> Unit = onMoreClick,
+    val borderTint: Color = CyanAccent,
+    val isPromo: Boolean = false
 )
 
 @Composable
@@ -116,38 +124,94 @@ fun CinematicHeroShowcase(
         if (items.size > 1) {
             while (true) {
                 delay(autoScrollMillis)
-                val next = (pagerState.currentPage + 1) % items.size
-                pagerState.animateScrollToPage(next)
+                if (!pagerState.isScrollInProgress) {
+                    val next = (pagerState.currentPage + 1) % items.size
+                    pagerState.animateScrollToPage(
+                        page = next,
+                        animationSpec = tween(durationMillis = 820)
+                    )
+                }
             }
         }
     }
 
-    val activeItem = items[pagerState.currentPage.coerceIn(0, items.lastIndex)]
+    val currentIndex = pagerState.currentPage.coerceIn(0, items.lastIndex)
+    val activeItem = items[currentIndex]
+    val rawOffset = pagerState.currentPageOffsetFraction
+    val progress = abs(rawOffset).coerceIn(0f, 1f)
+    val transitionPulse = if (items.size > 1) sin(progress * PI.toFloat()).coerceIn(0f, 1f) else 0f
+    val nextIndex = if (items.size <= 1) {
+        currentIndex
+    } else if (rawOffset >= 0f) {
+        (currentIndex + 1) % items.size
+    } else {
+        (currentIndex - 1 + items.size) % items.size
+    }
+    val nextItem = items[nextIndex]
+    val nextModel = nextItem.imageUrl?.takeIf { it.isNotBlank() } ?: nextItem.localArtworkSource
+    val heroShape = RoundedCornerShape(bottomStart = 38.dp, bottomEnd = 38.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(ObsidianDark)
     ) {
-        // 1) Sculptural rounded-bottom hero card bleeding under the status bar
+        // 1) Sculptural rounded-bottom hero card with synchronized blurred-edge blend into the next slide
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
-                .clip(RoundedCornerShape(bottomStart = 38.dp, bottomEnd = 38.dp))
-                .background(ObsidianCard)
         ) {
+            // Outer synchronized blurred thumbnail halo bleeding behind the rounded hero border during transitions
+            if (items.size > 1 && !nextModel.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(nextModel)
+                        .crossfade(false)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(bottomStart = 42.dp, bottomEnd = 42.dp))
+                        .blur(26.dp)
+                        .graphicsLayer {
+                            alpha = (0.18f + 0.72f * transitionPulse).coerceIn(0f, 0.9f)
+                            scaleX = 1.03f + 0.04f * transitionPulse
+                            scaleY = 1.03f + 0.04f * transitionPulse
+                        }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = (if (transitionPulse > 0.02f) 3.dp else 0.dp))
+                    .clip(heroShape)
+                    .background(ObsidianCard)
+            ) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val item = items[page]
+                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                val absPageOffset = abs(pageOffset).coerceIn(0f, 1f)
+                val blurAmount = (absPageOffset * 14f).dp
+                val model = item.imageUrl?.takeIf { it.isNotBlank() } ?: item.localArtworkSource
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clickable { item.onCardClick() }
+                        .graphicsLayer {
+                            val scale = 1f + (absPageOffset * 0.06f)
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = (1f - absPageOffset * 0.28f).coerceIn(0.4f, 1f)
+                        }
                 ) {
-                    val model = item.imageUrl?.takeIf { it.isNotBlank() } ?: item.localArtworkSource
                     if (!model.isNullOrBlank()) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalContext.current)
@@ -156,7 +220,9 @@ fun CinematicHeroShowcase(
                                 .build(),
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (blurAmount > 0.5.dp) Modifier.blur(blurAmount) else Modifier)
                         )
                     } else {
                         Box(
@@ -164,7 +230,24 @@ fun CinematicHeroShowcase(
                                 .fillMaxSize()
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(Color(0xFF0E234A), ElectricBlue.copy(alpha = 0.55f), ObsidianCard)
+                                        listOf(Color(0xFF0E234A), item.borderTint.copy(alpha = 0.55f), ObsidianCard)
+                                    )
+                                )
+                        )
+                    }
+
+                    // Soft edge blend seam merging outgoing and incoming slide edges seamlessly
+                    if (absPageOffset > 0.02f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            item.borderTint.copy(alpha = 0.22f * absPageOffset),
+                                            Color.Transparent,
+                                            nextItem.borderTint.copy(alpha = 0.28f * absPageOffset)
+                                        )
                                     )
                                 )
                         )
@@ -186,6 +269,43 @@ fun CinematicHeroShowcase(
                             )
                     )
                 }
+            }
+
+            // Synchronized blurred edge thumbnail overlay bleeding across the border frame during transitions
+            if (items.size > 1 && transitionPulse > 0.02f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(heroShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = if (rawOffset >= 0f) listOf(
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    nextItem.borderTint.copy(alpha = 0.30f * transitionPulse)
+                                ) else listOf(
+                                    nextItem.borderTint.copy(alpha = 0.30f * transitionPulse),
+                                    Color.Transparent,
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(heroShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to nextItem.borderTint.copy(alpha = 0.16f * transitionPulse),
+                                    0.14f to Color.Transparent,
+                                    0.86f to Color.Transparent,
+                                    1.0f to nextItem.borderTint.copy(alpha = 0.34f * transitionPulse)
+                                )
+                            )
+                        )
+                )
             }
 
             // Optional floating top-left badge (e.g., LIVE TV / MUSIC)
@@ -297,6 +417,7 @@ fun CinematicHeroShowcase(
                     }
                 }
             }
+        }
         }
 
         // 2) Centered metadata strip + Title & Badge + Synopsis beneath the curve

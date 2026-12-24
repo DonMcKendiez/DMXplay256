@@ -19,15 +19,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserAccountEntity::class,
         UserSubscriptionEntity::class,
         PaymentRecordEntity::class,
-        RewardAccessEntity::class
+        RewardAccessEntity::class,
+        DownloadTaskEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class MovieDatabase : RoomDatabase() {
     abstract fun movieDao(): MovieDao
     abstract fun musicDao(): MusicDao
     abstract fun subscriptionDao(): SubscriptionDao
+    abstract fun downloadTaskDao(): DownloadTaskDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -146,6 +148,36 @@ abstract class MovieDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `download_tasks` (
+                        `taskId` TEXT NOT NULL,
+                        `mediaType` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `album` TEXT NOT NULL,
+                        `posterUrl` TEXT NOT NULL,
+                        `streamUrl` TEXT NOT NULL,
+                        `cookies` TEXT NOT NULL,
+                        `subjectId` TEXT NOT NULL,
+                        `isTvShow` INTEGER NOT NULL,
+                        `targetQuality` TEXT NOT NULL,
+                        `filePathOrUri` TEXT NOT NULL,
+                        `partFilePath` TEXT NOT NULL,
+                        `downloadedBytes` INTEGER NOT NULL,
+                        `totalBytes` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `userPaused` INTEGER NOT NULL,
+                        `errorMessage` TEXT NOT NULL,
+                        `ownerUid` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`taskId`)
+                    )"""
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MovieDatabase? = null
 
@@ -156,7 +188,7 @@ abstract class MovieDatabase : RoomDatabase() {
                     MovieDatabase::class.java,
                     "moviebox_database"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

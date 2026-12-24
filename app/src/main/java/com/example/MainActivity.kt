@@ -116,6 +116,7 @@ class MainActivity : AppCompatActivity() {
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.parseColor("#060B16"))
         )
+        com.example.downloads.AutoResumeDownloadManager.initialize(applicationContext)
         setContent {
             MyApplicationTheme {
                 MovieBoxApp(viewModel = viewModel)

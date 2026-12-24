@@ -662,11 +662,17 @@ fun DownloadScreen(viewModel: MovieViewModel) {
     val activeDownloads = remember(viewModel.inAppDownloads, viewModel.activeDownloads) {
         (viewModel.inAppDownloads + viewModel.activeDownloads).distinctBy { it.id }
     }
+    val audioTasks by com.example.downloads.AutoResumeDownloadManager.audioTasks.collectAsState()
+    val offlineMusic by com.example.downloads.AutoResumeDownloadManager.offlineMusic.collectAsState()
+    val autoResumeNotice by com.example.downloads.AutoResumeDownloadManager.statusBanner.collectAsState()
     val isScanLoaded = viewModel.isDownloadScanLoaded
     val historyEntities by viewModel.historyList.collectAsState()
     val favoriteEntities by viewModel.favoritesList.collectAsState()
     var expandedShows by remember { mutableStateOf(setOf<String>()) }
     var playerPickerFile by remember { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(Unit) {
+        com.example.downloads.AutoResumeDownloadManager.refreshOfflineMusic(context)
+    }
 
     LaunchedEffect(hasPermission) {
         if (!hasPermission) {
@@ -756,13 +762,13 @@ fun DownloadScreen(viewModel: MovieViewModel) {
             .fillMaxSize()
             .background(ObsidianDark)
     ) {
-        if (!isScanLoaded && downloadedFiles.isEmpty() && activeDownloads.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (!isScanLoaded && downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = CinematicRed, modifier = Modifier.size(36.dp))
             }
-        } else if (downloadedFiles.isEmpty() && activeDownloads.isEmpty()) {
+        } else if (downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -780,24 +786,179 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Downloaded media will appear here.",
+                    text = "Downloaded movies & MP3 music will appear here.",
                     color = TextSecondary,
                     fontSize = 14.sp
                 )
             }
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Text(
-                    text = "My Downloads",
-                    color = TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(16.dp)
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "My Downloads",
+                            color = TextPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Auto-resumes on launch & reconnect",
+                            color = CyanAccent,
+                            fontSize = 12.sp
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            com.example.downloads.AutoResumeDownloadManager.resumePendingDownloads(context, "Manual resume")
+                        },
+                        modifier = Modifier.testTag("downloads_resume_all_btn")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Resume All", color = CyanAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                }
+                if (!autoResumeNotice.isNullOrBlank()) {
+                    Surface(
+                        color = ElectricBlue.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Sync, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = autoResumeNotice ?: "",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { com.example.downloads.AutoResumeDownloadManager.clearStatusBanner() }
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
                 androidx.compose.foundation.lazy.LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val activeAudioTasks = audioTasks.filter { it.status != com.example.data.local.DownloadTaskStatus.COMPLETED }
+                    if (activeAudioTasks.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Offline Music Queue (Music/DMXplay)",
+                                color = CyanAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(activeAudioTasks, key = { it.taskId }) { task ->
+                            val pct = if (task.totalBytes > 0L) ((task.downloadedBytes * 100L) / task.totalBytes).toInt().coerceIn(0, 100) else 0
+                            val isPausedByUser = task.userPaused || task.status == com.example.data.local.DownloadTaskStatus.PAUSED_USER
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(com.example.ui.theme.ObsidianCard, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(task.title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { pct / 100f },
+                                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                                        color = CyanAccent,
+                                        trackColor = ObsidianDark
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    val stLabel = when (task.status) {
+                                        com.example.data.local.DownloadTaskStatus.WAITING_NETWORK -> "Waiting for network"
+                                        com.example.data.local.DownloadTaskStatus.PAUSED_USER -> "Paused by user"
+                                        com.example.data.local.DownloadTaskStatus.FAILED -> "Auto-retry on reconnect"
+                                        else -> "Downloading $pct%"
+                                    }
+                                    Text(stLabel, color = if (isPausedByUser) Color(0xFFFBBF24) else TextSecondary, fontSize = 11.sp)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (isPausedByUser) {
+                                            com.example.downloads.AutoResumeDownloadManager.resumeAudioByUser(context, task.taskId)
+                                        } else {
+                                            com.example.downloads.AutoResumeDownloadManager.pauseAudioByUser(context, task.taskId)
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPausedByUser) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                        contentDescription = if (isPausedByUser) "Resume audio" else "Pause audio",
+                                        tint = if (isPausedByUser) Color(0xFF10B981) else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { com.example.downloads.AutoResumeDownloadManager.deleteTask(context, task.taskId) }
+                                ) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Cancel audio", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                    if (offlineMusic.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Offline Music (${offlineMusic.size}) • Music/DMXplay",
+                                color = CyanAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(offlineMusic, key = { it.id }) { track ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(com.example.ui.theme.ObsidianCard)
+                                    .clickable {
+                                        com.example.music.MusicPlayerController.playTrack(context, track, offlineMusic)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.OfflinePin, contentDescription = "Offline ready", tint = Color(0xFF10B981), modifier = Modifier.size(22.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(track.title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(track.artist, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play offline", tint = CyanAccent, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
                     if (activeDownloads.isNotEmpty()) {
                         item {
                             Text("Downloading...", color = CinematicRed, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
@@ -915,8 +1076,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                                 IconButton(
                                     onClick = {
                                         toggleDownloadPauseResume(context, viewModel, active, isPaused)
-                                    },
-                                    modifier = Modifier.size(32.dp)
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
@@ -929,8 +1089,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                                 IconButton(
                                     onClick = {
                                         viewModel.cancelAnyDownload(context, active)
-                                    },
-                                    modifier = Modifier.size(32.dp)
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,

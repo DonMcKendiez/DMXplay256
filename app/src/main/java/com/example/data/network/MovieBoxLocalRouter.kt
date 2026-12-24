@@ -51,9 +51,9 @@ class MovieBoxLocalRouter(private val context: Context) {
         })
         .dns(AppDohDns)
         .connectionPool(AppDohDns.registerConnectionPool(okhttp3.ConnectionPool(12, 5, TimeUnit.MINUTES)))
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(9, TimeUnit.SECONDS)
         .followRedirects(true)
         .retryOnConnectionFailure(true)
         .build()
@@ -1568,24 +1568,54 @@ class MovieBoxLocalRouter(private val context: Context) {
                         var data = responseMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
                         var streams = (data["streamList"] as? List<Map<String, Any?>> ?: data["streams"] as? List<Map<String, Any?>> ?: emptyList()).toMutableList()
 
-                        if (streams.isEmpty()) {
+                        if (streams.isEmpty() || streams.none { st ->
+                                val u = st["url"]?.toString() ?: ""
+                                u.isNotEmpty() && !isMovieBoxTrapUrl(u)
+                            }) {
                             val fallbackEndpoints = listOf(
                                 "/wefeed-mobile-bff/subject-api/play-info",
                                 "/wefeed-h5-bff/web/subject/play"
                             )
-                            for (fbEndpoint in fallbackEndpoints) {
-                                val fbRaw = makeOfficialRequest("GET", fbEndpoint, params)
-                                if (fbRaw.isBlank()) continue
-                                val fbMap = parseJsonToMap(fbRaw)
-                                val fbData = fbMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
-                                val fbStreams = (fbData["streamList"] as? List<Map<String, Any?>> ?: fbData["streams"] as? List<Map<String, Any?>> ?: emptyList())
-                                if (fbStreams.isNotEmpty()) {
+                            val fallbackFutures = fallbackEndpoints.map { fbEndpoint ->
+                                java.util.concurrent.CompletableFuture.supplyAsync({
+                                    try {
+                                        val fbRaw = makeOfficialRequest("GET", fbEndpoint, params)
+                                        if (fbRaw.isBlank()) return@supplyAsync null
+                                        val fbMap = parseJsonToMap(fbRaw)
+                                        val fbData = fbMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
+                                        val fbStreams = (fbData["streamList"] as? List<Map<String, Any?>> ?: fbData["streams"] as? List<Map<String, Any?>> ?: emptyList())
+                                        if (fbStreams.isNotEmpty()) {
+                                            listOf(fbEndpoint, fbRaw, fbMap, fbData, fbStreams)
+                                        } else null
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                }, searchExecutor)
+                            }
+                            for (future in fallbackFutures) {
+                                val res = try {
+                                    future.get(7, java.util.concurrent.TimeUnit.SECONDS)
+                                } catch (_: Exception) { null } ?: continue
+                                @Suppress("UNCHECKED_CAST")
+                                val fbEndpoint = res[0] as String
+                                val fbRaw = res[1] as String
+                                @Suppress("UNCHECKED_CAST")
+                                val fbMap = res[2] as Map<String, Any?>
+                                @Suppress("UNCHECKED_CAST")
+                                val fbData = res[3] as Map<String, Any?>
+                                @Suppress("UNCHECKED_CAST")
+                                val fbStreams = res[4] as List<Map<String, Any?>>
+                                val hasReal = fbStreams.any { st ->
+                                    val u = st["url"]?.toString() ?: ""
+                                    u.isNotEmpty() && !isMovieBoxTrapUrl(u)
+                                }
+                                if (hasReal || streams.isEmpty()) {
                                     rawResponse = fbRaw
                                     responseMap = fbMap
                                     data = fbData
                                     streams = fbStreams.toMutableList()
-                                    Log.i("LocalMovieBoxServer", "Resolved ${streams.size} streams via fallback $fbEndpoint")
-                                    break
+                                    Log.i("LocalMovieBoxServer", "Resolved ${streams.size} streams via parallel fallback $fbEndpoint")
+                                    if (hasReal) break
                                 }
                             }
                         }

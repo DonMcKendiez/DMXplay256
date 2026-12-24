@@ -71,11 +71,12 @@ class MovieBoxTokenSigner(
 
         private val RETRY_STATUS_CODES = setOf(403, 404, 405, 406, 407, 408, 429, 500, 502, 503, 504)
         private const val BOOTSTRAP_RETRY_COOLDOWN_MS = 30_000L
-        private const val HOST_CIRCUIT_BREAKER_MS = 45_000L
+        private const val HOST_CIRCUIT_BREAKER_MS = 30_000L
         private const val MAX_MEM_CACHE_ENTRIES = 256
         private const val MAX_DISK_ENTRY_CHARS = 65_536
-        private const val SHORT_CACHE_TTL_MS = 120_000L
+        private const val SHORT_CACHE_TTL_MS = 90_000L
         private const val LONG_CACHE_TTL_MS = 600_000L
+        private const val HEDGE_DELAY_MS = 900L
 
         @Volatile
         private var activeHostUrl: String? = null
@@ -83,6 +84,9 @@ class MovieBoxTokenSigner(
         private val lastBootstrapFailureMs = ConcurrentHashMap<String, Long>()
         private val hostFailureUntilMs = ConcurrentHashMap<String, Long>()
         private val inFlightRequests = ConcurrentHashMap<String, CompletableFuture<String>>()
+        private val hedgeExecutor = java.util.concurrent.Executors.newCachedThreadPool { r ->
+            Thread(r, "mb-hedge-worker").apply { isDaemon = true }
+        }
     }
 
     private fun getOrCreateDeviceProfile(prefs: SharedPreferences): DeviceProfile {
@@ -444,15 +448,22 @@ class MovieBoxTokenSigner(
             }
         }
 
-        for (baseUrl in orderedHosts) {
-            if (hasHealthyHost && (hostFailureUntilMs[baseUrl] ?: 0L) > nowCheckMs) {
-                continue
-            }
+        val healthyHosts = if (hasHealthyHost) {
+            orderedHosts.filter { (hostFailureUntilMs[it] ?: 0L) <= nowCheckMs }
+        } else {
+            orderedHosts
+        }
+        val raceBatch = healthyHosts.take(3)
+        val remainingHosts = healthyHosts.drop(3)
 
-            try {
+        fun executeOnHost(baseUrl: String): Triple<String, Int, String> {
+            val activeCallRef = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+            return try {
                 var responseCode = 0
                 var resBody = ""
-                okHttpClient.newCall(buildSignedRequest(baseUrl, endpoint)).execute().use { response ->
+                val call = okHttpClient.newCall(buildSignedRequest(baseUrl, endpoint))
+                activeCallRef.set(call)
+                call.execute().use { response ->
                     responseCode = response.code
                     resBody = response.body?.string() ?: ""
                     captureXUserHeader(response)
@@ -460,7 +471,9 @@ class MovieBoxTokenSigner(
 
                 // Smart Path Healing from DonMcKendiez/2moviebox-internal-api on HTTP 404
                 if (healedAltEndpoint != null && (responseCode == 404 || resBody.contains("404 page not found"))) {
-                    okHttpClient.newCall(buildSignedRequest(baseUrl, healedAltEndpoint)).execute().use { altResp ->
+                    val altCall = okHttpClient.newCall(buildSignedRequest(baseUrl, healedAltEndpoint))
+                    activeCallRef.set(altCall)
+                    altCall.execute().use { altResp ->
                         val altBody = altResp.body?.string() ?: ""
                         if (altResp.code !in RETRY_STATUS_CODES && altBody.isNotBlank()) {
                             responseCode = altResp.code
@@ -469,26 +482,96 @@ class MovieBoxTokenSigner(
                         }
                     }
                 }
+                Triple(baseUrl, responseCode, resBody)
+            } catch (e: Exception) {
+                Triple(baseUrl, 0, "")
+            }
+        }
 
-                lastResponseCode = responseCode
-                if (resBody.isNotBlank()) {
-                    finalResBody = resBody
+        // Hedged race: fire primary immediately; if slow (>900ms) or failing, hedge up to 2 backup mirrors in parallel.
+        var raceWon = false
+        if (raceBatch.isNotEmpty()) {
+            val doneLatch = java.util.concurrent.CountDownLatch(raceBatch.size)
+            val winningTriple = java.util.concurrent.atomic.AtomicReference<Triple<String, Int, String>?>(null)
+            val lastSeenBody = java.util.concurrent.atomic.AtomicReference("")
+            val lastSeenCode = java.util.concurrent.atomic.AtomicInteger(0)
+            val startedCount = java.util.concurrent.atomic.AtomicInteger(0)
+            val firstDone = java.util.concurrent.CountDownLatch(1)
+
+            fun launchHost(host: String) {
+                startedCount.incrementAndGet()
+                hedgeExecutor.execute {
+                    val res = executeOnHost(host)
+                    val (bUrl, code, body) = res
+                    if (body.isNotBlank()) lastSeenBody.set(body)
+                    if (code != 0) lastSeenCode.set(code)
+                    if (code !in RETRY_STATUS_CODES && code != 0 && body.isNotBlank()) {
+                        if (winningTriple.compareAndSet(null, res)) {
+                            activeHostUrl = bUrl
+                            MovieBoxClientConfig.promoteFastestHost(bUrl)
+                            hostFailureUntilMs.remove(bUrl)
+                        }
+                        firstDone.countDown()
+                    } else {
+                        hostFailureUntilMs[bUrl] = System.currentTimeMillis() + HOST_CIRCUIT_BREAKER_MS
+                        val reason = if (code == 0) "network error" else if (body.isBlank()) "empty body (HTTP $code)" else "HTTP $code"
+                        Log.w("MovieBoxTokenSigner", "Host $bUrl returned $reason, failing over...")
+                    }
+                    doneLatch.countDown()
+                    if (doneLatch.count == 0L) firstDone.countDown()
                 }
+            }
 
-                if (lastResponseCode !in RETRY_STATUS_CODES && resBody.isNotBlank()) {
+            // Launch primary immediately
+            launchHost(raceBatch[0])
+            if (raceBatch.size > 1) {
+                val primaryReady = try {
+                    firstDone.await(HEDGE_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) { false }
+                if (!primaryReady && winningTriple.get() == null) {
+                    // Primary either slow or failed: fire backup mirrors concurrently
+                    for (i in 1 until raceBatch.size) {
+                        launchHost(raceBatch[i])
+                    }
+                } else {
+                    // Primary succeeded or finished early; count unstarted backups down
+                    val unstarted = raceBatch.size - startedCount.get()
+                    repeat(unstarted) { doneLatch.countDown() }
+                }
+            }
+            if (winningTriple.get() == null) {
+                try {
+                    val waitMs = if (isVisitorLoginEndpoint) 8_000L else 9_500L
+                    val winnerArrived = firstDone.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    if (!winnerArrived && doneLatch.count > 0L) {
+                        doneLatch.await(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    }
+                } catch (_: InterruptedException) {}
+            }
+
+            val win = winningTriple.get()
+            if (win != null) {
+                lastResponseCode = win.second
+                finalResBody = win.third
+                raceWon = true
+            } else {
+                lastResponseCode = lastSeenCode.get()
+                if (lastSeenBody.get().isNotBlank()) finalResBody = lastSeenBody.get()
+            }
+        }
+
+        if (!raceWon) {
+            for (baseUrl in remainingHosts) {
+                val (_, code, body) = executeOnHost(baseUrl)
+                lastResponseCode = code
+                if (body.isNotBlank()) finalResBody = body
+                if (code !in RETRY_STATUS_CODES && code != 0 && body.isNotBlank()) {
                     activeHostUrl = baseUrl
                     MovieBoxClientConfig.promoteFastestHost(baseUrl)
                     hostFailureUntilMs.remove(baseUrl)
                     break
                 }
-                if (lastResponseCode in RETRY_STATUS_CODES || resBody.isBlank()) {
-                    hostFailureUntilMs[baseUrl] = System.currentTimeMillis() + HOST_CIRCUIT_BREAKER_MS
-                }
-                val reason = if (resBody.isBlank()) "empty body (HTTP $lastResponseCode)" else "HTTP $lastResponseCode"
-                Log.w("MovieBoxTokenSigner", "Host $baseUrl returned $reason, failing over...")
-            } catch (e: Exception) {
                 hostFailureUntilMs[baseUrl] = System.currentTimeMillis() + HOST_CIRCUIT_BREAKER_MS
-                Log.w("MovieBoxTokenSigner", "Host $baseUrl failed (${e.message}), failing over...")
             }
         }
 

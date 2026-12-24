@@ -749,20 +749,138 @@ class MovieRepository(
         }
     }
 
+    private val imdbOriginalsMap = java.util.concurrent.ConcurrentHashMap<String, MovieSubject>()
+    private val imdbResolvedIdMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun isImdbSubject(subjectId: String): Boolean {
+        return com.example.data.network.ImdbSearchClient.isImdbSubject(subjectId)
+    }
+
+    private fun normalizeTitleForMatch(raw: String): String {
+        return raw.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun pickBestTitleMatch(targetTitle: String, targetYear: String?, candidates: List<MovieSubject>): MovieSubject? {
+        if (candidates.isEmpty()) return null
+        val normTarget = normalizeTitleForMatch(targetTitle)
+        return candidates.maxByOrNull { c ->
+            val normCand = normalizeTitleForMatch(c.name)
+            var score = 0
+            if (normCand == normTarget) score += 100
+            else if (normCand.startsWith(normTarget) || normTarget.startsWith(normCand)) score += 60
+            else if (normCand.contains(normTarget) || normTarget.contains(normCand)) score += 35
+            if (!targetYear.isNullOrBlank() && c.year?.startsWith(targetYear.take(4)) == true) score += 25
+            if (c.poster.isNotBlank()) score += 5
+            score
+        }?.takeIf { best ->
+            val normCand = normalizeTitleForMatch(best.name)
+            normCand == normTarget || normCand.contains(normTarget) || normTarget.contains(normCand)
+        }
+    }
+
+    private suspend fun resolveStreamSubjectByTitle(
+        title: String,
+        year: String?,
+        isTv: Boolean,
+        preferMovieBox: Boolean = true
+    ): Pair<String, MovieSubject>? {
+        val clean = title.trim()
+        if (clean.isBlank()) return null
+
+        // 1. MovieBox first (proven default stream engine)
+        if (preferMovieBox) {
+            try {
+                val mbResp = api.search(clean, 1, 15)
+                val mbItems = mbResp.data?.let { if (it.items.isNotEmpty()) it.items else it.list }.orEmpty()
+                val match = pickBestTitleMatch(clean, year, mbItems.filter { it.isTvShow == isTv }.ifEmpty { mbItems })
+                if (match != null) return "moviebox" to match
+            } catch (_: Exception) {}
+        }
+
+        // 2. Castle fallback
+        try {
+            val castleItems = CastleNetworkClient.search(clean, 1)
+            val match = pickBestTitleMatch(clean, year, castleItems)
+            if (match != null) return "castle" to match
+        } catch (_: Exception) {}
+
+        // 3. MXPlayer fallback
+        try {
+            val mxItems = MxPlayerNetworkClient.search(clean)
+            val match = pickBestTitleMatch(clean, year, mxItems)
+            if (match != null) return "mxplayer" to match
+        } catch (_: Exception) {}
+
+        // 4. AniFam fallback (especially helpful for anime titles)
+        try {
+            val aniItems = aniFamApi.search(clean, 1).data.map { it.toMovieSubject() }
+            val match = pickBestTitleMatch(clean, year, aniItems)
+            if (match != null) return "anifam" to match
+        } catch (_: Exception) {}
+
+        return null
+    }
+
+    private fun hasUsableStreams(info: PlayInfo): Boolean {
+        return info.streamList.any {
+            com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url)
+        }
+    }
+
+    private suspend fun tryFallbackProvidersForPlayInfo(
+        targetSubject: MovieSubject?,
+        season: Int,
+        episode: Int,
+        quality: String
+    ): PlayInfo {
+        val title = targetSubject?.name?.trim().orEmpty()
+        if (title.isBlank()) return PlayInfo()
+
+        val year = targetSubject?.year
+        // Castle fallback
+        try {
+            val castleMatch = pickBestTitleMatch(title, year, CastleNetworkClient.search(title, 1))
+            if (castleMatch != null) {
+                val info = CastleNetworkClient.getPlayInfo(castleMatch.id, episode, season, null)
+                if (hasUsableStreams(info)) return info.copy(subTitleList = deduplicateSubtitles(info.subTitleList))
+            }
+        } catch (_: Exception) {}
+
+        // MXPlayer fallback
+        try {
+            val mxMatch = pickBestTitleMatch(title, year, MxPlayerNetworkClient.search(title))
+            if (mxMatch != null) {
+                val info = MxPlayerNetworkClient.getPlayInfo(mxMatch.id, episode, season)
+                if (hasUsableStreams(info)) return info.copy(subTitleList = deduplicateSubtitles(info.subTitleList))
+            }
+        } catch (_: Exception) {}
+
+        // AniFam fallback for anime titles
+        try {
+            val aniMatch = pickBestTitleMatch(title, year, aniFamApi.search(title, 1).data.map { it.toMovieSubject() })
+            if (aniMatch != null) {
+                val info = getPlayInfo(aniMatch.id, season, episode, quality, null)
+                if (hasUsableStreams(info)) return info
+            }
+        } catch (_: Exception) {}
+
+        return PlayInfo()
+    }
+
     private fun isPikaShowSubject(subjectId: String): Boolean {
         return subjectId.startsWith("pikashow_")
     }
 
     private fun isCastleSubject(subjectId: String): Boolean {
-        return subjectId.startsWith("castle_") || (isCastle && !subjectId.startsWith("anifam_") && !subjectId.startsWith("mxplayer_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
+        return subjectId.startsWith("castle_") || (isCastle && !isImdbSubject(subjectId) && !subjectId.startsWith("anifam_") && !subjectId.startsWith("mxplayer_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
     }
 
     private fun isAniFamSubject(subjectId: String): Boolean {
-        return subjectId.startsWith("anifam_") || (isAniFam && !subjectId.startsWith("castle_") && !subjectId.startsWith("mxplayer_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
+        return subjectId.startsWith("anifam_") || (isAniFam && !isImdbSubject(subjectId) && !subjectId.startsWith("castle_") && !subjectId.startsWith("mxplayer_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
     }
 
     private fun isMxPlayerSubject(subjectId: String): Boolean {
-        return subjectId.startsWith("mxplayer_") || (isMxPlayer && !subjectId.startsWith("castle_") && !subjectId.startsWith("anifam_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
+        return subjectId.startsWith("mxplayer_") || (isMxPlayer && !isImdbSubject(subjectId) && !subjectId.startsWith("castle_") && !subjectId.startsWith("anifam_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
     }
 
     private fun parseAniFamId(subjectId: String): Int? {
@@ -771,7 +889,43 @@ class MovieRepository(
 
     suspend fun getDetail(subjectId: String): MovieSubject? = withContext(Dispatchers.IO) {
         val cached = detailCache[subjectId]
-        if (cached != null) return@withContext cached
+        if (cached != null && !isImdbSubject(subjectId)) return@withContext cached
+
+        if (isImdbSubject(subjectId)) {
+            val orig = imdbOriginalsMap[subjectId] ?: cached
+            if (orig != null) {
+                val resolvedPair = imdbResolvedIdMap[subjectId]?.let { cachedId ->
+                    Pair("cached", MovieSubject(id = cachedId, name = orig.name, poster = orig.poster, isTvShow = orig.isTvShow))
+                } ?: resolveStreamSubjectByTitle(orig.name, orig.year, orig.isTvShow, preferMovieBox = true)
+
+                if (resolvedPair != null) {
+                    val realId = resolvedPair.second.id
+                    imdbResolvedIdMap[subjectId] = realId
+                    val providerDetail = try { getDetail(realId) } catch (_: Exception) { null }
+                    if (providerDetail != null) {
+                        val merged = providerDetail.copy(
+                            id = providerDetail.id,
+                            poster = providerDetail.poster.ifBlank { orig.poster },
+                            backdrop = providerDetail.backdrop?.takeIf { it.isNotBlank() } ?: orig.backdrop ?: orig.poster,
+                            year = providerDetail.year ?: orig.year,
+                            cast = providerDetail.cast.ifEmpty { orig.cast }
+                        )
+                        detailCache[subjectId] = merged
+                        detailCache[merged.id] = merged
+                        return@withContext merged
+                    }
+                    val basic = resolvedPair.second.copy(
+                        poster = resolvedPair.second.poster.ifBlank { orig.poster },
+                        year = resolvedPair.second.year ?: orig.year,
+                        cast = orig.cast
+                    )
+                    detailCache[subjectId] = basic
+                    return@withContext basic
+                }
+                return@withContext orig
+            }
+            return@withContext cached
+        }
 
         if (isPikaShowSubject(subjectId)) {
             val res = com.example.data.network.PikaShowNetworkClient.getDetail(subjectId)
@@ -1088,12 +1242,35 @@ class MovieRepository(
             } catch (e: Exception) {
                 PlayInfo()
             }
+        } else if (isImdbSubject(subjectId)) {
+            val orig = imdbOriginalsMap[subjectId] ?: detailCache[subjectId]
+            val mappedId = imdbResolvedIdMap[subjectId] ?: run {
+                val found = orig?.let { resolveStreamSubjectByTitle(it.name, it.year, it.isTvShow, preferMovieBox = true) }
+                found?.second?.id?.also { imdbResolvedIdMap[subjectId] = it }
+            }
+            if (mappedId != null && !isImdbSubject(mappedId)) {
+                val primaryInfo = getPlayInfo(mappedId, season, episode, quality, resourceId)
+                if (hasUsableStreams(primaryInfo)) {
+                    primaryInfo
+                } else {
+                    tryFallbackProvidersForPlayInfo(orig, season, episode, quality)
+                }
+            } else {
+                tryFallbackProvidersForPlayInfo(orig, season, episode, quality)
+            }
         } else {
-            try {
+            // MovieBox default API with automatic fallback to Castle -> MXPlayer -> AniFam on empty/trap results
+            val primaryInfo = try {
                 val rawInfo = api.playInfo(subjectId, season, episode, quality, resourceId)
                 rawInfo.copy(subTitleList = deduplicateSubtitles(rawInfo.subTitleList))
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 PlayInfo(emptyList(), emptyList())
+            }
+            if (hasUsableStreams(primaryInfo)) {
+                primaryInfo
+            } else {
+                val fb = tryFallbackProvidersForPlayInfo(detailCache[subjectId], season, episode, quality)
+                if (hasUsableStreams(fb)) fb else primaryInfo
             }
         }
     }
@@ -1142,6 +1319,21 @@ class MovieRepository(
                 emptyList()
             }
         } else {
+            // IMDb-first discovery on page 1; MovieBox/provider fallback if IMDb returns empty or paginating
+            if (page <= 1) {
+                val imdbItems = try {
+                    com.example.data.network.ImdbSearchClient.searchTitles(cleanQuery)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (imdbItems.isNotEmpty()) {
+                    imdbItems.forEach { item ->
+                        imdbOriginalsMap[item.id] = item
+                        detailCache[item.id] = item
+                    }
+                    return@withContext imdbItems
+                }
+            }
             try {
                 val response = retryWithBackoff { api.search(cleanQuery, page, 30) }
                 val items = response.data?.let { data ->
@@ -1176,6 +1368,17 @@ class MovieRepository(
     suspend fun getSearchSuggestions(query: String? = null): List<String> = withContext(Dispatchers.IO) {
         val cleanQuery = query?.trim()
         if (!cleanQuery.isNullOrEmpty()) {
+            // IMDb-first suggestions for instant autocomplete
+            if (!isAniFam) {
+                val imdbSuggestions = try {
+                    com.example.data.network.ImdbSearchClient.searchSuggestions(cleanQuery)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (imdbSuggestions.isNotEmpty()) {
+                    return@withContext imdbSuggestions
+                }
+            }
             val tmdbSuggestions = try {
                 com.example.data.network.TmdbOttService.searchSuggestions(cleanQuery, animeOnly = isAniFam)
             } catch (_: Exception) {

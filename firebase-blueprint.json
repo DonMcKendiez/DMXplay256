@@ -102,6 +102,121 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
       },
       "required": ["ownerUid", "senderUid", "senderRole", "ciphertext", "iv", "keyFingerprint", "createdAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public identity card used for @mention autocomplete, fan groups, and starting DMs without exposing emails or billing data.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "handle": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "tierLabel": { "type": "string", "enum": ["FREE", "PREMIUM", "LIFETIME"] },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "handle", "displayName", "tierLabel", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Metadata for public fan rooms, invite-only WhatsApp-style groups, and private 1-to-1 DMs.",
+      "type": "object",
+      "properties": {
+        "roomType": { "type": "string", "enum": ["PUBLIC", "GROUP", "DM"] },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "iconEmoji": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "inviteCode": { "type": "string" },
+        "passphraseLocked": { "type": "boolean" },
+        "autoKeyB64": { "type": "string", "description": "Optional per-chat AES-256 key when passphraseLocked is false. Strictly omitted when locked." },
+        "keyFingerprint": { "type": "string" },
+        "lastSenderName": { "type": "string" },
+        "lastPreview": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["roomType", "name", "ownerUid", "memberUids", "passphraseLocked", "keyFingerprint", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "AES-256-GCM encrypted message inside a public room, group, or private DM, supporting @mentions, stickers, links, and compressed photo thumbnails.",
+      "type": "object",
+      "properties": {
+        "roomType": { "type": "string", "enum": ["PUBLIC", "GROUP", "DM"] },
+        "memberUids": { "type": "array" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderHandle": { "type": "string" },
+        "senderPhoto": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["TEXT", "PHOTO", "STICKER", "LINK"] },
+        "ciphertext": { "type": "string" },
+        "iv": { "type": "string" },
+        "keyFingerprint": { "type": "string" },
+        "encryptionMode": { "type": "string", "enum": ["AUTO_AES", "LOCKED_PBKDF2"] },
+        "replyToId": { "type": "string" },
+        "replyPreview": { "type": "string" },
+        "mentionedUids": { "type": "array" },
+        "stickerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["roomType", "memberUids", "senderUid", "senderName", "senderHandle", "messageType", "ciphertext", "iv", "keyFingerprint", "encryptionMode", "mentionedUids", "createdAt"]
+    },
+    "ChatReaction": {
+      "title": "ChatReaction",
+      "description": "Single-user emoji reaction keyed by sender UID on a chat message.",
+      "type": "object",
+      "properties": {
+        "roomType": { "type": "string", "enum": ["PUBLIC", "GROUP", "DM"] },
+        "memberUids": { "type": "array" },
+        "senderUid": { "type": "string" },
+        "emoji": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["roomType", "memberUids", "senderUid", "emoji", "updatedAt"]
+    },
+    "ChatAlert": {
+      "title": "ChatAlert",
+      "description": "Recipient-only alert for @mentions in chat, @mentions in ratings, direct messages, replies, and group invites.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "fromHandle": { "type": "string" },
+        "alertType": { "type": "string", "enum": ["MENTION", "RATING_MENTION", "DM", "GROUP_INVITE", "REPLY"] },
+        "roomId": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "title": { "type": "string" },
+        "preview": { "type": "string" },
+        "readState": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["fromUid", "fromName", "alertType", "title", "preview", "readState", "createdAt"]
+    },
+    "PromoCampaign": {
+      "title": "PromoCampaign",
+      "description": "Public promotional campaign card, hero slide, dismissible banner, or special-offer modal managed by the support admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "badge": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "placement": { "type": "string", "enum": ["HERO", "BANNER", "MODAL", "ALL"] },
+        "priority": { "type": "integer" },
+        "ctaLabel": { "type": "string" },
+        "ctaTarget": { "type": "string" },
+        "promoCode": { "type": "string" },
+        "active": { "type": "boolean" },
+        "platform": { "type": "string", "enum": ["all", "android", "web"] },
+        "startsAtMillis": { "type": "integer" },
+        "endsAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["title", "subtitle", "badge", "placement", "priority", "ctaLabel", "ctaTarget", "active", "platform", "updatedAt"]
     }
   },
   "firestore": {
@@ -121,6 +236,10 @@
       "schema": { "$ref": "#/entities/PaymentRecord" },
       "description": "Immutable UGX subscription payment records."
     },
+    "/users/{userId}/chatAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ChatAlert" },
+      "description": "Strictly owner-readable alerts for @mentions, rating tags, DMs, replies, and group invites."
+    },
     "/encryptedThreads/{threadId}": {
       "schema": { "$ref": "#/entities/EncryptedThread" },
       "description": "Metadata for individual E2EE support threads between users and DMXplay support."
@@ -128,6 +247,26 @@
     "/encryptedThreads/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/EncryptedMessage" },
       "description": "AES-256-GCM encrypted messages within a support thread."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII user handle directory for chat discovery, @mentions, and DMs."
+    },
+    "/chatRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Public fan rooms, invite-only groups, and private 1-to-1 DMs."
+    },
+    "/chatRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Encrypted messages within a chat room."
+    },
+    "/chatRooms/{roomId}/messages/{messageId}/reactions/{reactorUid}": {
+      "schema": { "$ref": "#/entities/ChatReaction" },
+      "description": "Per-user emoji reaction on a chat message."
+    },
+    "/promos/{promoId}": {
+      "schema": { "$ref": "#/entities/PromoCampaign" },
+      "description": "Public promotional campaigns synced across Android and web, writable only by the verified support admin."
     }
   }
 }

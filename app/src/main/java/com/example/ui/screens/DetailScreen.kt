@@ -355,13 +355,28 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                         fontSize = 13.5.sp
                                     )
                                 }
+                                val cardIsUpcoming = remember(subject.id, subject.releaseDate, subject.year, subject.releaseStatus) {
+                                    com.example.util.ReleaseStateHelper.isFutureRelease(
+                                        releaseDate = subject.releaseDate,
+                                        year = subject.year,
+                                        releaseStatus = subject.releaseStatus
+                                    )
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (viewModel.isPaidPremium) CyanAccent.copy(alpha = 0.2f) else ElectricBlue.copy(alpha = 0.22f),
-                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
+                                    color = when {
+                                        cardIsUpcoming -> CyanAccent.copy(alpha = 0.22f)
+                                        viewModel.isPaidPremium -> CyanAccent.copy(alpha = 0.2f)
+                                        else -> ElectricBlue.copy(alpha = 0.22f)
+                                    },
+                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = if (cardIsUpcoming) 0.7f else 0.45f))
                                 ) {
                                     Text(
-                                        text = if (viewModel.isPaidPremium) "AD-FREE HD" else "FREE TO WATCH",
+                                        text = when {
+                                            cardIsUpcoming -> "COMING SOON"
+                                            viewModel.isPaidPremium -> "AD-FREE HD"
+                                            else -> "FREE TO WATCH"
+                                        },
                                         color = CyanAccent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
@@ -375,60 +390,108 @@ fun DetailScreen(viewModel: MovieViewModel) {
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // 3. ANIMA-style Primary Pill CTA + Circular Action Buttons
+                    val isUpcomingRelease = remember(subject.id, subject.releaseDate, subject.year, subject.releaseStatus, subject.trailerUrl) {
+                        com.example.util.ReleaseStateHelper.isFutureRelease(
+                            releaseDate = subject.releaseDate,
+                            year = subject.year,
+                            releaseStatus = subject.releaseStatus
+                        )
+                    }
+                    val hasPlayableTrailer = subject.trailerUrl.startsWith("http", ignoreCase = true)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
-                            onClick = {
-                                if ((viewModel.isCastle || viewModel.isAniFam) && !viewModel.refreshPremiumUnlockStatus()) {
-                                    viewModel.showSupportDialog = true
-                                } else if (!subject.isTvShow) {
-                                    viewModel.selectMovieDirect()
-                                } else {
-                                    viewModel.episodesList.firstOrNull()?.let { viewModel.selectEpisode(it) }
-                                }
-                            },
-                            shape = RoundedCornerShape(28.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF060B16)
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .testTag("play_movie_button")
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Watch Now")
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (subject.isTvShow) "WATCH EP 1" else "WATCH NOW",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
-                                letterSpacing = 0.6.sp
+                        if (isUpcomingRelease) {
+                            val releaseLabel = com.example.util.ReleaseStateHelper.formatReleaseDateLabel(
+                                subject.releaseDate,
+                                subject.year
                             )
-                        }
-
-                        if (!subject.isTvShow) {
-                            Surface(
+                            Button(
+                                onClick = {
+                                    if (hasPlayableTrailer) {
+                                        viewModel.openTrailerPlayer(subject, subject.trailerUrl)
+                                    }
+                                },
+                                enabled = hasPlayableTrailer,
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CyanAccent,
+                                    contentColor = Color(0xFF060B16),
+                                    disabledContainerColor = SapphireElevated,
+                                    disabledContentColor = TextSecondary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .testTag("watch_trailer_button")
+                            ) {
+                                Icon(
+                                    if (hasPlayableTrailer) Icons.Filled.PlayCircle else Icons.Filled.Schedule,
+                                    contentDescription = if (hasPlayableTrailer) "Watch Trailer" else "Coming Soon"
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (hasPlayableTrailer) "WATCH TRAILER" else releaseLabel.uppercase(),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.5.sp,
+                                    letterSpacing = 0.5.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Button(
                                 onClick = {
                                     if ((viewModel.isCastle || viewModel.isAniFam) && !viewModel.refreshPremiumUnlockStatus()) {
                                         viewModel.showSupportDialog = true
+                                    } else if (!subject.isTvShow) {
+                                        viewModel.selectMovieDirect()
                                     } else {
-                                        showMovieDownloadQualitySheet = true
-                                        viewModel.fetchMovieDownloadQualities(subject)
+                                        viewModel.episodesList.firstOrNull()?.let { viewModel.selectEpisode(it) }
                                     }
                                 },
-                                shape = CircleShape,
-                                color = SapphireElevated,
-                                border = BorderStroke(1.dp, BorderGlow),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color(0xFF060B16)
+                                ),
                                 modifier = Modifier
-                                    .size(52.dp)
-                                    .testTag("download_movie_button")
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .testTag("play_movie_button")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = TextPrimary)
+                                Icon(Icons.Filled.PlayArrow, contentDescription = "Watch Now")
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (subject.isTvShow) "WATCH EP 1" else "WATCH NOW",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 0.6.sp
+                                )
+                            }
+
+                            if (!subject.isTvShow) {
+                                Surface(
+                                    onClick = {
+                                        if ((viewModel.isCastle || viewModel.isAniFam) && !viewModel.refreshPremiumUnlockStatus()) {
+                                            viewModel.showSupportDialog = true
+                                        } else {
+                                            showMovieDownloadQualitySheet = true
+                                            viewModel.fetchMovieDownloadQualities(subject)
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = SapphireElevated,
+                                    border = BorderStroke(1.dp, BorderGlow),
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .testTag("download_movie_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.Download, contentDescription = "Download", tint = TextPrimary)
+                                    }
                                 }
                             }
                         }
@@ -766,21 +829,28 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                IconButton(
-                                    onClick = {
-                                        if ((viewModel.isCastle || viewModel.isAniFam) && !viewModel.refreshPremiumUnlockStatus()) {
-                                            viewModel.showSupportDialog = true
-                                        } else {
-                                            episodeForDownload = ep
-                                            viewModel.fetchEpisodeDownloadQualities(subject, ep)
+                                val epIsUpcoming = com.example.util.ReleaseStateHelper.isFutureRelease(
+                                    releaseDate = subject.releaseDate,
+                                    year = subject.year,
+                                    releaseStatus = subject.releaseStatus
+                                )
+                                if (!epIsUpcoming) {
+                                    IconButton(
+                                        onClick = {
+                                            if ((viewModel.isCastle || viewModel.isAniFam) && !viewModel.refreshPremiumUnlockStatus()) {
+                                                viewModel.showSupportDialog = true
+                                            } else {
+                                                episodeForDownload = ep
+                                                viewModel.fetchEpisodeDownloadQualities(subject, ep)
+                                            }
                                         }
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Download,
+                                            contentDescription = "Download Episode",
+                                            tint = TextPrimary
+                                        )
                                     }
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Download,
-                                        contentDescription = "Download Episode",
-                                        tint = TextPrimary
-                                    )
                                 }
                                 Box(
                                     contentAlignment = Alignment.Center,

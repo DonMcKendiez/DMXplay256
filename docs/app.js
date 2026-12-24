@@ -16,119 +16,14 @@
 
   var isAndroidDevice = /android/i.test(navigator.userAgent || "");
 
-  var CATALOG = [
-    {
-      id: "spring",
-      title: "Spring",
-      type: "animation",
-      year: "2024",
-      duration: "8m",
-      rating: 4.9,
-      badge: "4K",
-      genres: ["Animation", "Fantasy", "Adventure"],
-      desc: "A young shepherd and her loyal dog confront ancient spirits to guide the turning of the seasons across a breathtaking misty valley.",
-      poster: "https://peach.blender.org/wp-content/uploads/title_anouncement.jpg?x11217",
-      streamUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-      cast: [
-        { name: "Andy Goralczyk", role: "Director", bio: "Director and visual artist crafting atmospheric animated worlds.", img: "https://peach.blender.org/wp-content/uploads/title_anouncement.jpg?x11217" },
-        { name: "Ton Roosendaal", role: "Producer", bio: "Producer of open-cinema animated short films and series.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/480px-Big_buck_bunny_poster_big.jpg" }
-      ],
-      sizes: { p360: "48 MB", p460: "74 MB", p720: "190 MB", p1080: "420 MB", p2160: "1.15 GB" }
-    },
-    {
-      id: "sintel",
-      title: "Sintel",
-      type: "movie",
-      year: "2024",
-      duration: "15m",
-      rating: 4.8,
-      badge: "HD",
-      genres: ["Fantasy", "Action", "Drama"],
-      desc: "A lone wanderer crosses harsh peaks and sunken temples searching for the baby dragon she raised and lost.",
-      poster: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Sintel_poster.jpg/640px-Sintel_poster.jpg",
-      streamUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
-      cast: [
-        { name: "Halina Reijn", role: "Voice of Sintel", bio: "Acclaimed stage and screen performer.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Sintel_poster.jpg/640px-Sintel_poster.jpg" },
-        { name: "Thom Hoffman", role: "Shaman", bio: "Film actor and storyteller known across European cinema.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/480px-Big_buck_bunny_poster_big.jpg" }
-      ],
-      sizes: { p360: "92 MB", p460: "140 MB", p720: "365 MB", p1080: "790 MB", p2160: "2.10 GB" }
-    },
-    {
-      id: "big-buck-bunny",
-      title: "Big Buck Bunny",
-      type: "animation",
-      year: "2023",
-      duration: "10m",
-      rating: 4.7,
-      badge: "HD",
-      genres: ["Animation", "Comedy", "Family"],
-      desc: "When three mischievous woodland creatures disturb his peaceful morning, one gentle bunny prepares a clever comeback.",
-      poster: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/640px-Big_buck_bunny_poster_big.jpg",
-      streamUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-      cast: [
-        { name: "Sacha Goedegebure", role: "Director", bio: "Animation director blending slapstick timing with rich 3D lighting.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/480px-Big_buck_bunny_poster_big.jpg" }
-      ],
-      sizes: { p360: "64 MB", p460: "98 MB", p720: "240 MB", p1080: "540 MB", p2160: "1.45 GB" }
-    },
-    {
-      id: "tears-of-steel",
-      title: "Tears of Steel",
-      type: "series",
-      year: "2025",
-      duration: "Episode 1",
-      rating: 4.6,
-      badge: "SERIES",
-      genres: ["Sci-Fi", "Thriller", "Series"],
-      desc: "In a futuristic Amsterdam, a group of scientists and soldiers race to rewrite a crucial memory before robots overrun the city.",
-      poster: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/70/Tears_of_Steel_poster.jpg/640px-Tears_of_Steel_poster.jpg",
-      streamUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-      cast: [
-        { name: "Derek de Lint", role: "Old Thom", bio: "Veteran actor recognized worldwide for dramatic sci-fi roles.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/70/Tears_of_Steel_poster.jpg/640px-Tears_of_Steel_poster.jpg" },
-        { name: "Sergio Hasselbaink", role: "Barley", bio: "Performer starring in high-energy action shorts and series.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Sintel_poster.jpg/640px-Sintel_poster.jpg" }
-      ],
-      sizes: { p360: "78 MB", p460: "118 MB", p720: "295 MB", p1080: "640 MB", p2160: "1.82 GB" }
-    },
-    {
-      id: "elephants-dream",
-      title: "Elephants Dream",
-      type: "movie",
-      year: "2023",
-      duration: "11m",
-      rating: 4.5,
-      badge: "HD",
-      genres: ["Sci-Fi", "Surreal", "Mystery"],
-      desc: "Two companions travel through an endless shifting mechanical labyrinth where imagination bends reality.",
-      poster: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e8/Elephants_Dream_s5_both.jpg/640px-Elephants_Dream_s5_both.jpg",
-      streamUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
-      cast: [
-        { name: "Tygo Gernandt", role: "Proog", bio: "Award-winning screen actor bringing intensity to animated drama.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e8/Elephants_Dream_s5_both.jpg/640px-Elephants_Dream_s5_both.jpg" }
-      ],
-      sizes: { p360: "72 MB", p460: "110 MB", p720: "270 MB", p1080: "590 MB", p2160: "1.60 GB" }
-    },
-    {
-      id: "horizon-run",
-      title: "Horizon Run",
-      type: "series",
-      year: "2025",
-      duration: "Episode 1",
-      rating: 4.7,
-      badge: "SERIES",
-      genres: ["Adventure", "Action", "Series"],
-      desc: "Coastal couriers navigate midnight tides and storm fronts to deliver critical cargo across island ports.",
-      poster: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/70/Tears_of_Steel_poster.jpg/640px-Tears_of_Steel_poster.jpg",
-      streamUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-      cast: [
-        { name: "Sergio Hasselbaink", role: "Captain", bio: "Action lead starring across DMXplay featured series.", img: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/70/Tears_of_Steel_poster.jpg/640px-Tears_of_Steel_poster.jpg" }
-      ],
-      sizes: { p360: "115 MB", p460: "180 MB", p720: "460 MB", p1080: "980 MB", p2160: "2.75 GB" }
-    }
-  ];
+  // Live catalog populated strictly from DMXCatalogAPI (zero demo / stand-in titles)
+  var CATALOG = [];
 
   var state = {
     view: "home",
     filter: "all",
     search: "",
-    currentItem: CATALOG[0],
+    currentItem: null,
     watchItem: null,
     rating: 5,
     authMode: "signin",
@@ -137,7 +32,12 @@
     hls: null,
     hideTimer: null,
     prefs: loadJson(PREFS_KEY, { autoplay: true, theater: false }),
-    latestVersion: ""
+    latestVersion: "",
+    loadingCatalog: true,
+    workerOnline: false,
+    searchResults: null,
+    searchTimer: null,
+    currentAudio: null
   };
 
   function loadJson(key, fallback) {
@@ -420,7 +320,8 @@
       discovery: document.getElementById("view-discovery"),
       watch: document.getElementById("view-watch"),
       profile: document.getElementById("view-profile"),
-      settings: document.getElementById("view-settings")
+      settings: document.getElementById("view-settings"),
+      chats: document.getElementById("view-chats")
     };
 
     var isDiscovery = viewName === "home" || viewName === "explore" || viewName === "favorites";
@@ -428,15 +329,16 @@
     if (views.watch) views.watch.hidden = viewName !== "watch";
     if (views.profile) views.profile.hidden = viewName !== "profile";
     if (views.settings) views.settings.hidden = viewName !== "settings";
+    if (views.chats) views.chats.hidden = viewName !== "chats";
 
     if (viewName !== "watch") pauseVideo();
 
     if (viewName === "home") {
       state.filter = "all";
-      updateHead("You might like", "Free to stream on web • Get the mobile app for free downloads");
+      updateHead("Live Entertainment", "Real movies, series, anime, live TV & music — zero demo stand-ins");
     } else if (viewName === "explore") {
       state.filter = "all";
-      updateHead("Explore Catalog", "Browse movies, series, and animation — zero paywalls to watch");
+      updateHead("Explore Live Catalog", "IMDb, MovieBox, Anime, iptv-org Live TV & Music synced live");
     } else if (viewName === "favorites") {
       state.filter = "favorites";
       updateHead("Your Favourites", "Titles saved across your browser and DMXplay account");
@@ -462,23 +364,419 @@
     if (s) s.textContent = sub;
   }
 
-  // ---------- Render Hero, Continue Watching & Poster Grid ----------
+  // ---------- Synchronized Blurred-Edge Hero Carousel & Unified Promos ----------
+  var PROMO_DISMISS_KEY = "dmxplay_dismissed_promos_v1";
+  var DEFAULT_PROMOS = [
+    {
+      id: "dmx_hd_pass",
+      title: "Unlock Ad-Free HD & Unlimited Downloads",
+      subtitle: "Upgrade to DMXplay Premium for 1080p streaming, instant offline saves, and zero interruptions on Web & Android.",
+      badge: "SPECIAL OFFER",
+      accentHex: "#38bdf8",
+      placement: "ALL",
+      priority: 120,
+      ctaLabel: "View Plans",
+      ctaTarget: "subscription",
+      promoCode: "DMXHD",
+      active: true,
+      platform: "all"
+    },
+    {
+      id: "dmx_android_apk",
+      title: "Get DMXplay on Android for Free Offline Downloads",
+      subtitle: "Watch movies, anime, live TV & music even without data using the official DMXplay Android app.",
+      badge: "ANDROID APP",
+      accentHex: "#22d3ee",
+      placement: "BANNER",
+      priority: 95,
+      ctaLabel: "Download APK",
+      ctaTarget: "download_apk",
+      active: true,
+      platform: "web"
+    },
+    {
+      id: "dmx_live_tv_web",
+      title: "100+ Global Live TV Channels Streaming Free",
+      subtitle: "Jump straight into live news, general TV, and entertainment HLS broadcasts directly in your browser.",
+      badge: "PROMO",
+      accentHex: "#60a5fa",
+      placement: "HERO",
+      priority: 85,
+      ctaLabel: "Watch Live TV",
+      ctaTarget: "live_tv",
+      active: true,
+      platform: "web"
+    }
+  ];
+
+  var heroState = { slides: [], index: 0, timer: null, hovered: false, transitioning: false };
+  var promoState = { list: DEFAULT_PROMOS.slice(), activeModal: null, didAutoOpenModal: false };
+
+  function loadDismissedPromos() {
+    var raw = loadJson(PROMO_DISMISS_KEY, []);
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  function promoVersionKey(p) {
+    return String(p.id || "") + "_" + String((p.updatedAt && p.updatedAt.seconds) || 1) + "_" + String(p.priority || 0);
+  }
+
+  function isPromoDismissed(p) {
+    var set = loadDismissedPromos();
+    return set.indexOf(p.id) !== -1 || set.indexOf(promoVersionKey(p)) !== -1;
+  }
+
+  function dismissPromo(p) {
+    if (!p) return;
+    var set = loadDismissedPromos();
+    if (set.indexOf(p.id) === -1) set.push(p.id);
+    var vk = promoVersionKey(p);
+    if (set.indexOf(vk) === -1) set.push(vk);
+    saveJson(PROMO_DISMISS_KEY, set);
+    renderPromosUi();
+    rebuildHeroSlides();
+  }
+
+  function promoEligible(p) {
+    if (!p || !p.active || !p.title || !p.ctaLabel) return false;
+    var plat = String(p.platform || "all").toLowerCase();
+    if (plat !== "all" && plat !== "web") return false;
+    var now = Date.now();
+    if (p.startsAtMillis && now < Number(p.startsAtMillis)) return false;
+    if (p.endsAtMillis && now > Number(p.endsAtMillis)) return false;
+    return true;
+  }
+
+  function matchesPlacement(p, target) {
+    var pl = String(p.placement || "ALL").toUpperCase();
+    return pl === "ALL" || pl === target;
+  }
+
+  function mergePromos(remoteList) {
+    var byId = {};
+    (Array.isArray(remoteList) ? remoteList : []).forEach(function (p) {
+      if (promoEligible(p)) byId[p.id] = p;
+    });
+    DEFAULT_PROMOS.forEach(function (d) {
+      if (!byId[d.id] && promoEligible(d)) byId[d.id] = d;
+    });
+    promoState.list = Object.keys(byId).map(function (k) { return byId[k]; })
+      .sort(function (a, b) { return Number(b.priority || 0) - Number(a.priority || 0); });
+    renderPromosUi();
+    rebuildHeroSlides();
+    maybeAutoOpenPromoModal();
+  }
+
+  function handlePromoAction(promo) {
+    var target = String((promo && promo.ctaTarget) || "explore").trim();
+    if (/^subscription$/i.test(target)) {
+      openModal("upgrade-modal");
+    } else if (/^download_apk$/i.test(target)) {
+      window.open("https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk", "_blank", "noopener,noreferrer");
+    } else if (/^live_tv$/i.test(target)) {
+      state.filter = "iptv";
+      switchView("home");
+    } else if (/^music$/i.test(target)) {
+      state.filter = "music";
+      switchView("home");
+    } else if (/^explore$/i.test(target) || /^watch_party$/i.test(target)) {
+      switchView("explore");
+    } else if (/^play_title:/i.test(target)) {
+      var id = target.split(":")[1];
+      var hit = CATALOG.find(function (c) { return String(c.id) === String(id); });
+      if (hit) openWatchOrAudio(hit); else switchView("explore");
+    } else if (/^https:\/\//i.test(target)) {
+      window.open(target, "_blank", "noopener,noreferrer");
+    } else {
+      openModal("upgrade-modal");
+    }
+  }
+
+  function openPromoModal(promo) {
+    if (!promo) return;
+    promoState.activeModal = promo;
+    var modal = document.getElementById("promo-offer-modal");
+    if (!modal) return;
+    var card = modal.querySelector(".promo-modal-card");
+    if (card && promo.accentHex) card.style.setProperty("--promo-accent", promo.accentHex);
+    var img = document.getElementById("promo-modal-img");
+    if (img) {
+      if (promo.imageUrl) { img.src = promo.imageUrl; img.hidden = false; }
+      else { img.hidden = true; img.src = ""; }
+    }
+    var badge = document.getElementById("promo-modal-badge");
+    if (badge) badge.textContent = String(promo.badge || "SPECIAL OFFER").toUpperCase();
+    var title = document.getElementById("promo-modal-title");
+    if (title) title.textContent = promo.title;
+    var sub = document.getElementById("promo-modal-subtitle");
+    if (sub) sub.textContent = promo.subtitle || "";
+    var codeBtn = document.getElementById("promo-modal-code-btn");
+    var codeTxt = document.getElementById("promo-modal-code-text");
+    if (codeBtn && codeTxt) {
+      if (promo.promoCode) {
+        codeTxt.textContent = promo.promoCode;
+        codeBtn.hidden = false;
+        codeBtn.onclick = function () {
+          if (navigator.clipboard) navigator.clipboard.writeText(promo.promoCode).catch(function () {});
+          toast("Promo code " + promo.promoCode + " copied");
+        };
+      } else {
+        codeBtn.hidden = true;
+      }
+    }
+    var cta = document.getElementById("promo-modal-cta-btn");
+    if (cta) {
+      cta.textContent = promo.ctaLabel || "Explore";
+      cta.onclick = function () {
+        dismissPromo(promo);
+        closeModal("promo-offer-modal");
+        handlePromoAction(promo);
+      };
+    }
+    var dis = document.getElementById("promo-modal-dismiss-btn");
+    if (dis) dis.onclick = function () { dismissPromo(promo); closeModal("promo-offer-modal"); };
+    var cls = document.getElementById("promo-modal-close-btn");
+    if (cls) cls.onclick = function () { dismissPromo(promo); closeModal("promo-offer-modal"); };
+    openModal("promo-offer-modal");
+  }
+
+  function maybeAutoOpenPromoModal() {
+    if (promoState.didAutoOpenModal || state.isPremium) return;
+    var m = promoState.list.find(function (p) { return matchesPlacement(p, "MODAL") && !isPromoDismissed(p); });
+    if (!m) return;
+    promoState.didAutoOpenModal = true;
+    setTimeout(function () {
+      if (state.view === "home" && !document.querySelector(".modal-backdrop:not([hidden])")) {
+        openPromoModal(m);
+      }
+    }, 2600);
+  }
+
+  function renderPromosUi() {
+    var slot = document.getElementById("promo-banner-slot");
+    var strip = document.getElementById("promo-cards-strip");
+    var eligible = promoState.list.filter(function (p) { return matchesPlacement(p, "BANNER") && !isPromoDismissed(p); });
+    if (slot) {
+      clearNode(slot);
+      if (eligible.length) {
+        var top = eligible[0];
+        var card = el("div", "promo-banner-card");
+        if (top.accentHex) card.style.setProperty("--promo-accent", top.accentHex);
+        var meta = el("div", "promo-banner-meta");
+        var head = el("div", "promo-banner-head");
+        head.appendChild(el("span", "promo-badge-pill", String(top.badge || "PROMO").toUpperCase()));
+        if (top.promoCode) head.appendChild(el("span", "frosted-pill", "Code: " + top.promoCode));
+        meta.appendChild(head);
+        meta.appendChild(el("strong", "", top.title));
+        meta.appendChild(el("p", "", top.subtitle));
+        var actions = el("div", "promo-banner-actions");
+        var cta = el("button", "btn btn-primary btn-sm", top.ctaLabel);
+        cta.type = "button";
+        cta.addEventListener("click", function (ev) { ev.stopPropagation(); handlePromoAction(top); });
+        var xBtn = el("button", "promo-dismiss-btn", "×");
+        xBtn.type = "button";
+        xBtn.setAttribute("aria-label", "Dismiss promo");
+        xBtn.addEventListener("click", function (ev) { ev.stopPropagation(); dismissPromo(top); });
+        actions.appendChild(cta);
+        actions.appendChild(xBtn);
+        card.appendChild(meta);
+        card.appendChild(actions);
+        card.addEventListener("click", function () { openPromoModal(top); });
+        slot.appendChild(card);
+        slot.hidden = false;
+      } else {
+        slot.hidden = true;
+      }
+    }
+    if (strip) {
+      clearNode(strip);
+      var rest = eligible.slice(1);
+      if (rest.length) {
+        rest.forEach(function (p) {
+          var b = el("button", "promo-mini-card");
+          b.type = "button";
+          if (p.accentHex) b.style.setProperty("--promo-accent", p.accentHex);
+          var topWrap = el("div", "");
+          topWrap.appendChild(el("span", "promo-badge-pill", String(p.badge || "PROMO").toUpperCase()));
+          topWrap.appendChild(el("h4", "", p.title));
+          topWrap.appendChild(el("p", "", p.subtitle));
+          var foot = el("span", "promo-code-copy", p.ctaLabel + " →");
+          b.appendChild(topWrap);
+          b.appendChild(foot);
+          b.addEventListener("click", function () { openPromoModal(p); });
+          strip.appendChild(b);
+        });
+        strip.hidden = false;
+      } else {
+        strip.hidden = true;
+      }
+    }
+  }
+
+  function applyHeroSlideContent(slide) {
+    if (!slide) return;
+    var hero = document.getElementById("hero-banner");
+    var halo = document.getElementById("hero-border-halo");
+    var img = document.getElementById("hero-img");
+    var titleEl = document.getElementById("hero-title");
+    var descEl = document.getElementById("hero-desc");
+    var tags = document.getElementById("hero-tags");
+    var badgePill = document.getElementById("hero-badge-pill");
+    var heroWatchBtn = document.getElementById("hero-watch-btn");
+    var heroDlBtn = document.getElementById("hero-download-btn");
+    var heroMoreBtn = document.getElementById("hero-more-btn");
+
+    if (hero) hero.style.setProperty("--hero-border-tint", slide.borderTint || "rgba(56, 189, 248, 0.45)");
+    if (slide.poster) {
+      if (img) { img.src = slide.poster; img.alt = slide.title || ""; }
+      if (halo) halo.src = slide.poster;
+    }
+    if (titleEl) titleEl.textContent = slide.title || "";
+    if (descEl) descEl.textContent = slide.desc || "";
+    if (badgePill) badgePill.textContent = slide.isPromo ? (slide.badge || "PROMO") : "Now Popular";
+
+    if (tags) {
+      clearNode(tags);
+      if (slide.isPromo) {
+        tags.appendChild(el("span", "frosted-pill", "DMXplay Promo"));
+        if (slide.promoCode) tags.appendChild(el("span", "frosted-pill", "Code: " + slide.promoCode));
+      } else {
+        (slide.genres || []).forEach(function (g) { tags.appendChild(el("span", "frosted-pill", g)); });
+        if (slide.rating) tags.appendChild(el("span", "frosted-pill", "★ " + Number(slide.rating).toFixed(1)));
+      }
+    }
+
+    if (heroWatchBtn) {
+      var labelEl = heroWatchBtn.querySelector("span") || heroWatchBtn;
+      if (slide.isPromo) {
+        labelEl.textContent = slide.ctaLabel || "Explore";
+        heroWatchBtn.onclick = function () { handlePromoAction(slide.rawPromo); };
+      } else {
+        var isHeroUpcoming = Boolean(window.DMXCatalogAPI && window.DMXCatalogAPI.isFutureRelease(slide.releaseDate, slide.year, slide.releaseStatus));
+        labelEl.textContent = isHeroUpcoming ? "Watch Trailer" : "Watch Now";
+        heroWatchBtn.onclick = function () { openWatchPage(slide.rawItem); };
+      }
+    }
+    if (heroDlBtn) {
+      if (slide.isPromo) {
+        heroDlBtn.hidden = true;
+      } else {
+        var up = Boolean(window.DMXCatalogAPI && window.DMXCatalogAPI.isFutureRelease(slide.releaseDate, slide.year, slide.releaseStatus));
+        heroDlBtn.hidden = up;
+        heroDlBtn.onclick = function () { openDownloadModal(slide.rawItem); };
+      }
+    }
+    if (heroMoreBtn) {
+      heroMoreBtn.onclick = function () {
+        if (slide.isPromo) openPromoModal(slide.rawPromo);
+        else toggleFav(slide.rawItem);
+      };
+    }
+    renderHeroDots();
+  }
+
+  function renderHeroDots() {
+    var wrap = document.getElementById("hero-dots");
+    if (!wrap) return;
+    clearNode(wrap);
+    if (heroState.slides.length <= 1) return;
+    heroState.slides.forEach(function (_, idx) {
+      var dot = el("button", "hero-dot" + (idx === heroState.index ? " is-active" : ""));
+      dot.type = "button";
+      dot.setAttribute("aria-label", "Go to hero slide " + (idx + 1));
+      dot.addEventListener("click", function () { transitionHeroTo(idx); });
+      wrap.appendChild(dot);
+    });
+  }
+
+  function transitionHeroTo(targetIdx) {
+    if (!heroState.slides.length || heroState.transitioning) return;
+    var nextIdx = ((targetIdx % heroState.slides.length) + heroState.slides.length) % heroState.slides.length;
+    if (nextIdx === heroState.index) return;
+    var hero = document.getElementById("hero-banner");
+    var nextImg = document.getElementById("hero-img-next");
+    var halo = document.getElementById("hero-border-halo");
+    var nextSlide = heroState.slides[nextIdx];
+    heroState.transitioning = true;
+    if (hero && nextSlide.borderTint) hero.style.setProperty("--hero-border-tint", nextSlide.borderTint);
+    if (nextImg && nextSlide.poster) nextImg.src = nextSlide.poster;
+    if (halo && nextSlide.poster) halo.src = nextSlide.poster;
+    if (hero) hero.classList.add("is-transitioning");
+
+    setTimeout(function () {
+      heroState.index = nextIdx;
+      state.currentItem = nextSlide.rawItem || state.currentItem;
+      applyHeroSlideContent(nextSlide);
+      if (hero) hero.classList.remove("is-transitioning");
+      heroState.transitioning = false;
+    }, 660);
+  }
+
+  function startHeroAutoScroll() {
+    if (heroState.timer) clearInterval(heroState.timer);
+    heroState.timer = setInterval(function () {
+      if (heroState.hovered || document.hidden || state.view !== "home" || heroState.slides.length <= 1) return;
+      transitionHeroTo(heroState.index + 1);
+    }, 5200);
+  }
+
+  function rebuildHeroSlides() {
+    var mediaSlides = CATALOG.filter(function (c) { return c.type === "movie" || c.type === "series" || c.type === "anime"; })
+      .slice(0, 5)
+      .map(function (item) {
+        return {
+          id: item.id,
+          isPromo: false,
+          title: item.title,
+          desc: item.desc,
+          poster: item.poster,
+          genres: item.genres,
+          rating: item.rating,
+          releaseDate: item.releaseDate,
+          releaseStatus: item.releaseStatus,
+          year: item.year,
+          borderTint: "rgba(56, 189, 248, 0.48)",
+          rawItem: item
+        };
+      });
+    var heroPromos = promoState.list
+      .filter(function (p) { return matchesPlacement(p, "HERO") && !isPromoDismissed(p); })
+      .slice(0, 2)
+      .map(function (p, idx) {
+        var fallbackPoster = (mediaSlides[idx] && mediaSlides[idx].poster) || "./assets/logo.png";
+        return {
+          id: "promo_" + p.id,
+          isPromo: true,
+          title: p.title,
+          desc: p.subtitle,
+          poster: p.imageUrl || fallbackPoster,
+          badge: p.badge,
+          promoCode: p.promoCode,
+          ctaLabel: p.ctaLabel,
+          borderTint: p.accentHex || "#38bdf8",
+          rawPromo: p
+        };
+      });
+    var combined = [];
+    mediaSlides.forEach(function (ms, i) {
+      combined.push(ms);
+      if (i === 1 && heroPromos[0]) combined.push(heroPromos[0]);
+      if (i === 3 && heroPromos[1]) combined.push(heroPromos[1]);
+    });
+    if (mediaSlides.length < 2) combined = combined.concat(heroPromos);
+    if (!combined.length && CATALOG.length) combined.push({ id: CATALOG[0].id, isPromo: false, title: CATALOG[0].title, desc: CATALOG[0].desc, poster: CATALOG[0].poster, genres: CATALOG[0].genres, rating: CATALOG[0].rating, borderTint: "rgba(56,189,248,0.48)", rawItem: CATALOG[0] });
+    heroState.slides = combined;
+    if (heroState.index >= combined.length) heroState.index = 0;
+    if (combined.length) {
+      applyHeroSlideContent(combined[heroState.index]);
+      startHeroAutoScroll();
+    }
+  }
+
   function renderHero(item) {
     if (!item) return;
     state.currentItem = item;
-    document.getElementById("hero-img").src = item.poster;
-    document.getElementById("hero-img").alt = item.title;
-    document.getElementById("hero-title").textContent = item.title;
-    document.getElementById("hero-desc").textContent = item.desc;
-
-    var tags = document.getElementById("hero-tags");
-    clearNode(tags);
-    item.genres.forEach(function (g) { tags.appendChild(el("span", "frosted-pill", g)); });
-    tags.appendChild(el("span", "frosted-pill", "★ " + item.rating.toFixed(1)));
-
-    document.getElementById("hero-watch-btn").onclick = function () { openWatchPage(item); };
-    document.getElementById("hero-download-btn").onclick = function () { openDownloadModal(item); };
-    document.getElementById("hero-more-btn").onclick = function () { toggleFav(item); };
+    rebuildHeroSlides();
   }
 
   function renderContinueWatching() {
@@ -486,15 +784,20 @@
     if (!list) return;
     clearNode(list);
     var hist = loadJson(HISTORY_KEY, []);
-    var items = hist.length ? hist.slice(0, 3) : CATALOG.slice(1, 4).map(function (c) {
-      return { id: c.id, title: c.title, poster: c.poster, sub: c.duration + " • Ready" };
+    var items = hist.length ? hist.slice(0, 3) : CATALOG.filter(function (c) { return c.type !== "music"; }).slice(0, 3).map(function (c) {
+      return { id: c.id, title: c.title, poster: c.poster, sub: c.duration + " • Live" };
     });
+
+    if (!items.length) {
+      list.appendChild(el("p", "muted-small", "Live feed loading…"));
+      return;
+    }
 
     items.forEach(function (entry) {
       var btn = el("button", "continue-item");
       btn.type = "button";
       var img = el("img");
-      img.src = entry.poster;
+      img.src = entry.poster || "./assets/logo.png";
       img.alt = entry.title;
       var meta = el("div", "continue-meta");
       meta.appendChild(el("strong", "", entry.title));
@@ -505,22 +808,29 @@
       btn.appendChild(playDot);
       btn.addEventListener("click", function () {
         var found = CATALOG.find(function (c) { return c.id === entry.id; });
-        if (found) openWatchPage(found);
+        if (found) openWatchOrAudio(found);
       });
       list.appendChild(btn);
     });
   }
 
   function getFilteredItems() {
+    var pool = state.searchResults !== null ? state.searchResults : CATALOG;
     var q = state.search.trim().toLowerCase();
-    return CATALOG.filter(function (item) {
+    return pool.filter(function (item) {
       if (state.filter === "favorites" && !isFav(item.id)) return false;
       if (state.filter !== "all" && state.filter !== "favorites" && item.type !== state.filter) return false;
-      if (!q) return true;
-      var hay = (item.title + " " + item.desc + " " + item.genres.join(" ") + " " +
-        item.cast.map(function (c) { return c.name; }).join(" ")).toLowerCase();
+      if (!q || state.searchResults !== null) return true;
+      var hay = (item.title + " " + (item.artist || "") + " " + item.desc + " " + (item.genres || []).join(" ")).toLowerCase();
       return hay.indexOf(q) !== -1;
     });
+  }
+
+  function renderSkeletonGrid(grid) {
+    for (var i = 0; i < 8; i++) {
+      var sk = el("div", "media-card skeleton-card");
+      grid.appendChild(sk);
+    }
   }
 
   function renderGrid() {
@@ -528,17 +838,45 @@
     var empty = document.getElementById("empty-msg");
     if (!grid) return;
     clearNode(grid);
+
+    if (state.loadingCatalog && !CATALOG.length) {
+      if (empty) empty.hidden = true;
+      renderSkeletonGrid(grid);
+      return;
+    }
+
     var items = getFilteredItems();
-    if (empty) empty.hidden = items.length > 0;
+    if (empty) {
+      empty.hidden = items.length > 0;
+      var emptyTitle = document.getElementById("empty-title");
+      var emptyDesc = document.getElementById("empty-desc");
+      if (!items.length && emptyTitle && emptyDesc) {
+        if (state.filter === "favorites") {
+          emptyTitle.textContent = "No favourites yet";
+          emptyDesc.textContent = "Tap the heart on any live movie, series, anime, TV channel, or song.";
+        } else if (state.search.trim()) {
+          emptyTitle.textContent = "No live matches for \"" + state.search.trim() + "\"";
+          emptyDesc.textContent = "Try a different title or reload the live catalogs.";
+        } else {
+          emptyTitle.textContent = "Live catalog temporarily unreachable";
+          emptyDesc.textContent = "Check your connection or configure your Cloudflare API Worker URL in Settings.";
+        }
+      }
+    }
 
     items.forEach(function (item) {
-      var card = el("article", "media-card");
+      var cardClass = "media-card" + (item.type === "music" ? " is-music" : "") + (item.type === "iptv" ? " is-iptv" : "");
+      var card = el("article", cardClass);
       card.tabIndex = 0;
       var img = el("img");
-      img.src = item.poster;
+      img.src = item.poster || "./assets/logo.png";
       img.alt = item.title;
+      img.loading = "lazy";
+      img.onerror = function () { this.src = "./assets/logo.png"; };
       var scrim = el("div", "media-card-scrim");
-      var badge = el("span", "card-badge", item.badge || item.type.toUpperCase());
+      var isCardUpcoming = Boolean(window.DMXCatalogAPI && window.DMXCatalogAPI.isFutureRelease(item.releaseDate, item.year, item.releaseStatus));
+      var badgeText = isCardUpcoming ? "COMING SOON" : (item.badge || item.type.toUpperCase());
+      var badge = el("span", "card-badge" + (item.isLive ? " is-live" : "") + (isCardUpcoming ? " is-upcoming" : ""), badgeText);
       var favBtn = el("button", "card-fav-btn" + (isFav(item.id) ? " is-fav" : ""), isFav(item.id) ? "♥" : "♡");
       favBtn.type = "button";
       favBtn.setAttribute("aria-label", isFav(item.id) ? "Remove favourite" : "Add favourite");
@@ -550,8 +888,15 @@
       var info = el("div", "media-card-info");
       info.appendChild(el("h3", "", item.title));
       var meta = el("div", "media-card-meta");
-      meta.appendChild(el("span", "star", "★ " + item.rating.toFixed(1)));
-      meta.appendChild(el("span", "", item.year + " • " + item.duration));
+      if (item.type === "music") {
+        meta.appendChild(el("span", "", (item.artist || "Music") + " • " + item.duration));
+      } else if (item.type === "iptv") {
+        meta.appendChild(el("span", "live-dot-label", "● LIVE"));
+        meta.appendChild(el("span", "", (item.genres && item.genres[1]) || "TV"));
+      } else {
+        meta.appendChild(el("span", "star", "★ " + Number(item.rating || 4.5).toFixed(1)));
+        meta.appendChild(el("span", "", item.year + " • " + item.duration));
+      }
       info.appendChild(meta);
 
       card.appendChild(img);
@@ -560,11 +905,11 @@
       card.appendChild(favBtn);
       card.appendChild(info);
 
-      card.addEventListener("click", function () { openWatchPage(item); });
+      card.addEventListener("click", function () { openWatchOrAudio(item); });
       card.addEventListener("keydown", function (ev) {
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
-          openWatchPage(item);
+          openWatchOrAudio(item);
         }
       });
       grid.appendChild(card);
@@ -593,33 +938,140 @@
     }
   }
 
+  function clearYouTubeEmbed() {
+    var iframe = document.getElementById("yt-embed-iframe");
+    if (iframe) {
+      iframe.hidden = true;
+      iframe.src = "";
+    }
+    if (playerWrap) playerWrap.classList.remove("is-embed-mode");
+    if (videoEl) videoEl.hidden = false;
+  }
+
+  function mountYouTubeEmbed(embedUrl) {
+    destroyHls();
+    hidePlayerStatus();
+    if (videoEl) {
+      try { videoEl.pause(); } catch (_) {}
+      videoEl.hidden = true;
+    }
+    var spinner = document.getElementById("yt-spinner");
+    if (spinner) spinner.hidden = true;
+    var iframe = document.getElementById("yt-embed-iframe");
+    if (iframe) {
+      iframe.src = embedUrl;
+      iframe.hidden = false;
+    }
+    if (playerWrap) playerWrap.classList.add("is-embed-mode");
+  }
+
   function pauseVideo() {
     if (videoEl) {
       try { videoEl.pause(); } catch (_) {}
     }
+    clearYouTubeEmbed();
   }
 
-  function loadStreamIntoPlayer(url, poster) {
+  function showPlayerStatus(title, desc) {
+    var ov = document.getElementById("yt-status-overlay");
+    var t = document.getElementById("yt-status-title");
+    var d = document.getElementById("yt-status-desc");
+    if (t) t.textContent = title || "";
+    if (d) d.textContent = desc || "";
+    if (ov) ov.hidden = false;
+  }
+
+  function hidePlayerStatus() {
+    var ov = document.getElementById("yt-status-overlay");
+    if (ov) ov.hidden = true;
+  }
+
+  function loadStreamIntoPlayer(url, poster, isRetryViaProxy) {
     destroyHls();
+    clearYouTubeEmbed();
+    hidePlayerStatus();
     if (!videoEl) return;
     if (poster) videoEl.poster = poster;
     var spinner = document.getElementById("yt-spinner");
+    if (!url) {
+      if (spinner) spinner.hidden = true;
+      showPlayerStatus("Live stream awaiting API Worker", "Deploy api.dmxplay.site (or set your Worker URL in Settings) to play MovieBox & Anime video streams.");
+      return;
+    }
     if (spinner) spinner.hidden = false;
 
+    var playTarget = url;
+    if (isRetryViaProxy && window.DMXCatalogAPI && !/^https:\/\/api\.dmxplay\.site/i.test(url)) {
+      playTarget = window.DMXCatalogAPI.getWorkerBase() + "/api/proxy?url=" + encodeURIComponent(url);
+    }
+
     if (/\.m3u8(\?|$)/i.test(url) && window.Hls && window.Hls.isSupported()) {
-      var hls = new window.Hls();
-      hls.loadSource(url);
+      var hls = new window.Hls({ enableWorker: true });
+      hls.loadSource(playTarget);
       hls.attachMedia(videoEl);
       state.hls = hls;
       hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
         if (spinner) spinner.hidden = true;
+        hidePlayerStatus();
         videoEl.play().catch(function () {});
       });
+      hls.on(window.Hls.Events.ERROR, function (_, data) {
+        if (data && data.fatal) {
+          if (!isRetryViaProxy) {
+            loadStreamIntoPlayer(url, poster, true);
+          } else {
+            if (spinner) spinner.hidden = true;
+            showPlayerStatus("Stream unavailable", "This live channel blocked browser playback. Try another channel or configure the CORS API Worker.");
+          }
+        }
+      });
     } else {
-      videoEl.src = url;
+      videoEl.src = playTarget;
       videoEl.load();
-      videoEl.play().catch(function () {});
+      videoEl.play().catch(function () {
+        if (spinner) spinner.hidden = true;
+      });
     }
+  }
+
+  // Docked frosted-glass Mini Audio Player Bar for Music tracks
+  function playAudioTrack(item) {
+    var bar = document.getElementById("mini-audio-bar");
+    var audio = document.getElementById("web-audio-player");
+    var art = document.getElementById("mini-audio-art");
+    var titleEl = document.getElementById("mini-audio-title");
+    var artistEl = document.getElementById("mini-audio-artist");
+    var toggleBtn = document.getElementById("mini-audio-toggle-btn");
+    if (!bar || !audio) return;
+
+    var src = item.previewUrl || item.streamUrl;
+    if (!src) {
+      toast("Audio preview unavailable for \"" + item.title + "\"");
+      return;
+    }
+
+    state.currentAudio = item;
+    if (art) art.src = item.poster || "./assets/logo.png";
+    if (titleEl) titleEl.textContent = item.title;
+    if (artistEl) artistEl.textContent = item.artist || "Music";
+    bar.hidden = false;
+    document.body.classList.add("has-mini-audio");
+    audio.src = src;
+    audio.play().then(function () {
+      if (toggleBtn) toggleBtn.textContent = "❚❚";
+    }).catch(function () {
+      if (toggleBtn) toggleBtn.textContent = "▶";
+    });
+    recordHistory(item, 0, 0);
+  }
+
+  function openWatchOrAudio(item) {
+    if (!item) return;
+    if (item.type === "music") {
+      playAudioTrack(item);
+      return;
+    }
+    openWatchPage(item);
   }
 
   function syncWatchFavButton() {
@@ -631,15 +1083,75 @@
     lbl.textContent = fav ? "Saved" : "Favourite";
   }
 
-  function openWatchPage(item) {
+  window.DMX_CATALOG_ITEMS = CATALOG;
+  window.DMX_OPEN_TITLE_BY_ID = function (id) {
+    var hit = CATALOG.find(function (m) { return String(m.id) === String(id); });
+    if (hit) openWatchOrAudio(hit);
+  };
+
+  function setTrailerModeUi(enabled, item) {
+    var dlBtn = document.getElementById("watch-download-btn");
+    var upBtn = document.getElementById("watch-upgrade-btn");
+    var qualSel = document.getElementById("yt-quality-select");
+    var trBtn = document.getElementById("watch-trailer-btn");
+    var soonPill = document.getElementById("watch-coming-soon-pill");
+    var tierPill = document.getElementById("watch-tier-indicator");
+    var rawTrailer = (item && (item.trailerUrl || item.embedTrailerUrl)) || "";
+    var hasTrailer = Boolean(rawTrailer);
+    if (dlBtn) dlBtn.hidden = Boolean(enabled);
+    if (upBtn) upBtn.hidden = Boolean(enabled);
+    if (qualSel) qualSel.hidden = Boolean(enabled);
+    if (trBtn) {
+      trBtn.hidden = !(enabled && hasTrailer);
+      trBtn.onclick = function () { playTrailerInExistingPlayer(item); };
+    }
+    if (soonPill) {
+      soonPill.hidden = !enabled;
+      if (enabled && window.DMXCatalogAPI) {
+        soonPill.textContent = window.DMXCatalogAPI.formatReleaseLabel(item.releaseDate, item.year);
+      }
+    }
+    if (tierPill && enabled) {
+      tierPill.textContent = hasTrailer ? "Trailer" : "Coming Soon";
+    } else if (tierPill && !enabled) {
+      tierPill.textContent = state.isPremium ? "HD Unlocked" : "Free Stream";
+    }
+  }
+
+  function playTrailerInExistingPlayer(item) {
+    var rawTrailer = (item && (item.trailerUrl || item.embedTrailerUrl)) || "";
+    if (!rawTrailer) {
+      clearYouTubeEmbed();
+      if (videoEl) {
+        videoEl.removeAttribute("src");
+        if (item && item.poster) videoEl.poster = item.poster;
+      }
+      var label = (window.DMXCatalogAPI && item)
+        ? window.DMXCatalogAPI.formatReleaseLabel(item.releaseDate, item.year)
+        : "Coming Soon";
+      showPlayerStatus(label, "No official trailer or full stream has been published yet. Check back closer to release.");
+      return;
+    }
+    var ytId = window.DMXCatalogAPI ? window.DMXCatalogAPI.extractYouTubeId(rawTrailer) : "";
+    if (ytId) {
+      mountYouTubeEmbed(window.DMXCatalogAPI.buildYouTubeEmbedUrl(ytId));
+    } else if (/^https?:\/\//i.test(rawTrailer) && /youtube(-nocookie)?\.com\/embed\//i.test(rawTrailer)) {
+      mountYouTubeEmbed(rawTrailer);
+    } else {
+      loadStreamIntoPlayer(rawTrailer, item.poster, false);
+    }
+  }
+
+  async function openWatchPage(item) {
     state.watchItem = item;
     switchView("watch");
     watchLayout.classList.toggle("theater-mode", Boolean(state.prefs.theater));
 
+    var isFuture = Boolean(window.DMXCatalogAPI && window.DMXCatalogAPI.isFutureRelease(item.releaseDate, item.year, item.releaseStatus));
     document.getElementById("watch-title").textContent = item.title;
     document.getElementById("watch-submeta").textContent =
-      "★ " + item.rating.toFixed(1) + "  •  " + item.year + "  •  " + item.duration + "  •  " + item.type.toUpperCase();
-    document.getElementById("watch-quality-badge").textContent = item.badge || "HD";
+      "★ " + Number(item.rating || 4.5).toFixed(1) + "  •  " + item.year + "  •  " + item.duration + "  •  " + item.type.toUpperCase();
+    document.getElementById("watch-quality-badge").textContent = isFuture ? "TRAILER" : (item.badge || "HD");
 
     var descBox = document.getElementById("watch-desc-box");
     descBox.classList.add("collapsed");
@@ -654,8 +1166,39 @@
     renderCast(item);
     renderUpNext(item);
     loadAndRenderReviews(item);
-    loadStreamIntoPlayer(item.streamUrl, item.poster);
     recordHistory(item, 0, 0);
+
+    if (isFuture) {
+      setTrailerModeUi(true, item);
+      playTrailerInExistingPlayer(item);
+      return;
+    }
+
+    setTrailerModeUi(false, item);
+    if (item.streamUrl) {
+      loadStreamIntoPlayer(item.streamUrl, item.poster, false);
+    } else if (window.DMXCatalogAPI) {
+      showPlayerStatus("Resolving live stream…", "Fetching fastest mirror from MovieBox API.");
+      var resolved = await window.DMXCatalogAPI.resolvePlayableItem(item);
+      if (state.watchItem && state.watchItem.id === item.id) {
+        if (resolved && resolved.url) {
+          item.streamUrl = resolved.url;
+          loadStreamIntoPlayer(resolved.url, item.poster, false);
+        } else if (item.trailerUrl || item.embedTrailerUrl) {
+          document.getElementById("watch-quality-badge").textContent = "TRAILER";
+          setTrailerModeUi(true, item);
+          playTrailerInExistingPlayer(item);
+        } else {
+          loadStreamIntoPlayer("", item.poster, false);
+        }
+      }
+    } else if (item.trailerUrl || item.embedTrailerUrl) {
+      document.getElementById("watch-quality-badge").textContent = "TRAILER";
+      setTrailerModeUi(true, item);
+      playTrailerInExistingPlayer(item);
+    } else {
+      loadStreamIntoPlayer("", item.poster, false);
+    }
   }
 
   function renderCast(item) {
@@ -1079,11 +1622,34 @@
 
   document.getElementById("search-input").addEventListener("input", function (ev) {
     state.search = ev.target.value;
-    if (state.view === "watch" || state.view === "profile" || state.view === "settings") {
+    var q = state.search.trim();
+    if (state.view === "watch" || state.view === "profile" || state.view === "settings" || state.view === "chats") {
       switchView("explore");
-    } else {
-      renderGrid();
     }
+    clearTimeout(state.searchTimer);
+    if (!q) {
+      state.searchResults = null;
+      renderGrid();
+      return;
+    }
+    renderGrid();
+    state.searchTimer = setTimeout(async function () {
+      if (!window.DMXCatalogAPI || state.search.trim() !== q) return;
+      var remote = await window.DMXCatalogAPI.searchAll(q);
+      if (state.search.trim() !== q) return;
+      if (remote && remote.length) {
+        // Merge remote hits into master CATALOG so Watch/Favourites/@mentions work immediately
+        var known = new Set(CATALOG.map(function (c) { return c.id; }));
+        remote.forEach(function (it) {
+          if (!known.has(it.id)) { known.add(it.id); CATALOG.push(it); }
+        });
+        window.DMX_CATALOG_ITEMS = CATALOG;
+        state.searchResults = remote;
+      } else {
+        state.searchResults = [];
+      }
+      renderGrid();
+    }, 340);
   });
 
   document.querySelectorAll(".filter-chip").forEach(function (chip) {
@@ -1264,14 +1830,58 @@
       badge: "URL",
       genres: ["Direct Stream"],
       desc: "Playing direct stream from " + url,
-      poster: CATALOG[0].poster,
+      poster: "./assets/logo.png",
       streamUrl: url,
+      provider: "custom",
       cast: [],
       sizes: { p360: "N/A", p460: "N/A", p720: "N/A", p1080: "N/A", p2160: "N/A" }
     });
   });
 
-  // Settings Toggles
+  // Stream Retry & Settings Shortcuts inside Watch Player
+  var retryStreamBtn = document.getElementById("yt-retry-stream-btn");
+  if (retryStreamBtn) {
+    retryStreamBtn.addEventListener("click", function () {
+      if (state.watchItem) openWatchPage(state.watchItem);
+    });
+  }
+  var openSettingsFromPlayer = document.getElementById("yt-open-settings-btn");
+  if (openSettingsFromPlayer) {
+    openSettingsFromPlayer.addEventListener("click", function () { switchView("settings"); });
+  }
+  var retryCatalogBtn = document.getElementById("retry-catalog-btn");
+  if (retryCatalogBtn) {
+    retryCatalogBtn.addEventListener("click", function () { hydrateLiveCatalog(true); });
+  }
+
+  // Mini Audio Player Bar Controls
+  var audioEl = document.getElementById("web-audio-player");
+  var audioToggleBtn = document.getElementById("mini-audio-toggle-btn");
+  var audioCloseBtn = document.getElementById("mini-audio-close-btn");
+  var audioFill = document.getElementById("mini-audio-fill");
+  if (audioEl && audioToggleBtn) {
+    audioToggleBtn.addEventListener("click", function () {
+      if (audioEl.paused) audioEl.play().catch(function () {});
+      else audioEl.pause();
+    });
+    audioEl.addEventListener("play", function () { audioToggleBtn.textContent = "❚❚"; });
+    audioEl.addEventListener("pause", function () { audioToggleBtn.textContent = "▶"; });
+    audioEl.addEventListener("timeupdate", function () {
+      if (!audioFill || !audioEl.duration) return;
+      audioFill.style.width = Math.min(100, (audioEl.currentTime / audioEl.duration) * 100) + "%";
+    });
+  }
+  if (audioCloseBtn && audioEl) {
+    audioCloseBtn.addEventListener("click", function () {
+      audioEl.pause();
+      audioEl.src = "";
+      var bar = document.getElementById("mini-audio-bar");
+      if (bar) bar.hidden = true;
+      document.body.classList.remove("has-mini-audio");
+    });
+  }
+
+  // Settings Toggles & Live Worker API Config
   var prefAuto = document.getElementById("pref-autoplay");
   var prefTheater = document.getElementById("pref-theater");
   var autoToggle = document.getElementById("autoplay-toggle");
@@ -1294,6 +1904,20 @@
     saveJson(PREFS_KEY, state.prefs);
   });
 
+  var workerInput = document.getElementById("worker-url-input");
+  var workerSaveBtn = document.getElementById("worker-save-btn");
+  var workerStatusLbl = document.getElementById("worker-status-label");
+  if (workerInput && window.DMXCatalogAPI) {
+    workerInput.value = window.DMXCatalogAPI.getWorkerBase();
+  }
+  if (workerSaveBtn && workerInput && window.DMXCatalogAPI) {
+    workerSaveBtn.addEventListener("click", function () {
+      window.DMXCatalogAPI.setWorkerBase(workerInput.value);
+      toast("API Worker URL saved. Reloading live catalogs…");
+      hydrateLiveCatalog(true);
+    });
+  }
+
   // Legal Links
   document.querySelectorAll("[data-legal]").forEach(function (btn) {
     btn.addEventListener("click", function () { openLegalModal(btn.getAttribute("data-legal")); });
@@ -1314,10 +1938,90 @@
     if (m) m.addEventListener("click", function (ev) { if (ev.target === m) closeModal(pair[1]); });
   });
 
+  // Progressive Live Multi-Catalog Hydration (Zero Demo / Zero Stand-In Data)
+  async function hydrateLiveCatalog(forceToast) {
+    if (!window.DMXCatalogAPI) {
+      state.loadingCatalog = false;
+      renderGrid();
+      return;
+    }
+    state.loadingCatalog = true;
+    CATALOG = [];
+    window.DMX_CATALOG_ITEMS = CATALOG;
+    renderGrid();
+
+    var seen = new Set();
+    function mergeItems(list, promoteHero) {
+      if (!Array.isArray(list) || !list.length) return;
+      list.forEach(function (it) {
+        if (it && !seen.has(it.id)) {
+          seen.add(it.id);
+          CATALOG.push(it);
+        }
+      });
+      window.DMX_CATALOG_ITEMS = CATALOG;
+      if (promoteHero && (!state.currentItem || state.currentItem.type === "music" || state.currentItem.type === "iptv")) {
+        var firstFeature = CATALOG.find(function (c) { return c.type === "movie" || c.type === "series" || c.type === "anime"; }) || CATALOG[0];
+        if (firstFeature) renderHero(firstFeature);
+      }
+      renderContinueWatching();
+      renderGrid();
+    }
+
+    var tasks = [
+      window.DMXCatalogAPI.fetchMoviesAndSeries().then(function (res) {
+        state.workerOnline = Boolean(res && res.workerOnline);
+        if (workerStatusLbl) {
+          workerStatusLbl.textContent = state.workerOnline
+            ? "Connected live to " + window.DMXCatalogAPI.getWorkerBase() + " (MovieBox + IMDb active)"
+            : "Using direct IMDb, Jikan, iptv-org & iTunes feeds. Deploy api.dmxplay.site for MovieBox video streams.";
+        }
+        mergeItems(res && res.items, true);
+      }),
+      window.DMXCatalogAPI.fetchAnime().then(function (list) { mergeItems(list, true); }),
+      window.DMXCatalogAPI.fetchIptv().then(function (list) { mergeItems(list, false); }),
+      window.DMXCatalogAPI.fetchMusic().then(function (list) { mergeItems(list, false); })
+    ];
+
+    await Promise.allSettled(tasks);
+    state.loadingCatalog = false;
+    if (!state.currentItem && CATALOG.length) renderHero(CATALOG[0]);
+    renderGrid();
+    if (forceToast) toast(CATALOG.length ? ("Loaded " + CATALOG.length + " live items") : "Could not reach live APIs right now");
+  }
+
+  // Wire hero hover pause + promo modal backdrop close
+  var heroBannerEl = document.getElementById("hero-banner");
+  if (heroBannerEl) {
+    heroBannerEl.addEventListener("mouseenter", function () { heroState.hovered = true; });
+    heroBannerEl.addEventListener("mouseleave", function () { heroState.hovered = false; });
+  }
+  var promoModalEl = document.getElementById("promo-offer-modal");
+  if (promoModalEl) {
+    promoModalEl.addEventListener("click", function (ev) {
+      if (ev.target === promoModalEl) {
+        if (promoState.activeModal) dismissPromo(promoState.activeModal);
+        closeModal("promo-offer-modal");
+      }
+    });
+  }
+
+  // Subscribe to live Firestore promos whenever ready
+  function connectLivePromos() {
+    if (window.DMXFirebase && typeof window.DMXFirebase.listenPromos === "function") {
+      window.DMXFirebase.listenPromos(function (rows) {
+        if (Array.isArray(rows) && rows.length) mergePromos(rows);
+      });
+    }
+  }
+  window.addEventListener("dmx-firebase-ready", connectLivePromos);
+
   // Initial Render
   renderStarPicker();
-  renderHero(CATALOG[0]);
   renderContinueWatching();
   renderGrid();
   updateTierUI();
+  mergePromos([]);
+  connectLivePromos();
+  hydrateLiveCatalog(false);
 })();

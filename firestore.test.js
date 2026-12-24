@@ -319,3 +319,295 @@ test("titleReviews comments and nested replies enforce Play Store-style rating b
   await assertSucceeds(commentRef.delete());
 });
 
+test("Public profiles allow signed-in discovery but strictly owner-only writes", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("publicProfiles").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      handle: "alice_dmx",
+      displayName: "Alice",
+      tierLabel: "PREMIUM",
+      updatedAt: now,
+    })
+  );
+
+  // Bob can search/read; unauth cannot
+  await assertSucceeds(bobDb.collection("publicProfiles").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("publicProfiles").doc(ALICE_UID).get());
+
+  // Bob cannot overwrite Alice's public profile
+  await assertFails(
+    bobDb.collection("publicProfiles").doc(ALICE_UID).update({
+      displayName: "Hacked",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject PII ghost field (email) on publicProfiles
+  await assertFails(
+    bobDb.collection("publicProfiles").doc(BOB_UID).set({
+      uid: BOB_UID,
+      handle: "bob_dmx",
+      displayName: "Bob",
+      tierLabel: "FREE",
+      email: "bob@example.com",
+      updatedAt: now,
+    })
+  );
+});
+
+test("DM and invite-only group chats isolate non-members, enforce passphrase lock rules, and allow public rooms", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext("eve_999").firestore();
+  const past = new Date(Date.now() - 5000);
+
+  // Private DM between Alice and Bob
+  await assertSucceeds(
+    aliceDb.collection("chatRooms").doc("dm_alice_bob").set({
+      roomType: "DM",
+      name: "Alice & Bob",
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID],
+      passphraseLocked: false,
+      autoKeyB64: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      keyFingerprint: "112233445566",
+      lastMessageAt: past,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Alice sends encrypted message into DM
+  await assertSucceeds(
+    aliceDb.collection("chatRooms").doc("dm_alice_bob").collection("messages").doc("m1").set({
+      roomType: "DM",
+      memberUids: [ALICE_UID, BOB_UID],
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderHandle: "alice_dmx",
+      messageType: "TEXT",
+      ciphertext: "YWJjMTIz",
+      iv: "MDEyMzQ1Njc4OWFi",
+      keyFingerprint: "112233445566",
+      encryptionMode: "AUTO_AES",
+      mentionedUids: [BOB_UID],
+      createdAt: past,
+    })
+  );
+
+  // Bob can read DM & filtered message query; Eve cannot
+  await assertSucceeds(bobDb.collection("chatRooms").doc("dm_alice_bob").get());
+  await assertSucceeds(
+    bobDb
+      .collection("chatRooms")
+      .doc("dm_alice_bob")
+      .collection("messages")
+      .where("memberUids", "array-contains", BOB_UID)
+      .get()
+  );
+  await assertFails(eveDb.collection("chatRooms").doc("dm_alice_bob").get());
+  await assertFails(
+    eveDb.collection("chatRooms").doc("dm_alice_bob").collection("messages").get()
+  );
+  await assertFails(
+    eveDb.collection("chatRooms").doc("dm_alice_bob").collection("messages").doc("m_evil").set({
+      roomType: "DM",
+      memberUids: [ALICE_UID, BOB_UID],
+      senderUid: "eve_999",
+      senderName: "Eve",
+      senderHandle: "eve",
+      messageType: "TEXT",
+      ciphertext: "aGFjaw==",
+      iv: "MDEyMzQ1Njc4OWFi",
+      keyFingerprint: "112233445566",
+      encryptionMode: "AUTO_AES",
+      mentionedUids: [],
+      createdAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Passphrase-locked room MUST NOT include autoKeyB64
+  await assertFails(
+    aliceDb.collection("chatRooms").doc("grp_bad_lock").set({
+      roomType: "GROUP",
+      name: "Locked Bad",
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      passphraseLocked: true,
+      autoKeyB64: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      keyFingerprint: "112233445566",
+      lastMessageAt: past,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chatRooms").doc("grp_good_lock").set({
+      roomType: "GROUP",
+      name: "Locked Anime Club",
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      passphraseLocked: true,
+      keyFingerprint: "aabbccddeeff",
+      lastMessageAt: past,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Public room readable via scoped roomType query
+  await assertSucceeds(
+    aliceDb.collection("chatRooms").doc("pub_movies").set({
+      roomType: "PUBLIC",
+      name: "Movie Buffs",
+      ownerUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      passphraseLocked: false,
+      autoKeyB64: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      keyFingerprint: "fedcba987654",
+      lastMessageAt: past,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    eveDb.collection("chatRooms").where("roomType", "==", "PUBLIC").get()
+  );
+  // Unfiltered chatRooms list rejected
+  await assertFails(eveDb.collection("chatRooms").get());
+
+  // Reaction keyed by owner UID succeeds; spoofing another UID fails
+  await assertSucceeds(
+    bobDb
+      .collection("chatRooms")
+      .doc("dm_alice_bob")
+      .collection("messages")
+      .doc("m1")
+      .collection("reactions")
+      .doc(BOB_UID)
+      .set({
+        roomType: "DM",
+        memberUids: [ALICE_UID, BOB_UID],
+        senderUid: BOB_UID,
+        emoji: "🔥",
+        updatedAt: new Date(Date.now() - 500),
+      })
+  );
+  await assertFails(
+    eveDb
+      .collection("chatRooms")
+      .doc("dm_alice_bob")
+      .collection("messages")
+      .doc("m1")
+      .collection("reactions")
+      .doc(BOB_UID)
+      .set({
+        roomType: "DM",
+        memberUids: [ALICE_UID, BOB_UID],
+        senderUid: "eve_999",
+        emoji: "💀",
+        updatedAt: new Date(Date.now() - 500),
+      })
+  );
+});
+
+test("chatAlerts allow cross-user mention creation but strictly isolate reading and mark-read to recipient", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const eveDb = testEnv.authenticatedContext("eve_999").firestore();
+  const past = new Date(Date.now() - 2000);
+
+  // Alice sends Bob a mention alert
+  await assertSucceeds(
+    aliceDb.collection("users").doc(BOB_UID).collection("chatAlerts").doc("a1").set({
+      fromUid: ALICE_UID,
+      fromName: "Alice",
+      fromHandle: "alice_dmx",
+      alertType: "RATING_MENTION",
+      subjectId: "movie_101",
+      title: "Alice mentioned you in a review",
+      preview: "Check out this rating on Dune!",
+      readState: false,
+      createdAt: past,
+    })
+  );
+
+  // Sender cannot spoof fromUid or read recipient's inbox
+  await assertFails(
+    aliceDb.collection("users").doc(BOB_UID).collection("chatAlerts").doc("a_spoof").set({
+      fromUid: "eve_999",
+      fromName: "Spoof",
+      alertType: "MENTION",
+      title: "Spoof",
+      preview: "Bad",
+      readState: false,
+      createdAt: past,
+    })
+  );
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("chatAlerts").get());
+  await assertFails(eveDb.collection("users").doc(BOB_UID).collection("chatAlerts").get());
+
+  // Bob can list, mark read, and delete his own alert
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).collection("chatAlerts").get());
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("chatAlerts").doc("a1").update({
+      readState: true,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("chatAlerts").doc("a1").delete()
+  );
+});
+
+test("promos allow public read while restricting create, update, and delete to verified support admin", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, ADMIN_TOKEN).firestore();
+  const past = new Date(Date.now() - 2000);
+
+  const validPromo = {
+    title: "DMXplay HD Weekend",
+    subtitle: "Unlock ad-free 1080p & instant downloads this weekend.",
+    badge: "LIMITED OFFER",
+    accentHex: "#38BDF8",
+    placement: "ALL",
+    priority: 100,
+    ctaLabel: "Unlock HD",
+    ctaTarget: "subscription",
+    promoCode: "DMXHD",
+    active: true,
+    platform: "all",
+    updatedAt: past,
+  };
+
+  // Unauthenticated and regular users cannot write
+  await assertFails(unauthDb.collection("promos").doc("p1").set(validPromo));
+  await assertFails(aliceDb.collection("promos").doc("p1").set(validPromo));
+
+  // Admin can create valid promo
+  await assertSucceeds(adminDb.collection("promos").doc("p1").set(validPromo));
+
+  // Invalid placement / future timestamp rejected even for admin
+  await assertFails(
+    adminDb.collection("promos").doc("p_bad").set({ ...validPromo, placement: "POPUP" })
+  );
+  await assertFails(
+    adminDb.collection("promos").doc("p_future").set({ ...validPromo, updatedAt: new Date(Date.now() + 60000) })
+  );
+
+  // Public (signed out) and signed-in users can read promos
+  await assertSucceeds(unauthDb.collection("promos").doc("p1").get());
+  await assertSucceeds(unauthDb.collection("promos").get());
+  await assertSucceeds(aliceDb.collection("promos").get());
+
+  // Regular user cannot update or delete; admin can
+  await assertFails(aliceDb.collection("promos").doc("p1").update({ active: false, updatedAt: past }));
+  await assertFails(aliceDb.collection("promos").doc("p1").delete());
+  await assertSucceeds(adminDb.collection("promos").doc("p1").update({ active: false, updatedAt: new Date(Date.now() - 500) }));
+  await assertSucceeds(adminDb.collection("promos").doc("p1").delete());
+});

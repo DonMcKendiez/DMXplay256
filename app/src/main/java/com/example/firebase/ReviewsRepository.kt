@@ -130,6 +130,7 @@ class ReviewsRepository(
                 payload["authorPhoto"] = photo
             }
             docRef.set(payload).await()
+            dispatchRatingMentions(docId, trimmed, user.uid, (user.displayName?.ifBlank { null } ?: "DMXplay Viewer").take(80))
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -175,12 +176,53 @@ class ReviewsRepository(
                     )
                 )
             }.await()
+            dispatchRatingMentions(docId, trimmed, user.uid, (user.displayName?.ifBlank { null } ?: "DMXplay Viewer").take(80))
             Result.success(replyRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, "titleReviews/$docId/comments/$safeCommentId/replies")
             Result.failure(e)
+        }
+    }
+
+    private suspend fun dispatchRatingMentions(
+        titleId: String,
+        text: String,
+        senderUid: String,
+        senderName: String
+    ) {
+        val handles = MentionParser.extractRawHandles(text)
+        val explicitUids = MentionParser.extractMentionedUserUids(text)
+        if (handles.isEmpty() && explicitUids.isEmpty()) return
+        try {
+            val targetUids = linkedSetOf<String>()
+            targetUids.addAll(explicitUids)
+            if (handles.isNotEmpty()) {
+                val snap = firestore.collection("publicProfiles").limit(100).get().await()
+                snap.documents.forEach { d ->
+                    val h = d.getString("handle")?.lowercase() ?: return@forEach
+                    val uid = d.getString("uid") ?: d.id
+                    if (h in handles) targetUids.add(uid)
+                }
+            }
+            val safePreview = MentionParser.previewText(text, 140)
+            targetUids.filter { it.isNotBlank() && it != senderUid }.take(10).forEach { targetUid ->
+                val alertRef = firestore.collection("users").document(targetUid).collection("chatAlerts").document()
+                val alertPayload = mapOf(
+                    "fromUid" to senderUid,
+                    "fromName" to senderName,
+                    "alertType" to "RATING_MENTION",
+                    "subjectId" to titleId.take(128),
+                    "title" to "$senderName mentioned you in a rating",
+                    "preview" to safePreview.ifBlank { "Tap to view the review." },
+                    "readState" to false,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                alertRef.set(alertPayload).await()
+            }
+        } catch (_: Exception) {
+            // Non-blocking alert dispatch
         }
     }
 

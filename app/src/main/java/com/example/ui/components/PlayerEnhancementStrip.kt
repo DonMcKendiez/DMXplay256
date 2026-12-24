@@ -111,6 +111,7 @@ fun AudioOnlyOverlayCard(
 fun EmbeddedPlayerQuickBar(
     subject: MovieSubject,
     isAudioOnly: Boolean,
+    isTrailerMode: Boolean = false,
     onToggleAudioOnly: () -> Unit,
     onAutoMatchSubtitles: () -> Unit,
     onAddToList: () -> Unit,
@@ -132,14 +133,35 @@ fun EmbeddedPlayerQuickBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = subject.name,
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = subject.name,
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isTrailerMode) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = CyanAccent.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.65f))
+                        ) {
+                            Text(
+                                text = "TRAILER",
+                                color = CyanAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!subject.rating.isNullOrBlank() && subject.rating != "0") {
                         Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
@@ -162,18 +184,20 @@ fun EmbeddedPlayerQuickBar(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            QuickActionChip(
-                icon = if (isAudioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
-                label = if (isAudioOnly) "Video" else "Audio Only",
-                highlighted = isAudioOnly,
-                onClick = onToggleAudioOnly
-            )
-            QuickActionChip(
-                icon = Icons.Filled.ClosedCaption,
-                label = "Auto CC",
-                highlighted = false,
-                onClick = onAutoMatchSubtitles
-            )
+            if (!isTrailerMode) {
+                QuickActionChip(
+                    icon = if (isAudioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
+                    label = if (isAudioOnly) "Video" else "Audio Only",
+                    highlighted = isAudioOnly,
+                    onClick = onToggleAudioOnly
+                )
+                QuickActionChip(
+                    icon = Icons.Filled.ClosedCaption,
+                    label = "Auto CC",
+                    highlighted = false,
+                    onClick = onAutoMatchSubtitles
+                )
+            }
             QuickActionChip(
                 icon = Icons.Filled.PlaylistAdd,
                 label = "Add to list",
@@ -186,18 +210,20 @@ fun EmbeddedPlayerQuickBar(
                 highlighted = false,
                 onClick = onShare
             )
-            QuickActionChip(
-                icon = Icons.Filled.Download,
-                label = "Download",
-                highlighted = false,
-                onClick = onDownload
-            )
-            QuickActionChip(
-                icon = Icons.Filled.FolderOpen,
-                label = "Downloads",
-                highlighted = false,
-                onClick = onOpenDownloads
-            )
+            if (!isTrailerMode) {
+                QuickActionChip(
+                    icon = Icons.Filled.Download,
+                    label = "Download",
+                    highlighted = false,
+                    onClick = onDownload
+                )
+                QuickActionChip(
+                    icon = Icons.Filled.FolderOpen,
+                    label = "Downloads",
+                    highlighted = false,
+                    onClick = onOpenDownloads
+                )
+            }
         }
     }
 }

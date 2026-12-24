@@ -373,7 +373,11 @@ fun VishaPlayerHudOverlay(
     floatingOverlayContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     if (isFullscreen && isScreenLocked) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+        ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -381,8 +385,8 @@ fun VishaPlayerHudOverlay(
                     .minimumInteractiveComponentSize()
                     .size(54.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    .background(Color(0xFF0A1426).copy(alpha = 0.80f))
+                    .border(1.2.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), CircleShape)
                     .clickable(onClick = onToggleLock)
                     .testTag("player_unlock_button"),
                 contentAlignment = Alignment.Center
@@ -428,13 +432,16 @@ fun VishaPlayerHudOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .then(if (!isFullscreen) Modifier else Modifier.statusBarsPadding())
+                .then(
+                    if (!isFullscreen) Modifier.padding(top = 2.dp)
+                    else Modifier.statusBarsPadding().displayCutoutPadding()
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(horizontal = if (isFullscreen) 18.dp else 8.dp, vertical = if (isFullscreen) 10.dp else 4.dp),
+                .padding(horizontal = if (isFullscreen) 16.dp else 8.dp, vertical = if (isFullscreen) 8.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -486,10 +493,10 @@ fun VishaPlayerHudOverlay(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(if (subtitlesEnabled) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                        .background(if (subtitlesEnabled) Color(0xFF0EA5E9).copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.25f))
                         .border(
                             width = 1.4.dp,
-                            color = if (subtitlesEnabled) Color.White else Color.White.copy(alpha = 0.75f),
+                            color = if (subtitlesEnabled) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.78f),
                             shape = RoundedCornerShape(6.dp)
                         )
                         .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -580,7 +587,8 @@ fun VishaPlayerHudOverlay(
             }
         } else {
             CircularProgressIndicator(
-                color = Color.White,
+                color = Color(0xFF38BDF8),
+                trackColor = Color.White.copy(alpha = 0.20f),
                 strokeWidth = 3.dp,
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -595,14 +603,17 @@ fun VishaPlayerHudOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .then(if (isFullscreen) Modifier.navigationBarsPadding() else Modifier)
+                .then(
+                    if (isFullscreen) Modifier.navigationBarsPadding().displayCutoutPadding()
+                    else Modifier
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(horizontal = if (isFullscreen) 24.dp else 12.dp)
-                .padding(bottom = if (isFullscreen) 10.dp else 4.dp)
+                .padding(horizontal = if (isFullscreen) 20.dp else 12.dp)
+                .padding(bottom = if (isFullscreen) 10.dp else 6.dp)
         ) {
             if (isSeeking && seekPreviewContent != null) {
                 seekPreviewContent()
@@ -617,14 +628,14 @@ fun VishaPlayerHudOverlay(
                 onSeekPreview = onSeekPreview,
                 onSeekFinished = onSeekFinished,
                 onSeekingChanged = onSeekingChanged,
-                trackHeight = if (isFullscreen) 9.dp else 6.dp
+                trackHeight = if (isFullscreen) 9.dp else 5.dp
             )
 
-            // Timestamps tucked directly beneath left & right ends
+            // Timestamps neatly spaced beneath left & right ends (zero overlap)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = (-4).dp),
+                    .padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
@@ -739,11 +750,11 @@ fun VishaPlayerHudOverlay(
                     }
                 }
             } else {
-                // Portrait Embed Compact Action Row (NO filmstrip per user preference)
+                // Portrait Embed Compact Action Row (NO overlap, NO filmstrip)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .offset(y = (-6).dp),
+                        .padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {

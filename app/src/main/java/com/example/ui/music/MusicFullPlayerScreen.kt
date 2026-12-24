@@ -358,25 +358,20 @@ fun MusicFullPlayerScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (isDownloadingAudio) "Downloading..." else "Download audio", color = Color.White) },
+                                text = { Text("Download MP3 (Offline)", color = Color.White) },
                                 leadingIcon = { Icon(Icons.Filled.Download, null, tint = titleTint) },
-                                enabled = !isDownloadingAudio,
                                 onClick = {
                                     menuExpanded = false
                                     val directUrl = current.streamUrl
                                     if (directUrl.isNullOrBlank()) {
                                         Toast.makeText(context, "Stream is still resolving. Try again.", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        playerScope.launch {
-                                            isDownloadingAudio = true
-                                            val res = LocalMediaScanner.downloadAudioToDownloads(context, current.title, directUrl)
-                                            isDownloadingAudio = false
-                                            res.onSuccess { path ->
-                                                Toast.makeText(context, "Saved to $path", Toast.LENGTH_LONG).show()
-                                            }.onFailure { err ->
-                                                Toast.makeText(context, "Download failed: ${err.message}", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
+                                        com.example.downloads.AutoResumeDownloadManager.enqueueAudioDownload(
+                                            context = context,
+                                            track = current,
+                                            streamUrl = directUrl
+                                        )
+                                        Toast.makeText(context, "Saving ${current.title} to Music/DMXplay…", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             )

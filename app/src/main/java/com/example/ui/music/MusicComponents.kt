@@ -311,11 +311,38 @@ fun MusicTrackRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Add to queue", color = Color.White) },
+                    text = { Text("Add to queue", color = TextPrimary) },
                     leadingIcon = { Icon(Icons.Filled.QueueMusic, null, tint = Color.White) },
                     onClick = {
                         menuExpanded = false
                         MusicPlayerController.addToQueue(track)
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Download MP3 (Offline)", color = CyanAccent) },
+                    leadingIcon = { Icon(Icons.Filled.Download, null, tint = CyanAccent) },
+                    onClick = {
+                        menuExpanded = false
+                        val direct = track.streamUrl
+                        if (!direct.isNullOrBlank()) {
+                            com.example.downloads.AutoResumeDownloadManager.enqueueAudioDownload(
+                                context = context,
+                                track = track,
+                                streamUrl = direct
+                            )
+                            android.widget.Toast.makeText(
+                                context,
+                                "Saving ${track.title} → Music/DMXplay",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            MusicPlayerController.playTrack(context, track, listOf(track))
+                            android.widget.Toast.makeText(
+                                context,
+                                "Resolving audio stream… tap Download in player once started",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 )
                 if (extraMenuAction != null) {

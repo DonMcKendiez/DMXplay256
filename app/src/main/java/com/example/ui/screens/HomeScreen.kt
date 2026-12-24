@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Add
@@ -178,9 +179,71 @@ fun HomeScreen(
         val greetingAvatar = firebaseUser?.photoUrl?.toString()
             ?: viewModel.currentUserProfile?.avatar?.takeIf { it.isNotBlank() }
 
+        val promosList by com.example.data.repository.PromoRepository.promosFlow.collectAsState()
+        val dismissedPromos by com.example.data.repository.PromoRepository.dismissedKeysFlow.collectAsState()
+        var activePromoModal by remember { mutableStateOf<com.example.data.model.PromoCampaign?>(null) }
+        var didAutoCheckModal by remember { mutableStateOf(false) }
+
         LaunchedEffect(Unit) {
             com.example.data.repository.ProgrammeTrackerStore.ensureLoaded(homeContext)
             com.example.util.UserSignalsAndRegionManager.init(homeContext)
+            com.example.data.repository.PromoRepository.ensureStarted(homeContext)
+        }
+
+        val activeHeroPromos = remember(promosList, dismissedPromos) {
+            promosList.filter {
+                it.matchesPlacement("HERO") && !com.example.data.repository.PromoRepository.isDismissed(it, dismissedPromos)
+            }
+        }
+        val activeBannerPromos = remember(promosList, dismissedPromos) {
+            promosList.filter {
+                it.matchesPlacement("BANNER") && !com.example.data.repository.PromoRepository.isDismissed(it, dismissedPromos)
+            }
+        }
+        val activeModalPromo = remember(promosList, dismissedPromos) {
+            promosList.firstOrNull {
+                it.matchesPlacement("MODAL") && !com.example.data.repository.PromoRepository.isDismissed(it, dismissedPromos)
+            }
+        }
+
+        LaunchedEffect(activeModalPromo?.versionKey) {
+            if (!didAutoCheckModal && activeModalPromo != null && !viewModel.isPaidPremium) {
+                didAutoCheckModal = true
+                kotlinx.coroutines.delay(2400L)
+                if (activePromoModal == null && viewModel.selectedSubject == null && !viewModel.showSubscriptionScreen) {
+                    activePromoModal = activeModalPromo
+                }
+            }
+        }
+
+        val runPromoCta: (com.example.data.model.PromoCampaign) -> Unit = { promo ->
+            com.example.ui.components.handlePromoCta(
+                context = homeContext,
+                promo = promo,
+                onSubscription = { viewModel.showSubscriptionScreen = true },
+                onLiveTv = onNavigateToLiveTv,
+                onMusic = onNavigateToMusic,
+                onExplore = onNavigateToSearch,
+                onWatchTitleId = { titleId ->
+                    val hit = (bannerMovies + categoryMovies + trending).firstOrNull { it.id == titleId }
+                    if (hit != null) viewModel.selectSubject(hit) else onNavigateToSearch()
+                }
+            )
+        }
+
+        activePromoModal?.let { modalPromo ->
+            com.example.ui.components.PromoOfferModal(
+                promo = modalPromo,
+                onActionClick = {
+                    com.example.data.repository.PromoRepository.dismissPromo(homeContext, modalPromo)
+                    activePromoModal = null
+                    runPromoCta(modalPromo)
+                },
+                onDismiss = {
+                    com.example.data.repository.PromoRepository.dismissPromo(homeContext, modalPromo)
+                    activePromoModal = null
+                }
+            )
         }
 
         val spotlightLandscape = remember(validSections, bannerMovies, categoryMovies, signalsVersion) {
@@ -207,11 +270,11 @@ fun HomeScreen(
                     )
                 )
         ) {
-            // Unified Cinematic Rounded-Bottom Hero Section matching reference design
+            // Unified Cinematic Rounded-Bottom Hero Section with live promos + synchronized blurred-edge transitions
             if (bannerMovies.isNotEmpty()) {
                 item {
-                    val heroItems = remember(bannerMovies, favorites) {
-                        bannerMovies.map { heroMovie ->
+                    val heroItems = remember(bannerMovies, favorites, activeHeroPromos) {
+                        val movieHeroes = bannerMovies.map { heroMovie ->
                             val optimalHeroUrl = com.example.util.ImageOptimizer.getOptimalUrl(
                                 heroMovie.backdrop?.ifBlank { null } ?: heroMovie.poster,
                                 1080
@@ -245,8 +308,41 @@ fun HomeScreen(
                                 onPrimaryClick = { viewModel.selectSubject(heroMovie) },
                                 onSecondaryClick = { viewModel.toggleFavorite(heroMovie) },
                                 onMoreClick = { viewModel.selectSubject(heroMovie) },
-                                onCardClick = { viewModel.selectSubject(heroMovie) }
+                                onCardClick = { viewModel.selectSubject(heroMovie) },
+                                borderTint = CyanAccent
                             )
+                        }
+                        val promoHeroes = activeHeroPromos.take(2).mapIndexed { idx, promo ->
+                            val fallbackArt = movieHeroes.getOrNull(idx)?.imageUrl
+                            val accent = com.example.ui.components.parsePromoAccent(promo.accentHex, CyanAccent)
+                            com.example.ui.components.HeroShowcaseItem(
+                                id = "promo_${promo.id}",
+                                title = promo.title,
+                                imageUrl = promo.imageUrl.ifBlank { fallbackArt },
+                                badgePrefix = promo.badge.uppercase(),
+                                badgeValue = promo.promoCode.takeIf { it.isNotBlank() },
+                                badgeColor = accent,
+                                badgeFilled = true,
+                                metadataItems = listOfNotNull("DMXplay Promo", promo.promoCode.takeIf { it.isNotBlank() }?.let { "Code: $it" }),
+                                synopsis = promo.subtitle,
+                                primaryLabel = promo.ctaLabel,
+                                secondaryIcon = Icons.Filled.LocalOffer,
+                                secondaryContentDescription = "View offer details",
+                                onPrimaryClick = { runPromoCta(promo) },
+                                onSecondaryClick = { activePromoModal = promo },
+                                onMoreClick = { activePromoModal = promo },
+                                onCardClick = { activePromoModal = promo },
+                                borderTint = accent,
+                                isPromo = true
+                            )
+                        }
+                        buildList {
+                            movieHeroes.forEachIndexed { i, item ->
+                                add(item)
+                                if (i == 1 && promoHeroes.isNotEmpty()) add(promoHeroes[0])
+                                if (i == 3 && promoHeroes.size > 1) add(promoHeroes[1])
+                            }
+                            if (movieHeroes.size < 2) addAll(promoHeroes)
                         }
                     }
 
@@ -324,6 +420,29 @@ fun HomeScreen(
                     item { HomeHubShortcutPill("What's New", "home_whats_new_button", onNavigateToWhatsNew) }
                     item { HomeHubShortcutPill("Genres", "home_genres_button", onNavigateToGenres) }
                     item { HomeHubShortcutPill("My Stats", "home_stats_button", onNavigateToStats) }
+                }
+            }
+
+            // Dismissible In-App Promo Banner + Promo Cards Strip
+            if (activeBannerPromos.isNotEmpty()) {
+                item(key = "home_dismissible_promo_banner") {
+                    val topBanner = activeBannerPromos.first()
+                    com.example.ui.components.DismissiblePromoBanner(
+                        promo = topBanner,
+                        onActionClick = { activePromoModal = topBanner },
+                        onDismiss = {
+                            com.example.data.repository.PromoRepository.dismissPromo(homeContext, topBanner)
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                if (activeBannerPromos.size > 1) {
+                    item(key = "home_promo_cards_strip") {
+                        com.example.ui.components.PromoCardsStrip(
+                            promos = activeBannerPromos.drop(1),
+                            onPromoClick = { promo -> activePromoModal = promo }
+                        )
+                    }
                 }
             }
 

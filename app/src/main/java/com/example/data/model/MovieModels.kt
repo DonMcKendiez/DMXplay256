@@ -45,7 +45,10 @@ data class MovieSubject(
     val resourceDetectors: List<ResourceDetector> = emptyList(),
     val blurHash: String? = null,
     val averageHue: String? = null,
-    val backdrop: String? = null
+    val backdrop: String? = null,
+    val releaseDate: String = "",
+    val releaseStatus: String = "",
+    val trailerUrl: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -441,6 +444,33 @@ class MovieSubjectAdapter {
             dubsList.addAll(dubsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
         }
 
+        val cleanReleaseDate = if (releaseDateRaw.isNullOrEmpty() || releaseDateRaw.equals("null", ignoreCase = true)) "" else releaseDateRaw
+        val releaseStatusRaw = (item["releaseStatus"] ?: item["status"] ?: item["state"] ?: map["status"] ?: "").toString().trim()
+        val trailerUrlRaw = run {
+            val direct = (item["trailerUrl"] ?: item["trailer_url"] ?: map["trailerUrl"])?.toString()?.trim()
+            if (!direct.isNullOrEmpty() && direct.startsWith("http", ignoreCase = true)) {
+                direct
+            } else {
+                val trailerObj = item["trailer"] ?: map["trailer"]
+                when (trailerObj) {
+                    is String -> trailerObj.trim().takeIf { it.startsWith("http", ignoreCase = true) }.orEmpty()
+                    is Map<*, *> -> {
+                        val addr = trailerObj["videoAddress"] as? Map<*, *>
+                        val fromAddr = (addr?.get("url") ?: addr?.get("playUrl"))?.toString()?.trim()
+                        val fromMap = (trailerObj["url"] ?: trailerObj["embed_url"] ?: trailerObj["playUrl"])?.toString()?.trim()
+                        val ytId = (trailerObj["youtube_id"] ?: trailerObj["videoId"] ?: trailerObj["key"])?.toString()?.trim()
+                        when {
+                            !fromAddr.isNullOrEmpty() && fromAddr.startsWith("http", ignoreCase = true) -> fromAddr
+                            !fromMap.isNullOrEmpty() && fromMap.startsWith("http", ignoreCase = true) -> fromMap
+                            !ytId.isNullOrEmpty() -> "https://www.youtube.com/watch?v=$ytId"
+                            else -> ""
+                        }
+                    }
+                    else -> ""
+                }
+            }
+        }
+
         return MovieSubject(
             id = id,
             name = name,
@@ -458,7 +488,10 @@ class MovieSubjectAdapter {
             resourceDetectors = detectorsList,
             blurHash = blurHash,
             averageHue = averageHue,
-            backdrop = backdropUrl
+            backdrop = backdropUrl,
+            releaseDate = cleanReleaseDate,
+            releaseStatus = if (releaseStatusRaw.equals("null", ignoreCase = true)) "" else releaseStatusRaw,
+            trailerUrl = trailerUrlRaw
         )
     }
 

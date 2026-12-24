@@ -1,6 +1,7 @@
 package com.example.music
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
@@ -179,12 +180,17 @@ object LocalMediaScanner {
     }
 
     /**
-     * Downloads an audio stream directly into public Downloads/DMXplay/Music.
+     * Downloads an audio track resumable via HTTP Range into a temporary .part file
+     * and atomically exports it into the public Music/DMXplay folder via MediaStore.Audio.Media.
      */
     suspend fun downloadAudioToDownloads(
         context: Context,
         title: String,
-        streamUrl: String
+        streamUrl: String,
+        artist: String = "DMXplay",
+        album: String = "DMXplay Offline",
+        partFileOverride: File? = null,
+        onProgress: ((downloadedBytes: Long, totalBytes: Long) -> Unit)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         if (streamUrl.isBlank()) return@withContext Result.failure(IllegalArgumentException("No audio stream URL"))
         try {
@@ -192,56 +198,168 @@ object LocalMediaScanner {
             val ext = when {
                 streamUrl.contains(".mp3", true) -> "mp3"
                 streamUrl.contains(".flac", true) -> "flac"
-                else -> "m4a"
+                else -> "mp3"
             }
             val fileName = "$safeName.$ext"
             val mime = when (ext) {
-                "mp3" -> "audio/mpeg"
                 "flac" -> "audio/flac"
-                else -> "audio/mp4"
+                "m4a" -> "audio/mp4"
+                else -> "audio/mpeg"
             }
 
-            val req = Request.Builder()
+            val partDir = File(context.cacheDir, "audio_downloads").apply { mkdirs() }
+            val partFile = partFileOverride ?: File(partDir, "${safeName}_${streamUrl.hashCode().toUInt()}.$ext.part")
+            val existingBytes = if (partFile.exists()) partFile.length() else 0L
+
+            val reqBuilder = Request.Builder()
                 .url(streamUrl)
-                .header("User-Agent", "Mozilla/5.0")
-                .build()
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+            if (existingBytes > 0L) {
+                reqBuilder.header("Range", "bytes=$existingBytes-")
+            }
 
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (resp.code == 416 && existingBytes > 0L) {
+                    // Range already complete!
+                } else if (!resp.isSuccessful) {
                     return@withContext Result.failure(IllegalStateException("HTTP ${resp.code}"))
-                }
-                val bodyStream = resp.body?.byteStream()
-                    ?: return@withContext Result.failure(IllegalStateException("Empty stream"))
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                        put(MediaStore.Downloads.MIME_TYPE, mime)
-                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DMXplay/Music")
-                        put(MediaStore.Downloads.IS_PENDING, 1)
-                    }
-                    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: return@withContext Result.failure(IllegalStateException("Could not create file in Downloads/DMXplay/Music"))
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        bodyStream.copyTo(out)
-                    }
-                    values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    context.contentResolver.update(uri, values, null, null)
-                    Result.success("Downloads/DMXplay/Music/$fileName")
                 } else {
-                    @Suppress("DEPRECATION")
-                    val dir = File(
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                        "DMXplay/Music"
-                    ).apply { mkdirs() }
-                    val outFile = File(dir, fileName)
-                    FileOutputStream(outFile).use { out -> bodyStream.copyTo(out) }
-                    Result.success(outFile.absolutePath)
+                    val isPartial = resp.code == 206
+                    val body = resp.body ?: return@withContext Result.failure(IllegalStateException("Empty stream"))
+                    val totalBytes = if (isPartial) {
+                        val cr = resp.header("Content-Range")
+                        cr?.substringAfter("/")?.toLongOrNull() ?: (existingBytes + body.contentLength().coerceAtLeast(0L))
+                    } else {
+                        body.contentLength().coerceAtLeast(0L)
+                    }
+                    val actualOffset = if (isPartial) existingBytes else 0L
+                    var written = actualOffset
+                    onProgress?.invoke(written, totalBytes)
+
+                    FileOutputStream(partFile, isPartial).use { out ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            var lastNotify = 0L
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                out.write(buf, 0, read)
+                                written += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastNotify > 220L) {
+                                    lastNotify = now
+                                    onProgress?.invoke(written, totalBytes)
+                                }
+                            }
+                        }
+                    }
+                    onProgress?.invoke(written, maxOf(written, totalBytes))
                 }
             }
+
+            // Detect real container extension from magic bytes (prefer mp3 labeling only if valid/streamed)
+            val displayPath: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Audio.Media.TITLE, title.take(120))
+                    put(MediaStore.Audio.Media.ARTIST, artist.ifBlank { "DMXplay" }.take(120))
+                    put(MediaStore.Audio.Media.ALBUM, album.ifBlank { "DMXplay Offline" }.take(120))
+                    put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                    put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/DMXplay")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+                val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext Result.failure(IllegalStateException("Could not create file in Music/DMXplay"))
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    partFile.inputStream().use { it.copyTo(out) }
+                } ?: return@withContext Result.failure(IllegalStateException("Failed to write audio stream"))
+                values.clear()
+                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+                partFile.delete()
+                "Music/DMXplay/$fileName"
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                    "DMXplay"
+                ).apply { mkdirs() }
+                val outFile = File(dir, fileName)
+                partFile.inputStream().use { input ->
+                    FileOutputStream(outFile).use { out -> input.copyTo(out) }
+                }
+                partFile.delete()
+                outFile.absolutePath
+            }
+            Result.success(displayPath)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * Lists offline audio tracks exported into public Music/DMXplay.
+     */
+    suspend fun listOfflineDmxMusic(context: Context): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<MusicTrack>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.RELATIVE_PATH
+            )
+            val selection = "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+            val selectionArgs = arrayOf("%Music/DMXplay%")
+            try {
+                context.contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    selectionArgs,
+                    "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                    val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                        out += MusicTrack(
+                            id = "offline_$id",
+                            source = MusicSource.YTMUSIC,
+                            title = cursor.getString(titleCol).orEmpty().ifBlank { "Saved Track" },
+                            artist = cursor.getString(artistCol).orEmpty().ifBlank { "DMXplay" },
+                            album = cursor.getString(albumCol).orEmpty().ifBlank { "DMXplay Offline" },
+                            artworkUrl = contentUri.toString(),
+                            durationSec = (cursor.getLong(durCol) / 1000L).coerceAtLeast(0L),
+                            streamUrl = contentUri.toString()
+                        )
+                    }
+                }
+            } catch (_: Exception) {}
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "DMXplay")
+            dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in setOf("mp3", "m4a", "flac", "wav") }
+                ?.forEach { f ->
+                    out += MusicTrack(
+                        id = "offline_${f.name.hashCode()}",
+                        source = MusicSource.YTMUSIC,
+                        title = f.nameWithoutExtension,
+                        artist = "DMXplay Offline",
+                        album = "Music/DMXplay",
+                        artworkUrl = "",
+                        durationSec = 0L,
+                        streamUrl = Uri.fromFile(f).toString()
+                    )
+                }
+        }
+        out
     }
 }

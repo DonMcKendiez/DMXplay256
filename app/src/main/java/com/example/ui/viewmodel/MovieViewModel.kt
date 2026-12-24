@@ -229,6 +229,33 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         get() = playerViewModel.isPlaybackLoading
         set(value) { playerViewModel.isPlaybackLoading = value }
 
+    var isTrailerMode by mutableStateOf(false)
+    var activeTrailerUrl by mutableStateOf<String?>(null)
+
+    fun openTrailerPlayer(subject: MovieSubject, trailerUrl: String) {
+        val cleanUrl = trailerUrl.trim()
+        if (cleanUrl.isEmpty()) return
+        selectedSubject = subject
+        isTrailerMode = true
+        activeTrailerUrl = cleanUrl
+        currentEpisode = null
+        val ytId = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(cleanUrl)
+        if (ytId != null) {
+            selectedStream = null
+            playInfo = PlayInfo(streamList = emptyList(), subTitleList = emptyList())
+        } else {
+            val stream = StreamItem(quality = "TRAILER", url = cleanUrl, size = "")
+            selectedStream = stream
+            playInfo = PlayInfo(streamList = listOf(stream), subTitleList = emptyList())
+        }
+        isPlaybackLoading = false
+    }
+
+    fun clearTrailerMode() {
+        isTrailerMode = false
+        activeTrailerUrl = null
+    }
+
     var mediaDurationMs: Long
         get() = playerViewModel.mediaDurationMs
         set(value) { playerViewModel.mediaDurationMs = value }
@@ -1649,6 +1676,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectEpisode(episode: Episode) {
         val subject = selectedSubject ?: return
+        clearTrailerMode()
         isPlaying = false
         isPlaybackLoading = true
         currentEpisode = episode
@@ -1945,6 +1973,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
     fun selectMovieDirect() {
+        clearTrailerMode()
         val subject = selectedSubject ?: return
         if (subject.id.startsWith("tmdb_") && !isAniFam) {
             isPlaybackLoading = true
@@ -2011,6 +2040,10 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                             subTitleList = failoverInfo.subTitleList.ifEmpty { resolvedPlayInfo.subTitleList }
                         )
                     } else {
+                        if (subject.trailerUrl.startsWith("http", ignoreCase = true)) {
+                            openTrailerPlayer(subject, subject.trailerUrl)
+                            return@launch
+                        }
                         resolvedPlayInfo = resolvedPlayInfo.copy(streamList = emptyList())
                     }
                 }

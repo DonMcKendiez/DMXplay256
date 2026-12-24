@@ -57,8 +57,35 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     private val inAppDownloadJobs = ConcurrentHashMap<Long, Job>()
     private val pausedInAppDownloads = ConcurrentHashMap<Long, Boolean>()
     private val inAppPartFiles = ConcurrentHashMap<Long, File>()
+    private val inAppTaskIds = ConcurrentHashMap<Long, String>()
     private val cancelledDownloadIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
     private val nextInAppDownloadId = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+
+    init {
+        com.example.downloads.AutoResumeDownloadManager.setVideoResumer { task ->
+            val alreadyActive = inAppDownloads.any { it.title == task.title || it.url == task.streamUrl }
+            if (!alreadyActive && !task.userPaused && task.streamUrl.isNotBlank()) {
+                val stubSubject = MovieSubject(
+                    id = task.subjectId.ifBlank { "resumed_${task.taskId}" },
+                    name = task.title,
+                    poster = task.posterUrl,
+                    isTvShow = task.isTvShow
+                )
+                viewModelScope.launch(Dispatchers.Main) {
+                    startDownload(
+                        context = getApplication(),
+                        subject = stubSubject,
+                        safeTitle = task.title,
+                        streamUrl = task.streamUrl,
+                        cookies = task.cookies,
+                        subtitles = emptyList(),
+                        isAniFam = task.subjectId.startsWith("anifam_"),
+                        targetQuality = task.targetQuality.takeIf { it.isNotBlank() }
+                    )
+                }
+            }
+        }
+    }
     var isDownloadScanLoaded by mutableStateOf(false)
     var playingDownloadedFile by mutableStateOf<File?>(null)
     var downloadQualitiesList by mutableStateOf<List<StreamItem>>(emptyList())
@@ -766,6 +793,20 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         val targetFile = File(epDir, "$cleanTitle.mp4")
         val partFile = File(epDir, "$cleanTitle.mp4.part")
         inAppPartFiles[downloadId] = partFile
+        val taskId = "video_${subject.id.ifBlank { cleanTitle }}_${cleanTitle}"
+        inAppTaskIds[downloadId] = taskId
+        com.example.downloads.AutoResumeDownloadManager.recordVideoTask(
+            context = context,
+            taskId = taskId,
+            title = safeTitle,
+            posterUrl = subject.poster,
+            streamUrl = streamUrl,
+            cookies = cookies,
+            subjectId = subject.id,
+            isTvShow = subject.isTvShow,
+            targetQuality = "",
+            partFilePath = partFile.absolutePath
+        )
 
         downloadShowPosterOnce(safeShowName, subject.poster, showDir)
         downloadAllSubtitles(epDir, cleanTitle, subtitles)
@@ -937,7 +978,11 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                         throw Exception("Downloaded file too small/unplayable")
                     }
                     if (targetFile.exists()) targetFile.delete()
+                    val finalLen = partFile.length()
                     partFile.renameTo(targetFile)
+                    inAppTaskIds[downloadId]?.let { tid ->
+                        com.example.downloads.AutoResumeDownloadManager.markVideoCompleted(context, tid, targetFile.absolutePath, finalLen)
+                    }
                     withContext(Dispatchers.Main) {
                         inAppDownloads = inAppDownloads.filter { it.id != downloadId }
                         scanDownloadedFiles()
@@ -945,21 +990,25 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             } catch (_: kotlinx.coroutines.CancellationException) {
-                if (partFile.exists()) partFile.delete()
+                if (isDownloadCancelled(downloadId) && partFile.exists()) partFile.delete()
                 withContext(Dispatchers.Main) {
                     inAppDownloads = inAppDownloads.filter { it.id != downloadId }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("DownloadsViewModel", "Direct MP4 download failed for $safeTitle", e)
-                if (partFile.exists()) partFile.delete()
+                // Preserve .part file on network/transient failures so AutoResumeDownloadManager resumes from last byte!
+                inAppTaskIds[downloadId]?.let { tid ->
+                    com.example.downloads.AutoResumeDownloadManager.markVideoFailed(context, tid, e.message ?: "Interrupted")
+                }
                 withContext(Dispatchers.Main) {
                     inAppDownloads = inAppDownloads.filter { it.id != downloadId }
-                    safeToast(context, "Download failed: ${e.message}")
+                    safeToast(context, "Download paused — will auto-resume when connected")
                 }
             } finally {
                 inAppDownloadJobs.remove(downloadId)
                 pausedInAppDownloads.remove(downloadId)
                 inAppPartFiles.remove(downloadId)
+                inAppTaskIds.remove(downloadId)
             }
         }
         inAppDownloadJobs[downloadId] = job
@@ -1305,6 +1354,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun pauseInAppDownload(id: Long) {
         pausedInAppDownloads[id] = true
+        inAppTaskIds[id]?.let { tid ->
+            com.example.downloads.AutoResumeDownloadManager.markVideoPausedByUser(getApplication(), tid)
+        }
         inAppDownloads = inAppDownloads.map {
             if (it.id == id) it.copy(status = android.app.DownloadManager.STATUS_PAUSED, reason = 0) else it
         }
@@ -1325,6 +1377,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     fun cancelInAppDownload(id: Long) {
         cancelledDownloadIds.add(id)
         pausedInAppDownloads.remove(id)
+        inAppTaskIds.remove(id)?.let { tid ->
+            com.example.downloads.AutoResumeDownloadManager.deleteTask(getApplication(), tid)
+        }
         inAppDownloadJobs[id]?.cancel()
         inAppDownloadJobs.remove(id)
         try { inAppPartFiles.remove(id)?.delete() } catch (_: Exception) {}
