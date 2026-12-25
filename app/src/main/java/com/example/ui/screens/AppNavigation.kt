@@ -388,22 +388,27 @@ fun MovieBoxApp(viewModel: MovieViewModel) {
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        AnimatedContent(
-            targetState = showSplash,
-            transitionSpec = {
-                fadeIn(animationSpec = tween(420)) with
-                fadeOut(animationSpec = tween(420))
-            },
-            label = "splash_to_main_transition"
-        ) { isSplashVisible ->
-            if (isSplashVisible) {
-                SplashScreen(
-                    isReady = isContentReady,
-                    livePosterUrls = livePosterUrls,
-                    onFinish = { showSplash = false }
-                )
-            } else {
-                MainContent(viewModel)
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Invisible background YouTube Music embed controller synced to the existing audio player UI
+            com.example.music.YouTubeAudioBridgeHost()
+
+            AnimatedContent(
+                targetState = showSplash,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(420)) with
+                    fadeOut(animationSpec = tween(420))
+                },
+                label = "splash_to_main_transition"
+            ) { isSplashVisible ->
+                if (isSplashVisible) {
+                    SplashScreen(
+                        isReady = isContentReady,
+                        livePosterUrls = livePosterUrls,
+                        onFinish = { showSplash = false }
+                    )
+                } else {
+                    MainContent(viewModel)
+                }
             }
         }
     }
@@ -1662,9 +1667,21 @@ fun MainContent(viewModel: MovieViewModel) {
                 onCollapse = { showGlobalMusicFullPlayer = false },
                 onAddToPlaylist = { globalTrackForPlaylistSheet = it },
                 onOpenMusicVideo = { tr, url ->
-                    com.example.music.MusicPlayerController.pausePlayback()
                     showGlobalMusicFullPlayer = false
-                    viewModel.openMusicVideo(tr, url)
+                    if (url.contains("youtube.com", ignoreCase = true) || url.contains("youtu.be", ignoreCase = true)) {
+                        val mvSubject = com.example.data.model.MovieSubject(
+                            id = "ytmv_${tr.id}",
+                            name = tr.title,
+                            poster = tr.artworkUrl,
+                            backdrop = tr.artworkUrl,
+                            description = tr.artist,
+                            isTvShow = false,
+                            trailerUrl = url
+                        )
+                        viewModel.openTrailerPlayer(mvSubject, url)
+                    } else {
+                        viewModel.openMusicVideo(tr, url)
+                    }
                 }
             )
         }
@@ -2333,16 +2350,13 @@ private fun TabletSidebarRail(
                             }
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(ElectricBlue.copy(alpha = 0.25f))
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                    imageVector = com.example.ui.icons.SmoothIcons.Play,
                                     contentDescription = "Resume ${entry.name}",
                                     tint = CyanAccent,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }

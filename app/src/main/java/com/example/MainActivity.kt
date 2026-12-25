@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
 
         // Configure Firebase App Check with launch intent before any UI or Firebase calls
         com.example.firebase.configureAppCheck(this, intent)
-        com.example.ads.AdMobManager.initialize(this)
+        com.example.ads.ExoClickManager.initialize(this)
         com.example.data.network.NetworkSpeedAdvisor.init(this)
 
         // Environment integrity check for release builds
@@ -67,7 +67,6 @@ class MainActivity : AppCompatActivity() {
         
         // Initialize DNS-over-HTTPS before network/image clients
         com.example.data.network.AppDohDns.init(applicationContext)
-        com.example.data.network.PikaShowNetworkClient.init(applicationContext)
 
         // Pre-warm in-process MovieBox token router without opening any local proxy socket
         MovieBoxLocalRouter.getInstance(applicationContext)
@@ -120,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         setContent {
             MyApplicationTheme {
                 MovieBoxApp(viewModel = viewModel)
+                com.example.ads.ExoClickOverlayHost()
             }
         }
         viewModel.handleNotificationIntent(intent)

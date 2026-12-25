@@ -363,10 +363,10 @@ fun CinematicHeroShowcase(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                    imageVector = com.example.ui.icons.SmoothIcons.Play,
                                     contentDescription = activeItem.primaryLabel,
                                     tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Text(
                                     text = activeItem.primaryLabel,

@@ -16,11 +16,9 @@ import androidx.work.WorkerParameters
 import com.example.data.local.HistoryEntity
 import com.example.data.local.MovieDatabase
 import com.example.data.model.MovieSubject
-import com.example.data.network.AniFamRetrofitClient
 import com.example.data.network.AppDohDns
 import com.example.data.network.CastleNetworkClient
 import com.example.data.network.MovieBoxDirectSearchClient
-import com.example.data.network.MxPlayerNetworkClient
 import com.example.data.network.TmdbOttService
 import com.example.data.preferences.PreferencesManager
 import com.example.util.AppNotificationHelper
@@ -107,7 +105,6 @@ class RecommendationAndUpdateWorker(
         // Ensure DoH DNS and network clients are initialized when woken up in a cold background process
         try {
             AppDohDns.init(applicationContext)
-            MxPlayerNetworkClient.init(applicationContext)
         } catch (_: Exception) {}
 
         val prefs = PreferencesManager(applicationContext)
@@ -313,9 +310,7 @@ class RecommendationAndUpdateWorker(
                         if (!candidate.rating.isNullOrBlank()) append("★ ${candidate.rating} • ")
                         append(
                             when (provider) {
-                                PreferencesManager.PROVIDER_ANIFAM -> "New Anime on AniFam"
                                 PreferencesManager.PROVIDER_CASTLE -> "Now streaming on Castle"
-                                PreferencesManager.PROVIDER_MXPLAYER -> "Now streaming on MX Player"
                                 else -> "Now streaming on DMXplay"
                             }
                         )
@@ -345,18 +340,7 @@ class RecommendationAndUpdateWorker(
         candidate: MovieSubject,
         preferAnime: Boolean
     ): Pair<String, MovieSubject>? {
-        val isIndia = try {
-            com.example.util.GeoLocationDetector.detectCountryIso(applicationContext).equals("IN", ignoreCase = true)
-        } catch (_: Exception) {
-            true
-        }
-        val baseOrder = if (preferAnime) {
-            listOf(PreferencesManager.PROVIDER_ANIFAM, PreferencesManager.PROVIDER_MOVIEBOX, PreferencesManager.PROVIDER_CASTLE, PreferencesManager.PROVIDER_MXPLAYER)
-        } else {
-            listOf(PreferencesManager.PROVIDER_MOVIEBOX, PreferencesManager.PROVIDER_CASTLE, PreferencesManager.PROVIDER_MXPLAYER, PreferencesManager.PROVIDER_ANIFAM)
-        }
-        val providerOrder = if (isIndia) baseOrder else baseOrder.filter { it != PreferencesManager.PROVIDER_MXPLAYER }
-
+        val providerOrder = listOf(PreferencesManager.PROVIDER_MOVIEBOX, PreferencesManager.PROVIDER_CASTLE)
         val normTarget = normalizeTitle(candidate.name)
 
         for (provider in providerOrder) {
@@ -377,34 +361,6 @@ class RecommendationAndUpdateWorker(
                             n == normTarget || n.contains(normTarget) || normTarget.contains(n)
                         }
                         if (matched != null) return Pair(PreferencesManager.PROVIDER_CASTLE, matched)
-                    }
-                    PreferencesManager.PROVIDER_MXPLAYER -> {
-                        val mxResults = MxPlayerNetworkClient.search(candidate.name)
-                        val matched = mxResults.firstOrNull {
-                            val n = normalizeTitle(it.name)
-                            n == normTarget || n.contains(normTarget) || normTarget.contains(n)
-                        }
-                        if (matched != null) return Pair(PreferencesManager.PROVIDER_MXPLAYER, matched)
-                    }
-                    PreferencesManager.PROVIDER_ANIFAM -> {
-                        if (!preferAnime && !candidate.isTvShow) continue
-                        val resp = AniFamRetrofitClient.getApi(prefs).search(candidate.name, 1)
-                        val matchedItem = resp.data.firstOrNull { item ->
-                            val itemTitle = item.title ?: item.name ?: ""
-                            val n = normalizeTitle(itemTitle)
-                            n.isNotEmpty() && (n == normTarget || n.contains(normTarget) || normTarget.contains(n))
-                        }
-                        if (matchedItem != null) {
-                            return Pair(
-                                PreferencesManager.PROVIDER_ANIFAM,
-                                MovieSubject(
-                                    id = "anifam_${matchedItem.id}",
-                                    name = matchedItem.title ?: matchedItem.name ?: candidate.name,
-                                    poster = matchedItem.poster ?: "",
-                                    isTvShow = true
-                                )
-                            )
-                        }
                     }
                 }
             } catch (_: Exception) {}

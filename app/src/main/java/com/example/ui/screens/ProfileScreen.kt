@@ -54,24 +54,42 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.firebase.AppCheckStatus
+import com.example.firebase.AuthDiagnostics
+import com.example.firebase.getAppSigningSha1
+import com.example.firebase.resolveWebClientId
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-private fun mapFirebaseEmailError(e: Exception): String = when (e) {
-    is FirebaseAuthException -> when (e.errorCode) {
-        "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
-        "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" -> "Incorrect email or password. Please try again."
-        "ERROR_USER_NOT_FOUND" -> "No account found for that email. Try Sign Up instead."
-        "ERROR_EMAIL_ALREADY_IN_USE" -> "An account with this email already exists. Try Sign In."
-        "ERROR_WEAK_PASSWORD" -> "Password is too weak. Use at least 6 characters."
-        "ERROR_USER_DISABLED" -> "This account has been disabled. Contact support."
-        "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and retry."
-        "ERROR_NETWORK_REQUEST_FAILED" -> "Network error. Check your internet connection."
-        "ERROR_OPERATION_NOT_ALLOWED" -> "Email/Password sign-in isn't enabled in Firebase Console yet. Enable it under Authentication → Sign-in method, or use Continue with Google."
-        else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Authentication failed (${e.errorCode})."
+private fun mapFirebaseEmailError(e: Exception): String {
+    val raw = "${e.javaClass.simpleName} ${e.message.orEmpty()}"
+    val lower = raw.lowercase()
+    return when {
+        lower.contains("app check") ||
+            lower.contains("attestation") ||
+            lower.contains("invalid_app_credential") ||
+            lower.contains("missing_app_identifier") ||
+            lower.contains("appcheck") ->
+            "Firebase App Check rejected this request. Register this debug device's token in Firebase Console → App Check → Apps → Manage debug tokens, or tap Continue with Google."
+        e is FirebaseAuthException -> when (e.errorCode) {
+            "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
+            "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" -> "Incorrect email or password. Please try again."
+            "ERROR_USER_NOT_FOUND" -> "No account found for that email. Try Sign Up instead."
+            "ERROR_EMAIL_ALREADY_IN_USE" -> "An account with this email already exists. Try Sign In."
+            "ERROR_WEAK_PASSWORD" -> "Password is too weak. Use at least 6 characters."
+            "ERROR_USER_DISABLED" -> "This account has been disabled. Contact support."
+            "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and retry."
+            "ERROR_NETWORK_REQUEST_FAILED" -> "Network error. Check your internet connection."
+            "ERROR_OPERATION_NOT_ALLOWED" -> "Email/Password sign-in isn't enabled in Firebase Console yet. Enable it under Authentication → Sign-in method, or use Continue with Google."
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Authentication failed (${e.errorCode})."
+        }
+        else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Something went wrong. Please try again."
     }
-    else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Something went wrong. Please try again."
 }
 
 @Composable
@@ -98,8 +116,10 @@ fun AuthSheet(
 
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
     var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
     val auth = remember { Firebase.auth }
+    val diagnosticState by AuthDiagnostics.state.collectAsStateWithLifecycle()
 
     Box(
         modifier = Modifier
@@ -508,17 +528,25 @@ fun AuthSheet(
                                             try { created.updateProfile(profileReq).await() } catch (_: Exception) {}
                                             try { created.sendEmailVerification().await() } catch (_: Exception) {}
                                         }
+                                        AuthDiagnostics.recordSuccess("email_signup")
                                         Toast.makeText(context, "Welcome to DMXplay, $cleanName!", Toast.LENGTH_SHORT).show()
                                         onDismiss()
                                     } else {
                                         auth.signInWithEmailAndPassword(cleanEmail, password).await()
+                                        AuthDiagnostics.recordSuccess("email_signin")
                                         Toast.makeText(context, "Signed in successfully!", Toast.LENGTH_SHORT).show()
                                         onDismiss()
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
+                                    AuthDiagnostics.recordError(
+                                        method = if (isRegisterMode) "email_signup" else "email_signin",
+                                        stage = "firebase_email_auth",
+                                        error = e
+                                    )
                                     errorMessage = mapFirebaseEmailError(e)
+                                    showDiagnostics = true
                                 } finally {
                                     isBusy = false
                                 }
@@ -575,8 +603,132 @@ fun AuthSheet(
                         onAuthError = { msg ->
                             statusMessage = ""
                             errorMessage = msg
+                            showDiagnostics = true
                         }
                     )
+
+                    // Expandable Sign-In Diagnostics trigger
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showDiagnostics = !showDiagnostics }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("auth_diagnostics_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.BugReport,
+                            contentDescription = "Sign-In Diagnostics",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showDiagnostics) "Hide Sign-In Diagnostics" else "Trouble signing in? View Diagnostics",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showDiagnostics) {
+                        val clipboard = LocalClipboardManager.current
+                        val sha1 = remember(context) { getAppSigningSha1(context) }
+                        val (_, clientFromRes) = remember(context) { resolveWebClientId(context) }
+                        val projectId = remember(context) {
+                            try {
+                                FirebaseApp.getInstance().options.projectId ?: "unknown"
+                            } catch (_: Exception) {
+                                "unavailable"
+                            }
+                        }
+                        val reportText = buildString {
+                            appendLine("Package: ${context.packageName}")
+                            appendLine("Project: $projectId")
+                            appendLine("SHA-1: $sha1")
+                            appendLine("WebClientID: ${if (clientFromRes) "generated" else "fallback"}")
+                            appendLine("AppCheck: ${AppCheckStatus.mode}")
+                            if (AppCheckStatus.debugTokenHint.isNotBlank()) {
+                                appendLine("AppCheckHint: ${AppCheckStatus.debugTokenHint}")
+                            }
+                            if (diagnosticState.lastErrorClass.isNotBlank()) {
+                                appendLine("LastError: ${diagnosticState.lastMethod} @ ${diagnosticState.lastStage}")
+                                appendLine("Class: ${diagnosticState.lastErrorClass} (${diagnosticState.lastErrorCode})")
+                                appendLine("Message: ${diagnosticState.lastRawMessage}")
+                            }
+                        }.trim()
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Black.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "Sign-In Diagnostics",
+                                    color = CyanAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Package: ${context.packageName}\nProject: $projectId\nSHA-1: $sha1\nOAuth Web ID: ${if (clientFromRes) "OK (google-services.json)" else "Fallback"}\nApp Check: ${AppCheckStatus.mode}",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                                if (diagnosticState.lastErrorClass.isNotBlank()) {
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                    Text(
+                                        text = "Last error: ${diagnosticState.lastErrorClass}" +
+                                            (if (diagnosticState.lastErrorCode.isNotBlank()) " (${diagnosticState.lastErrorCode})" else "") +
+                                            " at ${diagnosticState.lastStage}\n${diagnosticState.lastRawMessage}",
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(sha1))
+                                            Toast.makeText(context, "SHA-1 copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Copy SHA-1", fontSize = 11.5.sp, color = CyanAccent)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(reportText))
+                                            Toast.makeText(context, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Copy Report", fontSize = 11.5.sp, color = TextPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -667,6 +819,7 @@ fun AuthSheet(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
+                                AuthDiagnostics.recordError("password_reset", "send_reset_email", e)
                                 resetError = mapFirebaseEmailError(e)
                             } finally {
                                 isSendingReset = false

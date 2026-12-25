@@ -392,7 +392,7 @@ fun VishaPlayerHudOverlay(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Lock,
+                    imageVector = com.example.ui.icons.SmoothIcons.Lock,
                     contentDescription = "Unlock Controls",
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
@@ -549,18 +549,21 @@ fun VishaPlayerHudOverlay(
                         .testTag("player_rewind_10")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Replay10,
+                        imageVector = com.example.ui.icons.SmoothIcons.Rewind,
                         contentDescription = "Rewind 10 seconds",
                         tint = Color.White,
-                        modifier = Modifier.size(if (isFullscreen) 36.dp else 30.dp)
+                        modifier = Modifier.size(if (isFullscreen) 34.dp else 28.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .size(if (isFullscreen) 64.dp else 54.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onTogglePlayPause)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onTogglePlayPause
+                        )
                         .testTag("player_play_pause_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -578,10 +581,10 @@ fun VishaPlayerHudOverlay(
                         .testTag("player_forward_10")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Forward10,
+                        imageVector = com.example.ui.icons.SmoothIcons.FastForward,
                         contentDescription = "Forward 10 seconds",
                         tint = Color.White,
-                        modifier = Modifier.size(if (isFullscreen) 36.dp else 30.dp)
+                        modifier = Modifier.size(if (isFullscreen) 34.dp else 28.dp)
                     )
                 }
             }
@@ -666,45 +669,45 @@ fun VishaPlayerHudOverlay(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         VishaDockIconButton(
-                            icon = Icons.Outlined.LockOpen,
+                            icon = com.example.ui.icons.SmoothIcons.Unlock,
                             contentDescription = "Lock Screen",
                             onClick = onToggleLock,
                             testTag = "dock_lock"
                         )
                         VishaDockIconButton(
-                            icon = Icons.AutoMirrored.Filled.VolumeUp,
+                            icon = com.example.ui.icons.SmoothIcons.VolumeOn,
                             contentDescription = "Volume",
                             onClick = onVolumeClick,
                             testTag = "dock_volume"
                         )
                         VishaDockIconButton(
-                            icon = Icons.Filled.ScreenRotation,
+                            icon = com.example.ui.icons.SmoothIcons.RotateDualScreen,
                             contentDescription = "Rotate Orientation",
                             onClick = onToggleRotate,
                             testTag = "dock_rotate"
                         )
                         VishaDockIconButton(
-                            icon = Icons.Filled.FitScreen,
+                            icon = com.example.ui.icons.SmoothIcons.Fullscreen,
                             contentDescription = "Aspect Ratio ($resizeLabel)",
                             onClick = onCycleAspectRatio,
                             testTag = "dock_aspect"
                         )
                         VishaDockIconButton(
-                            icon = Icons.Outlined.PlayCircle,
+                            icon = com.example.ui.icons.SmoothIcons.SpeedPlay,
                             contentDescription = "Playback Speed (${playbackSpeed}x)",
                             onClick = onSpeedClick,
                             testTag = "dock_speed",
                             tint = if (playbackSpeed != 1.0f) VishaAmberPill else Color.White
                         )
                         VishaDockIconButton(
-                            icon = Icons.Outlined.Headphones,
+                            icon = com.example.ui.icons.SmoothIcons.StackedVideos,
                             contentDescription = "Background Audio",
                             onClick = onToggleBackgroundAudio,
                             testTag = "dock_audio_only",
                             tint = if (isBackgroundAudio) VishaAmberPill else Color.White
                         )
                         VishaDockIconButton(
-                            icon = Icons.Outlined.PictureInPictureAlt,
+                            icon = com.example.ui.icons.SmoothIcons.Pip,
                             contentDescription = "Picture in Picture",
                             onClick = onPipClick,
                             testTag = "dock_pip"
@@ -760,14 +763,14 @@ fun VishaPlayerHudOverlay(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         VishaDockIconButton(
-                            icon = Icons.Outlined.PlayCircle,
+                            icon = com.example.ui.icons.SmoothIcons.SpeedPlay,
                             contentDescription = "Speed (${playbackSpeed}x)",
                             onClick = onSpeedClick,
                             iconSize = 21.dp,
                             tint = if (playbackSpeed != 1.0f) VishaAmberPill else Color.White
                         )
                         VishaDockIconButton(
-                            icon = Icons.Outlined.Headphones,
+                            icon = com.example.ui.icons.SmoothIcons.StackedVideos,
                             contentDescription = "Background Audio",
                             onClick = onToggleBackgroundAudio,
                             iconSize = 21.dp,
@@ -776,16 +779,16 @@ fun VishaPlayerHudOverlay(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         VishaDockIconButton(
-                            icon = Icons.Outlined.PictureInPictureAlt,
+                            icon = com.example.ui.icons.SmoothIcons.Pip,
                             contentDescription = "Picture in Picture",
                             onClick = onPipClick,
                             iconSize = 20.dp
                         )
                         VishaDockIconButton(
-                            icon = Icons.Filled.Fullscreen,
+                            icon = com.example.ui.icons.SmoothIcons.Fullscreen,
                             contentDescription = "Enter Fullscreen",
                             onClick = onToggleRotate,
-                            iconSize = 24.dp,
+                            iconSize = 23.dp,
                             testTag = "portrait_fullscreen_button"
                         )
                     }
@@ -882,10 +885,10 @@ private fun VishaFullscreenFilmstrip(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                            imageVector = com.example.ui.icons.SmoothIcons.Play,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.6f),
-                            modifier = Modifier.size(22.dp)
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1198,9 +1201,9 @@ fun VishaMoreDrawerOverlay(
                             ) {
                                 val modeIcons = listOf(
                                     VishaRepeatMode.REPEAT_ALL to Icons.Filled.Repeat,
-                                    VishaRepeatMode.PLAY_ONCE to Icons.Outlined.PlayArrow,
+                                    VishaRepeatMode.PLAY_ONCE to com.example.ui.icons.SmoothIcons.Play,
                                     VishaRepeatMode.REPEAT_ONE to Icons.Filled.RepeatOne,
-                                    VishaRepeatMode.SHUFFLE to Icons.Filled.Shuffle
+                                    VishaRepeatMode.SHUFFLE to com.example.ui.icons.SmoothIcons.ShuffleLoop
                                 )
                                 modeIcons.forEach { (mode, icon) ->
                                     val selected = repeatMode == mode

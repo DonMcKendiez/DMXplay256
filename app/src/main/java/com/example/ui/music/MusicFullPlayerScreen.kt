@@ -95,6 +95,7 @@ fun MusicFullPlayerScreen(
     val repeatMode by MusicPlayerController.repeatMode.collectAsState()
     val lyrics by MusicPlayerController.lyrics.collectAsState()
     val isLyricsLoading by MusicPlayerController.isLyricsLoading.collectAsState()
+    val syncOffsetMs by MusicPlayerController.syncOffsetMs.collectAsState()
     val errorMsg by MusicPlayerController.errorMessage.collectAsState()
     val isEqEnabled by AudioEqualizerManager.enabled.collectAsState()
 
@@ -139,14 +140,15 @@ fun MusicFullPlayerScreen(
     val controlTint by animateColorAsState(palette.controlTintColor, tween(450), label = "lark_ctrl")
     val subtitleTint by animateColorAsState(palette.subtitleTintColor, tween(450), label = "lark_sub")
 
-    // Active single-line synced lyric snippet for bottom center
-    val liveLyricSnippet = remember(lyrics, positionMs, isLyricsLoading) {
+    // Active single-line synced lyric snippet for bottom center (respects per-track sync offset)
+    val liveLyricSnippet = remember(lyrics, positionMs, syncOffsetMs, isLyricsLoading) {
         when {
             isLyricsLoading -> "Loading lyrics..."
             lyrics == null -> "Tap for lyrics"
             lyrics!!.syncedLines.isNotEmpty() -> {
                 val lines = lyrics!!.syncedLines
-                val idx = lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+                val effPos = (positionMs - syncOffsetMs).coerceAtLeast(0L)
+                val idx = lines.indexOfLast { it.timeMs <= effPos }.coerceAtLeast(0)
                 lines.getOrNull(idx)?.text?.takeIf { it.isNotBlank() } ?: "Tap for lyrics"
             }
             else -> lyrics!!.plainText.lineSequence().firstOrNull { it.isNotBlank() } ?: "Tap for lyrics"
@@ -632,7 +634,7 @@ fun MusicFullPlayerScreen(
                 containerColor = bgDeepColor,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             ) {
-                LarkLyricsSheetContent(
+                LyricsWorkspaceSheetContent(
                     track = current,
                     positionMs = positionMs,
                     titleTint = titleTint,
@@ -729,208 +731,3 @@ private fun SoftPlayPauseIcon(
     }
 }
 
-@Composable
-private fun LarkLyricsSheetContent(
-    track: MusicTrack,
-    positionMs: Long,
-    titleTint: Color,
-    subtitleTint: Color,
-    lyrics: com.example.data.model.MusicLyrics?,
-    isLyricsLoading: Boolean
-) {
-    val speechContext = LocalContext.current
-    var isListeningMic by remember(track.id) { mutableStateOf(false) }
-    var micStatus by remember(track.id) { mutableStateOf<String?>(null) }
-    val transcribedLines = remember(track.id) { mutableStateListOf<String>() }
-    var speechRecognizer by remember(track.id) { mutableStateOf<SpeechRecognizer?>(null) }
-
-    fun stopMicTranscription() {
-        isListeningMic = false
-        try {
-            speechRecognizer?.stopListening()
-            speechRecognizer?.destroy()
-        } catch (_: Exception) {}
-        speechRecognizer = null
-    }
-
-    fun startMicTranscription() {
-        if (!SpeechRecognizer.isRecognitionAvailable(speechContext)) {
-            micStatus = "Speech-to-Text isn't available on this device."
-            isListeningMic = false
-            return
-        }
-        micStatus = null
-        isListeningMic = true
-        try {
-            speechRecognizer?.destroy()
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(speechContext)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    micStatus = "Listening to speaker audio..."
-                }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) {
-                    if (isListeningMic && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-                        try { recognizer.startListening(intent) } catch (_: Exception) { stopMicTranscription() }
-                    } else {
-                        micStatus = "Paused listening (code $error). Tap to retry."
-                        stopMicTranscription()
-                    }
-                }
-                override fun onResults(results: Bundle?) {
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-                    if (!spoken.isNullOrBlank()) {
-                        transcribedLines.add(spoken)
-                        MusicPlayerController.setLiveTranscribedLyrics(transcribedLines.toList())
-                    }
-                    if (isListeningMic) {
-                        try { recognizer.startListening(intent) } catch (_: Exception) { stopMicTranscription() }
-                    }
-                }
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-                    if (!partial.isNullOrBlank()) micStatus = partial
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-            speechRecognizer = recognizer
-            recognizer.startListening(intent)
-        } catch (e: Exception) {
-            micStatus = "Could not start Speech-to-Text: ${e.message}"
-            stopMicTranscription()
-        }
-    }
-
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) startMicTranscription()
-        else micStatus = "Microphone permission is required for live transcription."
-    }
-
-    DisposableEffect(track.id) {
-        onDispose { stopMicTranscription() }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(0.72f)
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Lyrics", color = titleTint, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                val label = lyrics?.sourceLabel
-                if (!label.isNullOrBlank()) {
-                    Text(label, color = subtitleTint.copy(alpha = 0.7f), fontSize = 11.5.sp)
-                }
-            }
-            if (track.source != MusicSource.RADIO &&
-                (lyrics == null || lyrics.sourceLabel == "AI-Generated Notes" || lyrics.sourceLabel == "Live Speech-to-Text" || isListeningMic)
-            ) {
-                Surface(
-                    onClick = {
-                        if (isListeningMic) {
-                            stopMicTranscription()
-                        } else {
-                            val granted = ContextCompat.checkSelfPermission(
-                                speechContext,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) startMicTranscription()
-                            else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                    shape = RoundedCornerShape(50),
-                    color = if (isListeningMic) Color(0xFFE53935).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, if (isListeningMic) LarkHeartCoral else Color.White.copy(alpha = 0.32f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isListeningMic) Icons.Filled.MicOff else Icons.Filled.Mic,
-                            contentDescription = if (isListeningMic) "Stop mic" else "Live mic transcribe",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isListeningMic) "Stop" else "Mic Lyrics",
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
-        if (!micStatus.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(micStatus!!, color = subtitleTint.copy(alpha = 0.8f), fontSize = 12.sp)
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        when {
-            isLyricsLoading -> {
-                Text("Looking for lyrics & AI notes...", color = subtitleTint, fontSize = 15.sp)
-            }
-            lyrics == null -> {
-                Text(
-                    "No lyrics found. Tap 'Mic Lyrics' above to transcribe live via Speech-to-Text.",
-                    color = subtitleTint.copy(alpha = 0.8f),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            }
-            lyrics.syncedLines.isNotEmpty() -> {
-                val activeIdx = lyrics.syncedLines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(lyrics.syncedLines) { idx, line ->
-                        val isCurrent = idx == activeIdx
-                        Text(
-                            text = line.text,
-                            color = if (isCurrent) Color.White else subtitleTint.copy(alpha = 0.48f),
-                            fontSize = if (isCurrent) 20.sp else 16.5.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { MusicPlayerController.seekTo(line.timeMs) }
-                                .padding(vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-            else -> {
-                LazyColumn {
-                    item {
-                        Text(
-                            text = lyrics.plainText,
-                            color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 16.sp,
-                            lineHeight = 25.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

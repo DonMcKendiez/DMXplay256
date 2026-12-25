@@ -442,9 +442,9 @@ fun SupportUnlockDialog(
                 Text(
                     text = when {
                         isPaidPremium -> "Your DMXplay Premium plan includes instant, ad-free access to every provider."
-                        isUnlocked -> "You have 6 hours of access to AniFam, Castle, and Music on this profile."
-                        isPlayingAd -> "Please stay on this ad slot until the timer finishes (${adSecondsLeft}s remaining). Preview slot ready for ad SDK integration."
-                        else -> "Watch 3 short ads to unlock AniFam, Castle, and Music for 6 hours, or upgrade to DMXplay Premium for permanent ad-free access."
+                        isUnlocked -> "You have 6 hours of access to Castle and YouTube Music on this profile."
+                        isPlayingAd -> "Please stay on this ad slot until the timer finishes (${adSecondsLeft}s remaining)."
+                        else -> "Watch 3 short ads to unlock Castle and YouTube Music for 6 hours, or upgrade to DMXplay Premium for permanent ad-free access."
                     },
                     fontSize = 13.sp,
                     color = TextSecondary,
@@ -518,7 +518,7 @@ fun SupportUnlockDialog(
                         androidx.compose.material3.Button(
                             onClick = {
                                 if (activity != null) {
-                                    com.example.ads.AdMobManager.showRewardedAd(
+                                    com.example.ads.ExoClickManager.showRewardedAd(
                                         activity = activity,
                                         onRewardEarned = {
                                             viewModel.recordRewardAdCompleted { newCount, unlocked ->
@@ -597,7 +597,7 @@ fun PreRollAdOverlay(
 
     LaunchedEffect(Unit) {
         if (activity != null) {
-            com.example.ads.AdMobManager.showInterstitialAd(
+            com.example.ads.ExoClickManager.showInterstitialAd(
                 activity = activity,
                 onFinished = onCompleted,
                 onUnavailable = { useFallbackCountdown = true }
@@ -709,7 +709,7 @@ fun DownloadQualityPickerSheet(
 
     LaunchedEffect(isPaidPremium) {
         if (!isPaidPremium) {
-            com.example.ads.AdMobManager.preloadRewarded(context)
+            com.example.ads.ExoClickManager.preloadRewarded(context)
         }
     }
 
@@ -993,7 +993,7 @@ fun DownloadQualityPickerSheet(
                         }
                         isLaunchingAd = true
                         adStatusMessage = null
-                        com.example.ads.AdMobManager.showRewardedAd(
+                        com.example.ads.ExoClickManager.showRewardedAd(
                             activity = activity,
                             onRewardEarned = {
                                 isLaunchingAd = false

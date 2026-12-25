@@ -131,18 +131,27 @@ class PreferencesManager(context: Context) {
     var activeProvider: String
         get() {
             val saved = prefs.getString(KEY_ACTIVE_PROVIDER, PROVIDER_MOVIEBOX) ?: PROVIDER_MOVIEBOX
-            return if (saved == PROVIDER_MXPLAYER) PROVIDER_MOVIEBOX else saved
+            return when (saved) {
+                PROVIDER_CASTLE, PROVIDER_MUSIC, PROVIDER_MOVIEBOX -> saved
+                else -> PROVIDER_MOVIEBOX
+            }
         }
-        set(value) = prefs.edit().putString(KEY_ACTIVE_PROVIDER, value).apply()
+        set(value) = prefs.edit().putString(
+            KEY_ACTIVE_PROVIDER,
+            when (value) {
+                PROVIDER_CASTLE, PROVIDER_MUSIC, PROVIDER_MOVIEBOX -> value
+                else -> PROVIDER_MOVIEBOX
+            }
+        ).apply()
 
     val isAniFam: Boolean
-        get() = activeProvider == PROVIDER_ANIFAM
+        get() = false
 
     val isCastle: Boolean
         get() = activeProvider == PROVIDER_CASTLE
 
     val isMxPlayer: Boolean
-        get() = activeProvider == PROVIDER_MXPLAYER
+        get() = false
 
     val isMusic: Boolean
         get() = activeProvider == PROVIDER_MUSIC

@@ -259,6 +259,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     if (feed.items.isNotEmpty()) categoryCache["${currentProviderKey}_$categoryId"] = feed.items
                     if (feed.sections.isNotEmpty()) categorySectionsCache["${currentProviderKey}_$categoryId"] = feed.sections
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("HomeViewModel", "Background prefetch failed for category $categoryId: ${e.message}")
             }
@@ -296,6 +298,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val suggestions = repository.getSearchSuggestions(query)
                 _searchSuggestions.value = suggestions
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load suggestions", e)
             }
@@ -370,10 +374,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                                 if (!prefetched.fromFallback && prefetched.items.isNotEmpty()) {
                                     categoryCache["${currentProviderKey}_${cat.first}"] = prefetched.items
                                 }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
                             } catch (_: Exception) {}
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load dashboard content", e)
                 scheduleMovieBoxRecovery(activeTab)
@@ -443,6 +451,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load category list", e)
                 scheduleMovieBoxRecovery(categoryId)

@@ -13,7 +13,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.MoreExecutors
 import com.example.data.local.MovieDatabase
 import com.example.data.local.MusicHistoryEntity
 import com.example.data.local.MusicLikedTrackEntity
@@ -22,11 +21,9 @@ import com.example.data.local.MusicPlaylistTrackEntity
 import com.example.data.model.MusicLyrics
 import com.example.data.model.MusicSource
 import com.example.data.model.MusicTrack
-import com.example.data.network.GaanaNetworkClient
-import com.example.data.network.JioSaavnNetworkClient
-import com.example.data.network.KaraMoeNetworkClient
 import com.example.data.network.LrcLibClient
 import com.example.data.network.YtMusicNetworkClient
+import com.google.common.util.concurrent.MoreExecutors
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.ThinkingLevel
@@ -45,6 +42,14 @@ import kotlinx.coroutines.launch
 
 enum class RepeatMode { OFF, ALL, ONE }
 
+/**
+ * Central music playback controller.
+ * - Uses YouTube Music exclusively for all online music (zero wrong-song cross-provider fallbacks).
+ * - Drives YouTube Music tracks via the exact videoId background embed (YouTubeAudioBridge),
+ *   keeping the existing audio player UI completely intact.
+ * - Keeps ExoPlayer exclusively for local offline audio files.
+ * - Coordinates automatic pause/resume whenever in-app video playback starts and stops.
+ */
 object MusicPlayerController {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var appContext: Context? = null
@@ -52,6 +57,18 @@ object MusicPlayerController {
     private var mediaControllerStarted = false
     private var progressJob: Job? = null
     private var resolveJob: Job? = null
+    private var micWatchdogJob: Job? = null
+
+    private var usingYouTubeEmbed = false
+    private var pausedByVideo = false
+    private var activeVideoSessions = 0
+    private var wasPlayingBeforeMic = false
+    private var userPausedDuringMic = false
+
+    private val musicAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .setUsage(C.USAGE_MEDIA)
+        .build()
 
     private val _currentTrack = MutableStateFlow<MusicTrack?>(null)
     val currentTrack: StateFlow<MusicTrack?> = _currentTrack.asStateFlow()
@@ -62,7 +79,7 @@ object MusicPlayerController {
     private val _currentIndex = MutableStateFlow(0)
     val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
 
-    private val _playingFromLabel = MutableStateFlow("Music")
+    private val _playingFromLabel = MutableStateFlow("YouTube Music")
     val playingFromLabel: StateFlow<String> = _playingFromLabel.asStateFlow()
 
     private val _isPlaying = MutableStateFlow(false)
@@ -89,8 +106,70 @@ object MusicPlayerController {
     private val _isLyricsLoading = MutableStateFlow(false)
     val isLyricsLoading: StateFlow<Boolean> = _isLyricsLoading.asStateFlow()
 
+    private val _syncOffsetMs = MutableStateFlow(0L)
+    val syncOffsetMs: StateFlow<Long> = _syncOffsetMs.asStateFlow()
+
+    private val _hasCustomLyrics = MutableStateFlow(false)
+    val hasCustomLyrics: StateFlow<Boolean> = _hasCustomLyrics.asStateFlow()
+
+    private val _micListeningActive = MutableStateFlow(false)
+    val micListeningActive: StateFlow<Boolean> = _micListeningActive.asStateFlow()
+
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private val _wasPausedForVideoNotice = MutableStateFlow(false)
+    val wasPausedForVideoNotice: StateFlow<Boolean> = _wasPausedForVideoNotice.asStateFlow()
+
+    init {
+        YouTubeAudioBridge.listener = object : YouTubeAudioBridge.Listener {
+            override fun onReady() {
+                if (usingYouTubeEmbed && _currentTrack.value != null && !pausedByVideo && activeVideoSessions == 0) {
+                    _currentTrack.value?.id?.takeIf { isLikelyYouTubeId(it) }?.let { vid ->
+                        YouTubeAudioBridge.loadExactVideoId(vid, autoPlay = true)
+                    }
+                }
+            }
+
+            override fun onStateChanged(isPlaying: Boolean, isBuffering: Boolean, ended: Boolean) {
+                if (!usingYouTubeEmbed) return
+                // Override transient OS/Chromium audio-focus pause while Mic Lyrics is active
+                if (!isPlaying && !isBuffering && !ended &&
+                    _micListeningActive.value && wasPlayingBeforeMic &&
+                    !pausedByVideo && !userPausedDuringMic && activeVideoSessions == 0
+                ) {
+                    YouTubeAudioBridge.setVolume(100)
+                    YouTubeAudioBridge.play()
+                    _isPlaying.value = true
+                    return
+                }
+                _isPlaying.value = isPlaying
+                _isBuffering.value = isBuffering
+                if (ended) handleTrackEnded()
+            }
+
+            override fun onProgress(positionMs: Long, durationMs: Long) {
+                if (!usingYouTubeEmbed) return
+                _positionMs.value = positionMs
+                if (durationMs > 0L) _durationMs.value = durationMs
+            }
+
+            override fun onError(code: Int) {
+                if (!usingYouTubeEmbed) return
+                _isBuffering.value = false
+                val track = _currentTrack.value ?: return
+                _errorMessage.value = "YouTube Music could not play \"${track.title}\" (error $code)."
+            }
+        }
+    }
+
+    private fun isLikelyYouTubeId(id: String): Boolean =
+        id.matches(Regex("^[A-Za-z0-9_-]{11}$"))
+
+    private fun isLocalTrack(track: MusicTrack): Boolean {
+        val url = track.streamUrl.orEmpty()
+        return url.startsWith("file://") || url.startsWith("content://") || url.startsWith("/")
+    }
 
     fun getOrCreatePlayer(context: Context): ExoPlayer = ensurePlayer(context)
 
@@ -98,7 +177,10 @@ object MusicPlayerController {
         if (mediaControllerStarted) return
         mediaControllerStarted = true
         try {
-            val sessionToken = SessionToken(context.applicationContext, ComponentName(context.applicationContext, MusicPlaybackService::class.java))
+            val sessionToken = SessionToken(
+                context.applicationContext,
+                ComponentName(context.applicationContext, MusicPlaybackService::class.java)
+            )
             val future = MediaController.Builder(context.applicationContext, sessionToken).buildAsync()
             future.addListener({
                 try {
@@ -124,23 +206,18 @@ object MusicPlayerController {
 
         return ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true
-            )
+            .setAudioAttributes(musicAudioAttributes, !_micListeningActive.value)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .also { player ->
                 player.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) {
-                        _isPlaying.value = playing
+                        if (!usingYouTubeEmbed) _isPlaying.value = playing
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (usingYouTubeEmbed) return
                         _isBuffering.value = playbackState == Player.STATE_BUFFERING
                         if (playbackState == Player.STATE_READY && player.duration > 0) {
                             _durationMs.value = player.duration
@@ -149,6 +226,7 @@ object MusicPlayerController {
                             handleTrackEnded()
                         }
                     }
+
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
                         AudioEqualizerManager.attachToSession(context.applicationContext, audioSessionId)
                     }
@@ -163,11 +241,50 @@ object MusicPlayerController {
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive) {
-                exoPlayer?.let { p ->
-                    _positionMs.value = p.currentPosition.coerceAtLeast(0L)
-                    if (p.duration > 0) _durationMs.value = p.duration
+                if (!usingYouTubeEmbed) {
+                    exoPlayer?.let { p ->
+                        _positionMs.value = p.currentPosition.coerceAtLeast(0L)
+                        if (p.duration > 0) _durationMs.value = p.duration
+                    }
                 }
                 delay(400)
+            }
+        }
+    }
+
+    /**
+     * Called automatically when any video surface (movie, series, trailer, music video, IPTV) starts.
+     * Temporarily pauses active music so audio never clashes with video.
+     */
+    fun pauseForVideo() {
+        activeVideoSessions++
+        _wasPausedForVideoNotice.value = false
+        if (_isPlaying.value || _isBuffering.value) {
+            pausedByVideo = true
+            _wasPausedForVideoNotice.value = true
+            if (usingYouTubeEmbed) {
+                YouTubeAudioBridge.pause()
+            } else {
+                exoPlayer?.pause()
+            }
+            _isPlaying.value = false
+        }
+    }
+
+    /**
+     * Called automatically when the video surface exits or stops.
+     * Resumes music seamlessly ONLY if music was actively playing before the video started.
+     */
+    fun resumeAfterVideo() {
+        activeVideoSessions = (activeVideoSessions - 1).coerceAtLeast(0)
+        if (activeVideoSessions == 0 && pausedByVideo && _currentTrack.value != null) {
+            pausedByVideo = false
+            _wasPausedForVideoNotice.value = false
+            if (usingYouTubeEmbed) {
+                YouTubeAudioBridge.play()
+                _isPlaying.value = true
+            } else {
+                exoPlayer?.play()
             }
         }
     }
@@ -176,10 +293,13 @@ object MusicPlayerController {
         context: Context,
         track: MusicTrack,
         queueList: List<MusicTrack> = listOf(track),
-        fromLabel: String = "${track.title} Radio"
+        fromLabel: String = "YouTube Music"
     ) {
         val ctx = context.applicationContext
         ensurePlayer(ctx)
+        // Starting music explicitly clears any stale video pause marker
+        pausedByVideo = false
+        _wasPausedForVideoNotice.value = false
         val normalizedQueue = if (queueList.any { it.id == track.id }) queueList else listOf(track) + queueList
         val idx = normalizedQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         _queue.value = normalizedQueue
@@ -221,7 +341,6 @@ object MusicPlayerController {
 
         resolveJob?.cancel()
         resolveJob = scope.launch {
-            // Record listening history in Room
             launch(Dispatchers.IO) {
                 try {
                     MovieDatabase.getDatabase(context).musicDao().recordHistory(
@@ -236,26 +355,14 @@ object MusicPlayerController {
                             ownerUserId = com.example.data.preferences.PreferencesManager(context).activeUserId
                         )
                     )
-                } catch (_: Exception) {
-                }
+                } catch (_: Exception) {}
             }
 
-            // Fetch lyrics in parallel (LRCLIB primary, native fallback) — skip for live radio
-            if (track.source != MusicSource.RADIO) {
-                launch { loadLyricsForTrack(track) }
-            } else {
-                _lyrics.value = null
-                _isLyricsLoading.value = false
-            }
+            launch { loadLyricsForTrack(track) }
 
-            // Auto-populate Up Next if queue only has 1 track
-            if (_queue.value.size <= 1) {
+            if (_queue.value.size <= 1 && isLikelyYouTubeId(track.id)) {
                 launch {
-                    val related = when (track.source) {
-                        MusicSource.YTMUSIC -> YtMusicNetworkClient.getUpNextAndLyricsId(track.id).first
-                        MusicSource.JIOSAAVN -> JioSaavnNetworkClient.getUpNext(track.id)
-                        else -> emptyList()
-                    }
+                    val related = YtMusicNetworkClient.getUpNextAndLyricsId(track.id).first
                     if (related.isNotEmpty() && _currentTrack.value?.id == track.id) {
                         val merged = (_queue.value + related).distinctBy { it.id }
                         _queue.value = merged
@@ -263,103 +370,218 @@ object MusicPlayerController {
                 }
             }
 
-            val streamUrl = resolveStreamWithFallback(track)
-
-            if (streamUrl.isNullOrBlank()) {
-                _isBuffering.value = false
-                _errorMessage.value = "Unable to load audio stream for ${track.title}"
+            if (isLocalTrack(track)) {
+                // Local device file plays directly via ExoPlayer
+                usingYouTubeEmbed = false
+                YouTubeAudioBridge.stop()
+                val streamUrl = track.streamUrl.orEmpty()
+                val player = ensurePlayer(context)
+                val resolvedArtworkUri = if (LocalMediaArtworkExtractor.isLocalSource(track.artworkUrl)) {
+                    LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, track.artworkUrl)
+                } else {
+                    track.artworkUrl.ifBlank { null }
+                }
+                val metadataBuilder = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album.ifBlank { _playingFromLabel.value })
+                if (!resolvedArtworkUri.isNullOrBlank()) {
+                    metadataBuilder.setArtworkUri(Uri.parse(resolvedArtworkUri))
+                }
+                val mediaItem = MediaItem.Builder()
+                    .setUri(streamUrl)
+                    .setMediaId("${track.source.id}_${track.id}")
+                    .setMediaMetadata(metadataBuilder.build())
+                    .build()
+                player.setMediaItem(mediaItem)
+                player.prepare()
+                player.playWhenReady = true
                 return@launch
             }
 
-            val player = ensurePlayer(context)
-            val resolvedArtworkUri = when {
-                track.artworkUrl.isNotBlank() && !LocalMediaArtworkExtractor.isLocalSource(track.artworkUrl) ->
-                    track.artworkUrl
-                LocalMediaArtworkExtractor.isLocalSource(track.artworkUrl) ->
-                    LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, track.artworkUrl)
-                LocalMediaArtworkExtractor.isLocalSource(streamUrl) ->
-                    LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, streamUrl)
-                else -> null
-            }
-            if (!resolvedArtworkUri.isNullOrBlank() && resolvedArtworkUri != track.artworkUrl) {
-                val updated = track.copy(artworkUrl = resolvedArtworkUri)
-                if (_currentTrack.value?.id == track.id) {
-                    _currentTrack.value = updated
+            // Online track: LOCK strictly to exact YouTube Music videoId via background embed
+            val exactVideoId = when {
+                isLikelyYouTubeId(track.id) -> track.id
+                else -> {
+                    val query = "${track.title} ${track.artist.substringBefore("•").substringBefore(",")}".trim()
+                    YtMusicNetworkClient.search(query).first.firstOrNull { isLikelyYouTubeId(it.id) }?.id.orEmpty()
                 }
             }
-            val metadataBuilder = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album.ifBlank { _playingFromLabel.value })
-            if (!resolvedArtworkUri.isNullOrBlank()) {
-                metadataBuilder.setArtworkUri(Uri.parse(resolvedArtworkUri))
+
+            if (exactVideoId.isBlank()) {
+                _isBuffering.value = false
+                _errorMessage.value = "Could not find an exact YouTube Music match for \"${track.title}\"."
+                return@launch
             }
-            val mediaItem = MediaItem.Builder()
-                .setUri(streamUrl)
-                .setMediaId("${track.source.id}_${track.id}")
-                .setMediaMetadata(metadataBuilder.build())
-                .build()
-            player.setMediaItem(mediaItem)
-            player.prepare()
-            player.playWhenReady = true
+
+            // Pause ExoPlayer if it was running a local file previously
+            exoPlayer?.pause()
+            exoPlayer?.stop()
+            usingYouTubeEmbed = true
+            YouTubeAudioBridge.loadExactVideoId(exactVideoId, autoPlay = true)
+            // Update current track ID if it came from a legacy saved playlist entry
+            if (exactVideoId != track.id && _currentTrack.value?.id == track.id) {
+                _currentTrack.value = track.copy(id = exactVideoId, source = MusicSource.YTMUSIC)
+            }
         }
     }
 
-    suspend fun resolvePlayableUrl(track: MusicTrack): String? = resolveStreamWithFallback(track)
-
-    private suspend fun resolveStreamWithFallback(track: MusicTrack): String? {
-        if (track.source == MusicSource.RADIO) {
-            return com.example.data.network.RadioGardenClient.resolveLiveStreamUrl(track.id)
+    suspend fun resolvePlayableUrl(track: MusicTrack): String? {
+        if (isLocalTrack(track)) return track.streamUrl
+        return if (isLikelyYouTubeId(track.id)) {
+            "https://www.youtube.com/watch?v=${track.id}"
+        } else {
+            YtMusicNetworkClient.resolveStreamUrl(track.id)
         }
-        track.streamUrl?.takeIf { it.isNotBlank() }?.let { return it }
+    }
 
-        val primary = when (track.source) {
-            MusicSource.YTMUSIC -> YtMusicNetworkClient.resolveStreamUrl(track.id)
-            MusicSource.JIOSAAVN -> JioSaavnNetworkClient.resolveStreamUrl(track.id)
-            MusicSource.GAANA -> GaanaNetworkClient.resolveStreamUrl(track.id)
-            MusicSource.KARAMOE -> KaraMoeNetworkClient.resolveStreamUrl(track.id)
-            MusicSource.RADIO -> com.example.data.network.RadioGardenClient.resolveLiveStreamUrl(track.id)
-        }
-        if (!primary.isNullOrBlank()) return primary
-
-        // Cross-provider fallback so mixed-provider playlists & history always play
-        val query = "${track.title} ${track.artist.substringBefore("•").substringBefore(",")}".trim()
-        if (query.isBlank()) return null
-
-        if (track.source != MusicSource.JIOSAAVN) {
-            val jioHit = JioSaavnNetworkClient.searchSongs(query, limit = 3).firstOrNull { !it.streamUrl.isNullOrBlank() }
-            if (jioHit?.streamUrl != null) return jioHit.streamUrl
-        }
-        if (track.source != MusicSource.YTMUSIC) {
-            val (ytHits, _) = YtMusicNetworkClient.search(query)
-            val ytFirst = ytHits.firstOrNull()
-            if (ytFirst != null) {
-                YtMusicNetworkClient.resolveStreamUrl(ytFirst.id)?.let { return it }
-            }
-        }
+    fun getExactMusicVideoUrl(track: MusicTrack?): String? {
+        if (track == null) return null
+        if (isLikelyYouTubeId(track.id)) return "https://www.youtube.com/watch?v=${track.id}"
         return null
+    }
+
+    /**
+     * Keeps music playing at FULL VOLUME while Mic Lyrics (SpeechRecognizer) is active.
+     * - ExoPlayer: disables automatic audio focus pausing (handleAudioFocus = false).
+     * - YouTube embed: arms an immediate auto-resume watchdog at volume 100%.
+     * Restores standard audio focus handling when Mic Lyrics stops.
+     */
+    fun setMicListeningActive(active: Boolean) {
+        val prev = _micListeningActive.value
+        _micListeningActive.value = active
+        if (active) {
+            if (!prev) {
+                wasPlayingBeforeMic = _isPlaying.value || _isBuffering.value
+                userPausedDuringMic = false
+            }
+            exoPlayer?.let { player ->
+                player.setAudioAttributes(musicAudioAttributes, false)
+                player.volume = 1f
+                if (wasPlayingBeforeMic && !pausedByVideo && !userPausedDuringMic && !usingYouTubeEmbed && !player.isPlaying) {
+                    player.play()
+                }
+            }
+            if (usingYouTubeEmbed && wasPlayingBeforeMic && !pausedByVideo && !userPausedDuringMic) {
+                YouTubeAudioBridge.setVolume(100)
+                YouTubeAudioBridge.play()
+            }
+            micWatchdogJob?.cancel()
+            micWatchdogJob = scope.launch {
+                while (isActive && _micListeningActive.value) {
+                    if (wasPlayingBeforeMic && !pausedByVideo && !userPausedDuringMic && activeVideoSessions == 0 && _currentTrack.value != null) {
+                        if (usingYouTubeEmbed) {
+                            YouTubeAudioBridge.setVolume(100)
+                            if (!_isPlaying.value) YouTubeAudioBridge.play()
+                        } else {
+                            exoPlayer?.let { p ->
+                                p.volume = 1f
+                                if (!p.isPlaying && p.playbackState != Player.STATE_ENDED) {
+                                    p.play()
+                                }
+                            }
+                        }
+                    }
+                    delay(350)
+                }
+            }
+        } else {
+            micWatchdogJob?.cancel()
+            micWatchdogJob = null
+            wasPlayingBeforeMic = false
+            userPausedDuringMic = false
+            exoPlayer?.setAudioAttributes(musicAudioAttributes, true)
+        }
     }
 
     private suspend fun loadLyricsForTrack(track: MusicTrack) {
         _isLyricsLoading.value = true
         _lyrics.value = null
-        var result = LrcLibClient.fetchLyrics(track.title, track.artist, appContext?.cacheDir)
-        if (result == null) {
-            result = when (track.source) {
-                MusicSource.JIOSAAVN -> track.lyricsId?.let { JioSaavnNetworkClient.getLyrics(it) }
-                MusicSource.YTMUSIC -> {
-                    val lyricsId = YtMusicNetworkClient.getUpNextAndLyricsId(track.id).second
-                    lyricsId?.let { YtMusicNetworkClient.getLyrics(it) }
-                }
-                else -> null
+        val ctx = appContext
+        val key = LyricsStorageAndParser.trackKey(track.source.id, track.id)
+
+        // 1. Check persisted per-track custom lyrics FIRST (imported, uploaded, or pasted)
+        val savedOffset = ctx?.let { LyricsStorageAndParser.loadSyncOffset(it, key) } ?: 0L
+        if (_currentTrack.value?.id == track.id) _syncOffsetMs.value = savedOffset
+        val saved = ctx?.let { LyricsStorageAndParser.loadCustomLyrics(it, key) }
+        if (saved != null) {
+            val parsed = LyricsStorageAndParser.parseAny(saved.rawContent, "saved${saved.format.extension}")
+            if (_currentTrack.value?.id == track.id) {
+                _lyrics.value = parsed.toMusicLyrics("${saved.sourceLabel} (Saved)")
+                _syncOffsetMs.value = saved.syncOffsetMs
+                _hasCustomLyrics.value = true
+                _isLyricsLoading.value = false
             }
+            return
         }
-        if (result == null && track.source != MusicSource.RADIO) {
+
+        if (_currentTrack.value?.id == track.id) _hasCustomLyrics.value = false
+
+        // 2. Auto-fetch free synced lyrics from LRCLIB first
+        var result = LrcLibClient.fetchLyrics(
+            trackName = track.title,
+            artistName = track.artist,
+            cacheDir = ctx?.cacheDir,
+            durationSec = track.durationSec
+        )
+        // 3. YouTube Music official lyrics tab fallback
+        if (result == null && isLikelyYouTubeId(track.id)) {
+            val lyricsId = YtMusicNetworkClient.getUpNextAndLyricsId(track.id).second
+            result = lyricsId?.let { YtMusicNetworkClient.getLyrics(it) }
+        }
+        // 4. Existing AI listening notes fallback
+        if (result == null && !isLocalTrack(track)) {
             result = fetchAiLyricsFallback(track)
         }
         if (_currentTrack.value?.id == track.id) {
             _lyrics.value = result
             _isLyricsLoading.value = false
+        }
+    }
+
+    fun saveCustomLyrics(
+        context: Context,
+        track: MusicTrack,
+        rawContent: String,
+        sourceLabel: String,
+        fileName: String = "",
+        syncOffsetMs: Long = _syncOffsetMs.value
+    ): ParsedLyrics {
+        val key = LyricsStorageAndParser.trackKey(track.source.id, track.id)
+        val parsed = LyricsStorageAndParser.parseAny(rawContent, fileName)
+        val saved = LyricsStorageAndParser.saveCustomLyrics(
+            context = context.applicationContext,
+            trackKey = key,
+            rawContent = rawContent,
+            sourceLabel = sourceLabel,
+            fileName = fileName,
+            syncOffsetMs = syncOffsetMs
+        )
+        if (_currentTrack.value?.id == track.id) {
+            _lyrics.value = parsed.toMusicLyrics("${saved.sourceLabel} (Saved)")
+            _syncOffsetMs.value = saved.syncOffsetMs
+            _hasCustomLyrics.value = true
+            _isLyricsLoading.value = false
+        }
+        return parsed
+    }
+
+    fun updateSyncOffset(context: Context, track: MusicTrack, offsetMs: Long) {
+        val clamped = offsetMs.coerceIn(-15_000L, 15_000L)
+        val key = LyricsStorageAndParser.trackKey(track.source.id, track.id)
+        LyricsStorageAndParser.saveSyncOffset(context.applicationContext, key, clamped)
+        if (_currentTrack.value?.id == track.id) {
+            _syncOffsetMs.value = clamped
+        }
+    }
+
+    fun resetCustomLyrics(context: Context, track: MusicTrack) {
+        val key = LyricsStorageAndParser.trackKey(track.source.id, track.id)
+        LyricsStorageAndParser.clearCustomLyrics(context.applicationContext, key)
+        if (_currentTrack.value?.id == track.id) {
+            _hasCustomLyrics.value = false
+            _syncOffsetMs.value = 0L
+            scope.launch { loadLyricsForTrack(track) }
         }
     }
 
@@ -415,28 +637,58 @@ object MusicPlayerController {
     }
 
     fun togglePlayPause(context: Context) {
-        val player = exoPlayer ?: return
-        if (player.isPlaying) {
-            player.pause()
+        pausedByVideo = false
+        _wasPausedForVideoNotice.value = false
+        if (usingYouTubeEmbed) {
+            if (_isPlaying.value) {
+                userPausedDuringMic = true
+                YouTubeAudioBridge.pause()
+                _isPlaying.value = false
+            } else {
+                userPausedDuringMic = false
+                wasPlayingBeforeMic = true
+                YouTubeAudioBridge.setVolume(100)
+                YouTubeAudioBridge.play()
+                _isPlaying.value = true
+            }
         } else {
-            player.play()
+            val player = exoPlayer ?: return
+            if (player.isPlaying) {
+                userPausedDuringMic = true
+                player.pause()
+            } else {
+                userPausedDuringMic = false
+                wasPlayingBeforeMic = true
+                player.play()
+            }
         }
     }
 
     fun pausePlayback() {
-        exoPlayer?.pause()
+        pausedByVideo = false
+        userPausedDuringMic = true
+        if (usingYouTubeEmbed) {
+            YouTubeAudioBridge.pause()
+            _isPlaying.value = false
+        } else {
+            exoPlayer?.pause()
+        }
     }
 
     fun seekTo(ms: Long) {
-        exoPlayer?.seekTo(ms.coerceAtLeast(0L))
-        _positionMs.value = ms.coerceAtLeast(0L)
+        val target = ms.coerceAtLeast(0L)
+        if (usingYouTubeEmbed) {
+            YouTubeAudioBridge.seekToMs(target)
+        } else {
+            exoPlayer?.seekTo(target)
+        }
+        _positionMs.value = target
     }
 
     fun seekBy(deltaMs: Long) {
-        val p = exoPlayer ?: return
-        val target = (p.currentPosition + deltaMs).coerceIn(0L, p.duration.coerceAtLeast(0L))
-        p.seekTo(target)
-        _positionMs.value = target
+        val maxDur = _durationMs.value.coerceAtLeast(0L)
+        val target = (_positionMs.value + deltaMs).coerceIn(0L, if (maxDur > 0) maxDur else Long.MAX_VALUE)
+        seekTo(target)
     }
 
     fun skipNext(context: Context) {
@@ -452,9 +704,8 @@ object MusicPlayerController {
     }
 
     fun skipPrevious(context: Context) {
-        val p = exoPlayer
-        if (p != null && p.currentPosition > 3_000L) {
-            p.seekTo(0L)
+        if (_positionMs.value > 3_000L) {
+            seekTo(0L)
             return
         }
         val prev = (_currentIndex.value - 1).coerceAtLeast(0)
@@ -465,8 +716,8 @@ object MusicPlayerController {
         val ctx = appContext ?: return
         when (_repeatMode.value) {
             RepeatMode.ONE -> {
-                exoPlayer?.seekTo(0L)
-                exoPlayer?.play()
+                seekTo(0L)
+                if (usingYouTubeEmbed) YouTubeAudioBridge.play() else exoPlayer?.play()
             }
             RepeatMode.ALL -> skipNext(ctx)
             RepeatMode.OFF -> {
@@ -493,6 +744,10 @@ object MusicPlayerController {
 
     fun stop(context: Context) {
         resolveJob?.cancel()
+        pausedByVideo = false
+        _wasPausedForVideoNotice.value = false
+        usingYouTubeEmbed = false
+        YouTubeAudioBridge.stop()
         exoPlayer?.pause()
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()

@@ -28,7 +28,8 @@ object LrcLibClient {
     suspend fun fetchLyrics(
         trackName: String,
         artistName: String,
-        cacheDir: java.io.File? = null
+        cacheDir: java.io.File? = null,
+        durationSec: Long = 0L
     ): MusicLyrics? = withContext(Dispatchers.IO) {
         if (trackName.isBlank()) return@withContext null
         val safeKey = "${trackName}_${artistName}".lowercase().replace(Regex("[^a-z0-9]+"), "_").take(80)
@@ -81,6 +82,7 @@ object LrcLibClient {
                 val url = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
                     .addQueryParameter("track_name", title)
                     .addQueryParameter("artist_name", artist)
+                    .apply { if (durationSec in 30L..1200L) addQueryParameter("duration", durationSec.toString()) }
                     .build()
                 val req = Request.Builder()
                     .url(url)
@@ -134,34 +136,47 @@ object LrcLibClient {
                 }
             }
 
+            fun queryFreeText(q: String): MusicLyrics? {
+                if (q.isBlank()) return null
+                val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
+                    .addQueryParameter("q", q)
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .build()
+                return try {
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return null
+                        val body = resp.body?.string() ?: return null
+                        val arr = JSONArray(body)
+                        var plainFallback: JSONObject? = null
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val synced = obj.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                            if (synced != null) return buildLyricsResult(obj)
+                            if (plainFallback == null) {
+                                val plain = obj.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                                if (plain != null) plainFallback = obj
+                            }
+                        }
+                        plainFallback?.let(::buildLyricsResult)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
             val exact = exactLookup(targetTitle, cleanArtist)
             if (exact != null && exact.syncedLines.isNotEmpty()) return@withContext exact
             query(targetTitle, cleanArtist)
                 ?: exact
+                ?: queryFreeText("$targetTitle $cleanArtist".trim())
                 ?: query(targetTitle, null)
         } catch (_: Exception) {
             null
         }
     }
 
-    fun parseLrc(raw: String): List<LrcLine> {
-        val result = mutableListOf<LrcLine>()
-        raw.lineSequence().forEach { line ->
-            val match = lrcRegex.matchEntire(line.trim()) ?: return@forEach
-            val min = match.groupValues[1].toLongOrNull() ?: return@forEach
-            val sec = match.groupValues[2].toLongOrNull() ?: return@forEach
-            val fracRaw = match.groupValues[3]
-            val ms = when (fracRaw.length) {
-                0 -> 0L
-                1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                else -> fracRaw.take(3).toLongOrNull() ?: 0L
-            }
-            val text = match.groupValues[4].trim()
-            if (text.isNotEmpty()) {
-                result.add(LrcLine(timeMs = (min * 60_000L) + (sec * 1_000L) + ms, text = text))
-            }
-        }
-        return result.sortedBy { it.timeMs }
-    }
+    fun parseLrc(raw: String): List<LrcLine> = com.example.music.LyricsStorageAndParser.parseLrc(raw).syncedLines
 }

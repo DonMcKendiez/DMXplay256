@@ -864,143 +864,69 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
             }
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (trendingFlyers.isNotEmpty() && searchQuery.isBlank()) {
-                com.example.ui.components.CinematicHeroShowcase(
-                    items = trendingFlyers,
-                    heroHeight = 250.dp,
-                    testTagPrefix = "iptv_hero",
-                    topLeftBadge = {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF0A1733).copy(alpha = 0.62f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+        if (showGuideMode) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (trendingFlyers.isNotEmpty() && searchQuery.isBlank()) {
+                    com.example.ui.components.CinematicHeroShowcase(
+                        items = trendingFlyers,
+                        heroHeight = 220.dp,
+                        testTagPrefix = "iptv_hero",
+                        topLeftBadge = {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF0A1733).copy(alpha = 0.62f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(CyanAccent)
-                                )
-                                Text(
-                                    text = "LIVE TV • ${channels.size}",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(CyanAccent))
+                                    Text("LIVE TV • ${channels.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        },
+                        topRightActions = {
+                            Surface(
+                                onClick = { showCountryDialog = true },
+                                shape = RoundedCornerShape(24.dp),
+                                color = Color(0xFF0A1733).copy(alpha = 0.58f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(text = selectedCountryFlag, fontSize = 14.sp)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
-                    },
-                    topRightActions = {
-                        Surface(
-                            onClick = { showCountryDialog = true },
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color(0xFF0A1733).copy(alpha = 0.58f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(text = selectedCountryFlag, fontSize = 14.sp)
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                )
-            } else {
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(ObsidianCard)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(22.dp)
-                                .background(CyanAccent, RoundedCornerShape(2.dp))
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Live TV",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                    }
-                    Surface(
-                        onClick = { showCountryDialog = true },
-                        shape = RoundedCornerShape(24.dp),
-                        color = ObsidianCard,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderGlow),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    listOf(true to "Live Guide", false to "All Channels").forEach { (isGuide, label) ->
+                        val selected = showGuideMode == isGuide
+                        Surface(
+                            onClick = { showGuideMode = isGuide },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (selected) ElectricBlue else Color.Transparent,
+                            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
                         ) {
-                            Text(text = selectedCountryFlag, fontSize = 14.sp)
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode,
-                                color = TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                                Text(label, color = if (selected) Color.White else TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
-            }
-
-            // Segmented Pill Toggle: Live Guide (EPG Decoder Schedule) | All Channels
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ObsidianCard)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf(true to "Live Guide", false to "All Channels").forEach { (isGuide, label) ->
-                    val selected = showGuideMode == isGuide
-                    Surface(
-                        onClick = { showGuideMode = isGuide },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) ElectricBlue else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
-                            Text(
-                                text = label,
-                                color = if (selected) Color.White else TextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (showGuideMode) {
                 com.example.ui.components.LiveTvGuidePanel(
                     onPlayChannel = { guideCh ->
                         val unified = UnifiedChannel(
@@ -1016,120 +942,217 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                     },
                     modifier = Modifier.weight(1f)
                 )
-            } else {
-
-            // Search Box
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                placeholder = { Text("Search channel...", color = TextSecondary, fontSize = 13.sp) },
-                leadingIcon = {
-                    Icon(Icons.Filled.Search, contentDescription = "Search", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear", tint = TextSecondary)
+            }
+        } else {
+            // Smooth unified scrolling grid: hero, mode toggle, search & category chips scroll away cleanly!
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 88.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "iptv_hero_header") {
+                    if (trendingFlyers.isNotEmpty() && searchQuery.isBlank()) {
+                        com.example.ui.components.CinematicHeroShowcase(
+                            items = trendingFlyers,
+                            heroHeight = 250.dp,
+                            testTagPrefix = "iptv_hero",
+                            topLeftBadge = {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color(0xFF0A1733).copy(alpha = 0.62f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(CyanAccent))
+                                        Text("LIVE TV • ${channels.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            },
+                            topRightActions = {
+                                Surface(
+                                    onClick = { showCountryDialog = true },
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = Color(0xFF0A1733).copy(alpha = 0.58f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(text = selectedCountryFlag, fontSize = 14.sp)
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.width(4.dp).height(22.dp).background(CyanAccent, RoundedCornerShape(2.dp)))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Live TV", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            }
+                            Surface(
+                                onClick = { showCountryDialog = true },
+                                shape = RoundedCornerShape(24.dp),
+                                color = ObsidianCard,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, BorderGlow),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(text = selectedCountryFlag, fontSize = 14.sp)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(if (selectedCountryCode == "IN_GEO") "IN (GEO)" else selectedCountryCode, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
-                },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ElectricBlue,
-                    unfocusedBorderColor = BorderGlow.copy(alpha = 0.4f),
-                    focusedContainerColor = ObsidianCard,
-                    unfocusedContainerColor = ObsidianCard,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
-                shape = RoundedCornerShape(18.dp)
-            )
+                }
 
-            // Category Tabs Bar
-            if (categories.size > 1) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(categories) { cat ->
-                        val isSelected = selectedCategory == cat
-                        Box(
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "iptv_controls_header") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (isSelected) CinematicRed else ObsidianCard)
-                                .clickable { selectedCategory = cat }
-                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(ObsidianCard)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = cat,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else TextSecondary
+                            listOf(true to "Live Guide", false to "All Channels").forEach { (isGuide, label) ->
+                                val selected = showGuideMode == isGuide
+                                Surface(
+                                    onClick = { showGuideMode = isGuide },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = if (selected) ElectricBlue else Color.Transparent,
+                                    modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                                        Text(label, color = if (selected) Color.White else TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            placeholder = { Text("Search channel...", color = TextSecondary, fontSize = 13.sp) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, contentDescription = "Search", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(com.example.ui.icons.SmoothIcons.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ElectricBlue,
+                                unfocusedBorderColor = BorderGlow.copy(alpha = 0.4f),
+                                focusedContainerColor = ObsidianCard,
+                                unfocusedContainerColor = ObsidianCard,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
+                            ),
+                            shape = RoundedCornerShape(18.dp)
+                        )
+
+                        if (categories.size > 1) {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(categories) { cat ->
+                                    val isSelected = selectedCategory == cat
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(if (isSelected) ElectricBlue else ObsidianCard)
+                                            .clickable { selectedCategory = cat }
+                                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = cat,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) Color.White else TextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (isLoading) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "iptv_loading") {
+                        Box(modifier = Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(color = ElectricBlue, modifier = Modifier.size(36.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text("Loading $selectedCountryName channels...", color = TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                } else if (errorMessage != null) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "iptv_error") {
+                        Box(modifier = Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                                Icon(com.example.ui.icons.SmoothIcons.AlertTriangle, contentDescription = null, tint = ElectricBlue, modifier = Modifier.size(46.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("Could Not Load Channels", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(errorMessage ?: "", color = TextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = { selectedCountryCode = selectedCountryCode },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
+                } else if (filteredChannels.isEmpty()) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "iptv_empty") {
+                        Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.TvOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(46.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("No channels found", color = TextSecondary, fontSize = 15.sp)
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(filteredChannels, key = { index, channel -> "${channel.id}_${channel.name}_$index" }) { _, channel ->
+                        Box(modifier = Modifier.padding(horizontal = 4.dp)) {
+                            ChannelItemCard(
+                                channel = channel,
+                                onClick = { selectedChannelForDetail = channel }
                             )
                         }
                     }
                 }
-            }
-
-            // Main Channel List / Grid
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = CinematicRed, modifier = Modifier.size(36.dp))
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("Loading $selectedCountryName channels...", color = TextSecondary, fontSize = 14.sp)
-                    }
-                }
-            } else if (errorMessage != null) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = CinematicRed, modifier = Modifier.size(46.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Could Not Load Channels", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(errorMessage ?: "", color = TextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = {
-                                selectedCountryCode = selectedCountryCode // Re-trigger LaunchedEffect
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CinematicRed),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            } else if (filteredChannels.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.TvOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(46.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("No channels found", color = TextSecondary, fontSize = 15.sp)
-                    }
-                }
-            } else {
-                // Unified 3-column Grid for all channels (no category headers)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 80.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(filteredChannels, key = { index, channel -> "${channel.id}_${channel.name}_$index" }) { _, channel ->
-                        ChannelItemCard(
-                            channel = channel,
-                            onClick = {
-                                selectedChannelForDetail = channel
-                            }
-                        )
-                    }
-                }
-            }
             }
         }
 
@@ -1781,12 +1804,14 @@ fun UnifiedLiveTvPlayerDialog(
             }
     }
 
-    // Keep screen awake flag on dialog window
+    // Keep screen awake & auto-pause music during live TV playback
     DisposableEffect(dialogView) {
+        com.example.music.MusicPlayerController.pauseForVideo()
         val window = activity?.window
         window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            com.example.music.MusicPlayerController.resumeAfterVideo()
         }
     }
 
@@ -2606,19 +2631,21 @@ fun UnifiedLiveTvPlayerDialog(
                                     .background(Color.Black.copy(alpha = 0.65f), CircleShape)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.SkipPrevious,
+                                    imageVector = com.example.ui.icons.SmoothIcons.SkipPrevious,
                                     contentDescription = "Previous Channel",
                                     tint = if (prevChannel != null) Color.White else Color.Gray,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
 
-                            // Center Play / Pause Action Button
+                            // Center Borderless Floating Play / Pause Action Button (no circle)
                             Box(
                                 modifier = Modifier
                                     .size(64.dp)
-                                    .background(Color.Black.copy(alpha = 0.7f), CircleShape)
-                                    .clickable {
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) {
                                         if (isPlayingStream) {
                                             exoPlayer.pause()
                                             isPlayingStream = false
@@ -2630,10 +2657,10 @@ fun UnifiedLiveTvPlayerDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isPlayingStream) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    imageVector = if (isPlayingStream) com.example.ui.icons.SmoothIcons.Pause else com.example.ui.icons.SmoothIcons.Play,
                                     contentDescription = if (isPlayingStream) "Pause" else "Play",
-                                    tint = CinematicRed,
-                                    modifier = Modifier.size(38.dp)
+                                    tint = Color.White,
+                                    modifier = Modifier.size(42.dp)
                                 )
                             }
 
@@ -2649,14 +2676,14 @@ fun UnifiedLiveTvPlayerDialog(
                                 },
                                 enabled = nextChannel != null,
                                 modifier = Modifier
-                                    .size(46.dp)
+                                    .size(48.dp)
                                     .background(Color.Black.copy(alpha = 0.65f), CircleShape)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.SkipNext,
+                                    imageVector = com.example.ui.icons.SmoothIcons.SkipNext,
                                     contentDescription = "Next Channel",
                                     tint = if (nextChannel != null) Color.White else Color.Gray,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                         }

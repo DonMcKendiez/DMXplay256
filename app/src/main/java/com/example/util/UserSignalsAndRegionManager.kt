@@ -251,6 +251,9 @@ object UserSignalsAndRegionManager {
 
     private fun saveRegion(context: Context, pref: RegionPreference) {
         _regionFlow.value = pref
+        try {
+            com.example.data.network.YtMusicNetworkClient.regionCode = pref.countryCode
+        } catch (_: Exception) {}
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_AUTO_LOC, pref.autoDetect)
             .putString(KEY_COUNTRY, pref.countryCode)
@@ -259,6 +262,31 @@ object UserSignalsAndRegionManager {
             .putString(KEY_LOC_SOURCE, pref.source)
             .apply()
         syncSignalsToFirestore(context)
+    }
+
+    /**
+     * Applies a Cloudflare Worker CF-IPCountry hint when the user has not locked a manual
+     * region and GPS has not already provided a higher-precision location.
+     */
+    fun applyBackendRegionHint(context: Context, ipCountryCode: String) {
+        init(context)
+        val clean = ipCountryCode.trim().uppercase(Locale.US)
+        if (clean.length != 2 || clean == "XX" || clean == "T1") return
+        val current = _regionFlow.value
+        if (!current.autoDetect || current.source == "GPS" || current.source == "Manual") return
+        val meta = supportedRegions.firstOrNull { it.code == clean }
+        val name = meta?.name ?: Locale("", clean).displayCountry.ifBlank { clean }
+        val lang = meta?.defaultLang ?: current.languageCode
+        saveRegion(
+            context,
+            RegionPreference(
+                autoDetect = true,
+                countryCode = clean,
+                countryName = name,
+                languageCode = lang,
+                source = "IP"
+            )
+        )
     }
 
     // --- TikTok-style Recommendation Signals ---
@@ -281,7 +309,7 @@ object UserSignalsAndRegionManager {
         if (liked) likedSet.add(subject.id) else likedSet.remove(subject.id)
         writeStringSet(p, KEY_LIKED, likedSet)
 
-        val delta = if (liked) 3.5 else -1.5
+        val delta = if (liked) 4.0 else -1.8
         subject.genres.forEach { adjustGenreScore(p, it, delta) }
         _signalsVersion.value++
         syncSignalsToFirestore(context)
@@ -289,11 +317,24 @@ object UserSignalsAndRegionManager {
 
     fun recordWatch(context: Context, subject: MovieSubject, completionFraction: Float = 0.5f) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val boost = (1.5 + completionFraction.coerceIn(0f, 1f) * 3.0)
-        subject.genres.forEach { adjustGenreScore(p, it, boost) }
+        val clamped = completionFraction.coerceIn(0f, 1f)
         val watches = readScoreMap(p, KEY_WATCH_COUNT)
-        watches[subject.id] = (watches[subject.id] ?: 0.0) + 1.0
+        val priorCount = watches[subject.id] ?: 0.0
+        // Replays strongly amplify affinity, just like TikTok's re-watch signal
+        val replayBonus = if (priorCount >= 1.0 && clamped >= 0.4f) 2.6 else 0.0
+        val completionBoost = if (clamped < 0.12f) -0.8 else (1.2 + clamped * 4.5)
+        subject.genres.forEach { adjustGenreScore(p, it, completionBoost + replayBonus) }
+        watches[subject.id] = priorCount + 1.0
         writeScoreMap(p, KEY_WATCH_COUNT, watches)
+        _signalsVersion.value++
+    }
+
+    fun recordSkip(context: Context, subject: MovieSubject) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        subject.genres.forEach { adjustGenreScore(p, it, -1.2) }
+        val skips = readScoreMap(p, "skip_events_json")
+        skips[subject.id] = (skips[subject.id] ?: 0.0) + 1.0
+        writeScoreMap(p, "skip_events_json", skips)
         _signalsVersion.value++
     }
 
@@ -307,7 +348,7 @@ object UserSignalsAndRegionManager {
             false
         } else {
             set.add(norm)
-            if (!displayName.isNullOrBlank()) adjustGenreScore(p, displayName, 2.5)
+            if (!displayName.isNullOrBlank()) adjustGenreScore(p, displayName, 2.8)
             true
         }
         writeStringSet(p, KEY_FOLLOWED, set)
@@ -339,44 +380,97 @@ object UserSignalsAndRegionManager {
             .remove(KEY_SEARCH_TERMS)
             .remove(KEY_LIKED)
             .remove(KEY_WATCH_COUNT)
+            .remove("skip_events_json")
             .apply()
         _signalsVersion.value++
         syncSignalsToFirestore(context)
     }
 
+    /**
+     * TikTok-style hybrid ranker:
+     *   Watch completion + replay bonus + likes + follows + search recency
+     *   - quick-skip penalty + freshness decay + regional match boost
+     *   + diversity exploration slot every 5th card.
+     */
     fun rankForYou(context: Context, items: List<MovieSubject>): List<MovieSubject> {
         if (items.size <= 1) return items
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val genreScores = readScoreMap(p, KEY_GENRE_SCORES)
+        val watchCounts = readScoreMap(p, KEY_WATCH_COUNT)
+        val skipCounts = readScoreMap(p, "skip_events_json")
         val searches = readStringList(p, KEY_SEARCH_TERMS)
         val followed = _followedFlow.value
         val liked = readStringSet(p, KEY_LIKED)
         val regionCountry = _regionFlow.value.countryName.lowercase(Locale.ROOT)
+        val regionCode = _regionFlow.value.countryCode.lowercase(Locale.ROOT)
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
-        return items.sortedByDescending { m ->
+        val scored = items.map { m ->
             var score = 0.0
-            // 1. Genre affinity from likes, watches & follows
+            // 1. Genre & follow affinity
             m.genres.forEach { g ->
-                score += genreScores[g.lowercase(Locale.ROOT)] ?: 0.0
-                if (g.lowercase(Locale.ROOT) in followed) score += 4.0
+                val gl = g.lowercase(Locale.ROOT)
+                score += (genreScores[gl] ?: 0.0) * 1.15
+                if (gl in followed) score += 4.5
             }
-            // 2. Search intent boost
+            // 2. Search intent with recency decay
             val lowerTitle = m.name.lowercase(Locale.ROOT)
             val lowerDesc = m.description.lowercase(Locale.ROOT)
             searches.forEachIndexed { idx, term ->
                 val t = term.lowercase(Locale.ROOT)
-                val recency = (1.0 - idx * 0.05).coerceAtLeast(0.2)
-                if (lowerTitle.contains(t)) score += 6.0 * recency
-                else if (lowerDesc.contains(t)) score += 2.2 * recency
+                val recency = (1.0 - idx * 0.06).coerceAtLeast(0.15)
+                if (lowerTitle.contains(t)) score += 6.5 * recency
+                else if (lowerDesc.contains(t)) score += 2.4 * recency
             }
-            // 3. Rating & freshness boost
-            score += (m.rating?.toDoubleOrNull() ?: 6.0) * 0.5
-            if (lowerDesc.contains(regionCountry) || m.genres.any { it.lowercase(Locale.ROOT).contains(regionCountry) }) {
-                score += 3.5
+            // 3. Re-watch vs early-skip feedback
+            val watches = watchCounts[m.id] ?: 0.0
+            val skips = skipCounts[m.id] ?: 0.0
+            if (watches >= 2.0) score += 2.2
+            else if (watches == 1.0 && m.id !in liked) score -= 0.7 // Gentle novelty decay
+            score -= skips * 3.0
+
+            // 4. Rating & freshness decay
+            score += (m.rating?.toDoubleOrNull() ?: 6.2) * 0.65
+            val yearNum = m.year?.take(4)?.toIntOrNull()
+            if (yearNum != null) {
+                val age = (currentYear - yearNum).coerceAtLeast(0)
+                score += (4.0 - age * 0.45).coerceAtLeast(0.0)
             }
-            if (m.id in liked) score += 2.0
-            score
+
+            // 5. Location boost
+            if (lowerDesc.contains(regionCountry) || lowerDesc.contains(regionCode) ||
+                m.genres.any { it.lowercase(Locale.ROOT).contains(regionCountry) }
+            ) {
+                score += 4.2
+            }
+            if (m.id in liked) score += 2.5
+            m to score
+        }.sortedByDescending { it.second }
+
+        // 6. Diversity exploration: inject a fresh high-rated pick from outside top genre every 5th slot
+        val topGenre = genreScores.maxByOrNull { it.value }?.key
+        if (topGenre.isNullOrBlank() || scored.size < 6) {
+            return scored.map { it.first }
         }
+        val primary = mutableListOf<MovieSubject>()
+        val explore = mutableListOf<MovieSubject>()
+        scored.forEach { (m, _) ->
+            val inTop = m.genres.any { it.equals(topGenre, ignoreCase = true) }
+            if (inTop) primary.add(m) else explore.add(m)
+        }
+        val blended = mutableListOf<MovieSubject>()
+        var pIdx = 0
+        var eIdx = 0
+        while (pIdx < primary.size || eIdx < explore.size) {
+            if ((blended.size + 1) % 5 == 0 && eIdx < explore.size) {
+                blended.add(explore[eIdx++])
+            } else if (pIdx < primary.size) {
+                blended.add(primary[pIdx++])
+            } else if (eIdx < explore.size) {
+                blended.add(explore[eIdx++])
+            }
+        }
+        return blended
     }
 
     private fun adjustGenreScore(p: android.content.SharedPreferences, rawGenre: String, delta: Double) {

@@ -37,7 +37,12 @@
     workerOnline: false,
     searchResults: null,
     searchTimer: null,
-    currentAudio: null
+    currentAudio: null,
+    audioPausedByVideo: false,
+    ytAudioPlayer: null,
+    ytAudioReady: false,
+    ytPendingVideoId: "",
+    ytProgressTimer: null
   };
 
   function loadJson(key, fallback) {
@@ -335,10 +340,10 @@
 
     if (viewName === "home") {
       state.filter = "all";
-      updateHead("Live Entertainment", "Real movies, series, anime, live TV & music — zero demo stand-ins");
+      updateHead("For You", "Recommended for your region • IMDb, Live TV & YouTube Music");
     } else if (viewName === "explore") {
       state.filter = "all";
-      updateHead("Explore Live Catalog", "IMDb, MovieBox, Anime, iptv-org Live TV & Music synced live");
+      updateHead("Explore Live Catalog", "IMDb, MovieBox, Castle, Live TV & YouTube Music synced live");
     } else if (viewName === "favorites") {
       state.filter = "favorites";
       updateHead("Your Favourites", "Titles saved across your browser and DMXplay account");
@@ -721,7 +726,7 @@
   }
 
   function rebuildHeroSlides() {
-    var mediaSlides = CATALOG.filter(function (c) { return c.type === "movie" || c.type === "series" || c.type === "anime"; })
+    var mediaSlides = CATALOG.filter(function (c) { return c.type === "movie" || c.type === "series"; })
       .slice(0, 5)
       .map(function (item) {
         return {
@@ -814,16 +819,58 @@
     });
   }
 
+  var SIGNALS_KEY = "dmxplay_user_signals_v1";
+  function loadSignals() {
+    return loadJson(SIGNALS_KEY, { likes: {}, watches: {}, searches: [] });
+  }
+  function recordSignalWatch(item, completion) {
+    if (!item || !item.id) return;
+    var s = loadSignals();
+    var cur = s.watches[item.id] || { count: 0, maxComp: 0, lastMs: 0, genres: item.genres || [] };
+    cur.count += 1;
+    cur.maxComp = Math.max(cur.maxComp, Number(completion || 0.2));
+    cur.lastMs = Date.now();
+    cur.genres = item.genres || cur.genres;
+    s.watches[item.id] = cur;
+    saveJson(SIGNALS_KEY, s);
+  }
+  function rankForYou(items) {
+    var s = loadSignals();
+    var now = Date.now();
+    var scored = items.map(function (it, idx) {
+      var score = Number(it.rating || 4.0) * 6;
+      if (it.regionBoost) score += 14;
+      if (isFav(it.id)) score += 18;
+      var w = s.watches[it.id];
+      if (w) {
+        score += w.maxComp * 22;
+        if (w.count > 1) score += Math.min(12, (w.count - 1) * 4);
+      }
+      var recency = (now - (w ? w.lastMs : now)) / 86400000;
+      if (w && recency < 7) score += (7 - recency);
+      var qMatch = (s.searches || []).some(function (t) {
+        return t && String(it.title || "").toLowerCase().indexOf(t) !== -1;
+      });
+      if (qMatch) score += 15;
+      // Mild diversity slot jitter so feed stays fresh
+      score += (idx % 5 === 0 ? 5 : 0);
+      return { it: it, score: score };
+    });
+    scored.sort(function (a, b) { return b.score - a.score; });
+    return scored.map(function (x) { return x.it; });
+  }
+
   function getFilteredItems() {
     var pool = state.searchResults !== null ? state.searchResults : CATALOG;
     var q = state.search.trim().toLowerCase();
-    return pool.filter(function (item) {
+    var filtered = pool.filter(function (item) {
       if (state.filter === "favorites" && !isFav(item.id)) return false;
       if (state.filter !== "all" && state.filter !== "favorites" && item.type !== state.filter) return false;
       if (!q || state.searchResults !== null) return true;
       var hay = (item.title + " " + (item.artist || "") + " " + item.desc + " " + (item.genres || []).join(" ")).toLowerCase();
       return hay.indexOf(q) !== -1;
     });
+    return state.filter === "all" && state.searchResults === null ? rankForYou(filtered) : filtered;
   }
 
   function renderSkeletonGrid(grid) {
@@ -970,6 +1017,7 @@
       try { videoEl.pause(); } catch (_) {}
     }
     clearYouTubeEmbed();
+    resumeAudioAfterVideo();
   }
 
   function showPlayerStatus(title, desc) {
@@ -986,6 +1034,105 @@
     if (ov) ov.hidden = true;
   }
 
+  function isAudioCurrentlyPlaying() {
+    var audio = document.getElementById("web-audio-player");
+    if (state.ytAudioPlayer && state.ytAudioReady) {
+      try {
+        if (state.ytAudioPlayer.getPlayerState && state.ytAudioPlayer.getPlayerState() === 1) return true;
+      } catch (_) {}
+    }
+    return Boolean(audio && !audio.paused && audio.src);
+  }
+
+  function pauseAudioForVideo() {
+    if (!isAudioCurrentlyPlaying()) return;
+    state.audioPausedByVideo = true;
+    var toggleBtn = document.getElementById("mini-audio-toggle-btn");
+    if (state.ytAudioPlayer && state.ytAudioReady) {
+      try { state.ytAudioPlayer.pauseVideo(); } catch (_) {}
+    }
+    var audio = document.getElementById("web-audio-player");
+    if (audio) { try { audio.pause(); } catch (_) {} }
+    if (toggleBtn) toggleBtn.textContent = "▶";
+  }
+
+  function resumeAudioAfterVideo() {
+    if (!state.audioPausedByVideo) return;
+    state.audioPausedByVideo = false;
+    var toggleBtn = document.getElementById("mini-audio-toggle-btn");
+    if (state.currentAudio && state.currentAudio.videoId && state.ytAudioPlayer && state.ytAudioReady) {
+      try { state.ytAudioPlayer.playVideo(); if (toggleBtn) toggleBtn.textContent = "❚❚"; } catch (_) {}
+      return;
+    }
+    var audio = document.getElementById("web-audio-player");
+    if (audio && audio.src) {
+      audio.play().then(function () { if (toggleBtn) toggleBtn.textContent = "❚❚"; }).catch(function () {});
+    }
+  }
+
+  function ensureYouTubeAudioBridge(onReadyPlayId) {
+    if (state.ytAudioPlayer && state.ytAudioReady) {
+      if (onReadyPlayId) state.ytAudioPlayer.loadVideoById(onReadyPlayId);
+      return;
+    }
+    if (onReadyPlayId) state.ytPendingVideoId = onReadyPlayId;
+    if (document.getElementById("yt-iframe-api-script")) return;
+    var s = document.createElement("script");
+    s.id = "yt-iframe-api-script";
+    s.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(s);
+    window.onYouTubeIframeAPIReady = function () {
+      var target = document.getElementById("yt-audio-bridge");
+      if (!target || !window.YT || !window.YT.Player) return;
+      state.ytAudioPlayer = new window.YT.Player("yt-audio-bridge", {
+        height: "1",
+        width: "1",
+        videoId: state.ytPendingVideoId || "",
+        playerVars: { autoplay: 1, controls: 0, playsinline: 1, modestbranding: 1, rel: 0 },
+        events: {
+          onReady: function () {
+            state.ytAudioReady = true;
+            if (state.ytPendingVideoId) {
+              var id = state.ytPendingVideoId;
+              state.ytPendingVideoId = "";
+              state.ytAudioPlayer.loadVideoById(id);
+            }
+          },
+          onStateChange: function (ev) {
+            var toggleBtn = document.getElementById("mini-audio-toggle-btn");
+            if (ev.data === 1) {
+              if (toggleBtn) toggleBtn.textContent = "❚❚";
+              startYtAudioProgressTimer();
+            } else if (ev.data === 2 || ev.data === 0) {
+              if (toggleBtn) toggleBtn.textContent = "▶";
+              stopYtAudioProgressTimer();
+            }
+          }
+        }
+      });
+    };
+  }
+
+  function startYtAudioProgressTimer() {
+    stopYtAudioProgressTimer();
+    var fill = document.getElementById("mini-audio-fill");
+    state.ytProgressTimer = setInterval(function () {
+      if (!state.ytAudioPlayer || !state.ytAudioReady || !fill) return;
+      try {
+        var cur = Number(state.ytAudioPlayer.getCurrentTime() || 0);
+        var dur = Number(state.ytAudioPlayer.getDuration() || 0);
+        if (dur > 0) fill.style.width = Math.min(100, (cur / dur) * 100) + "%";
+      } catch (_) {}
+    }, 500);
+  }
+
+  function stopYtAudioProgressTimer() {
+    if (state.ytProgressTimer) {
+      clearInterval(state.ytProgressTimer);
+      state.ytProgressTimer = null;
+    }
+  }
+
   function loadStreamIntoPlayer(url, poster, isRetryViaProxy) {
     destroyHls();
     clearYouTubeEmbed();
@@ -995,9 +1142,10 @@
     var spinner = document.getElementById("yt-spinner");
     if (!url) {
       if (spinner) spinner.hidden = true;
-      showPlayerStatus("Live stream awaiting API Worker", "Deploy api.dmxplay.site (or set your Worker URL in Settings) to play MovieBox & Anime video streams.");
+      showPlayerStatus("Live stream awaiting API Worker", "Deploy api.dmxplay.site (or set your Worker URL in Settings) to play MovieBox & Castle video streams.");
       return;
     }
+    pauseAudioForVideo();
     if (spinner) spinner.hidden = false;
 
     var playTarget = url;
@@ -1034,7 +1182,7 @@
     }
   }
 
-  // Docked frosted-glass Mini Audio Player Bar for Music tracks
+  // Docked frosted-glass Mini Audio Player Bar driven by exact YouTube Music videoId embed
   function playAudioTrack(item) {
     var bar = document.getElementById("mini-audio-bar");
     var audio = document.getElementById("web-audio-player");
@@ -1042,33 +1190,207 @@
     var titleEl = document.getElementById("mini-audio-title");
     var artistEl = document.getElementById("mini-audio-artist");
     var toggleBtn = document.getElementById("mini-audio-toggle-btn");
-    if (!bar || !audio) return;
+    var videoBtn = document.getElementById("mini-audio-video-btn");
+    if (!bar) return;
 
-    var src = item.previewUrl || item.streamUrl;
-    if (!src) {
-      toast("Audio preview unavailable for \"" + item.title + "\"");
+    state.currentAudio = item;
+    state.audioPausedByVideo = false;
+    if (art) art.src = item.poster || "./assets/logo.png";
+    if (titleEl) titleEl.textContent = item.title;
+    if (artistEl) artistEl.textContent = item.artist || "YouTube Music";
+    bar.hidden = false;
+    document.body.classList.add("has-mini-audio");
+
+    var vid = item.videoId || (window.DMXCatalogAPI && window.DMXCatalogAPI.extractYouTubeId(item.videoUrl || item.streamUrl));
+    if (videoBtn) {
+      videoBtn.hidden = !vid;
+      videoBtn.onclick = function () {
+        if (!vid) return;
+        pauseAudioForVideo();
+        openWatchPage({
+          id: "mv_" + vid,
+          title: item.title,
+          type: "music",
+          year: "Music Video",
+          duration: item.duration || "Video",
+          rating: item.rating || 4.8,
+          badge: "YT MUSIC",
+          genres: ["Music Video"],
+          desc: item.desc || (item.artist + " • YouTube Music"),
+          poster: item.poster,
+          trailerUrl: "https://www.youtube.com/watch?v=" + vid,
+          cast: [],
+          sizes: item.sizes || {}
+        });
+      };
+    }
+
+    if (vid) {
+      if (audio) { try { audio.pause(); audio.src = ""; } catch (_) {} }
+      if (toggleBtn) toggleBtn.textContent = "❚❚";
+      ensureYouTubeAudioBridge(vid);
+      recordSignalWatch(item, 0.25);
+      recordHistory(item, 0, 0);
       return;
     }
 
-    state.currentAudio = item;
-    if (art) art.src = item.poster || "./assets/logo.png";
-    if (titleEl) titleEl.textContent = item.title;
-    if (artistEl) artistEl.textContent = item.artist || "Music";
-    bar.hidden = false;
-    document.body.classList.add("has-mini-audio");
+    if (!audio) return;
+    var src = item.previewUrl || item.streamUrl;
+    if (!src) {
+      toast("Track unavailable for \"" + item.title + "\"");
+      return;
+    }
     audio.src = src;
     audio.play().then(function () {
       if (toggleBtn) toggleBtn.textContent = "❚❚";
     }).catch(function () {
       if (toggleBtn) toggleBtn.textContent = "▶";
     });
+    recordSignalWatch(item, 0.2);
     recordHistory(item, 0, 0);
+  }
+
+  function openMobileMovieCard(item) {
+    var sheet = document.getElementById("mobile-movie-card");
+    if (!sheet) {
+      openWatchPage(item);
+      return;
+    }
+    var bg = document.getElementById("mmc-bg");
+    if (bg) bg.src = item.poster || item.backdrop || "";
+    var t = document.getElementById("mmc-title");
+    if (t) t.textContent = item.title || "";
+    var yl = document.getElementById("mmc-year-line");
+    if (yl) yl.textContent = [item.year, item.duration || (item.type === "series" ? "Series" : "HD Feature")].filter(Boolean).join("  |  ");
+    var rt = document.getElementById("mmc-rating-text");
+    if (rt) rt.textContent = Number(item.rating || 4.7).toFixed(1) + "/5";
+    var desc = document.getElementById("mmc-desc");
+    if (desc) desc.textContent = item.desc || "No description available for this title.";
+
+    var castArr = (item.cast || []).map(function (c) { return c.name; }).filter(Boolean);
+    var castRow = document.getElementById("mmc-cast-row");
+    var castTxt = document.getElementById("mmc-cast-text");
+    if (castRow && castTxt) {
+      castRow.hidden = castArr.length === 0;
+      castTxt.textContent = castArr.slice(0, 3).join(", ");
+    }
+
+    var genreRow = document.getElementById("mmc-genre-row");
+    var genreTxt = document.getElementById("mmc-genre-text");
+    if (genreRow && genreTxt) {
+      genreRow.hidden = !item.genres || item.genres.length === 0;
+      genreTxt.textContent = (item.genres || []).join(", ");
+    }
+
+    var chips = document.getElementById("mmc-genre-chips");
+    if (chips) {
+      clearNode(chips);
+      (item.genres || []).forEach(function (g) { chips.appendChild(el("span", "frosted-pill", g)); });
+    }
+
+    var castBlock = document.getElementById("mmc-cast-block");
+    var castList = document.getElementById("mmc-cast-list");
+    if (castBlock && castList) {
+      clearNode(castList);
+      var hasCast = Array.isArray(item.cast) && item.cast.length > 0;
+      castBlock.hidden = !hasCast;
+      if (hasCast) {
+        item.cast.forEach(function (member) {
+          var b = el("button", "cast-card");
+          b.type = "button";
+          var im = el("img");
+          im.src = member.img || "";
+          im.alt = member.name || "";
+          b.appendChild(im);
+          b.appendChild(el("strong", "", member.name || ""));
+          b.appendChild(el("span", "", member.role || "Cast"));
+          b.addEventListener("click", function () { openActorModal(member); });
+          castList.appendChild(b);
+        });
+      }
+    }
+
+    var related = CATALOG.filter(function (c) { return c.id !== item.id && c.type === item.type; }).slice(0, 8);
+    var relBlock = document.getElementById("mmc-related-block");
+    var relList = document.getElementById("mmc-related-list");
+    var updPill = document.getElementById("mmc-updates-pill");
+    var updSub = document.getElementById("mmc-updates-sub");
+    if (relBlock && relList) {
+      clearNode(relList);
+      relBlock.hidden = related.length === 0;
+      if (updPill) updPill.hidden = related.length === 0;
+      if (updSub) updSub.textContent = related.length + " similar titles below";
+      related.forEach(function (r) {
+        var card = el("button", "mmc-related-card");
+        card.type = "button";
+        var img = el("img");
+        img.src = r.poster || "";
+        img.alt = r.title || "";
+        card.appendChild(img);
+        card.appendChild(el("span", "", r.title || ""));
+        card.addEventListener("click", function () { openMobileMovieCard(r); });
+        relList.appendChild(card);
+      });
+    }
+
+    var isFuture = Boolean(window.DMXCatalogAPI && window.DMXCatalogAPI.isFutureRelease(item.releaseDate, item.year, item.releaseStatus));
+    var wLbl = document.getElementById("mmc-watch-label");
+    if (wLbl) wLbl.textContent = isFuture ? "Watch trailer" : (item.type === "series" ? "Watch Ep 1" : "Watch now");
+    var dlBtn = document.getElementById("mmc-download-btn");
+    if (dlBtn) {
+      dlBtn.hidden = isFuture;
+      dlBtn.onclick = function () { openDownloadModal(item); };
+    }
+    var watchBtn = document.getElementById("mmc-watch-btn");
+    if (watchBtn) {
+      watchBtn.onclick = function () {
+        sheet.hidden = true;
+        openWatchPage(item);
+      };
+    }
+    var backBtn = document.getElementById("mmc-back-btn");
+    if (backBtn) backBtn.onclick = function () { sheet.hidden = true; };
+    var shareBtn = document.getElementById("mmc-share-btn");
+    if (shareBtn) {
+      shareBtn.onclick = function () {
+        var txt = "Watch " + item.title + " on DMXplay: https://dmxplay.site/";
+        if (navigator.share) navigator.share({ title: item.title, text: txt, url: "https://dmxplay.site/" }).catch(function () {});
+        else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast("Share link copied"); }).catch(function () {});
+      };
+    }
+    var favBtn = document.getElementById("mmc-fav-btn");
+    if (favBtn) {
+      favBtn.textContent = isFav(item.id) ? "Saved" : "Favourite";
+      favBtn.onclick = function () {
+        toggleFav(item.id);
+        favBtn.textContent = isFav(item.id) ? "Saved" : "Favourite";
+      };
+    }
+    var revBtn = document.getElementById("mmc-reviews-btn");
+    if (revBtn) {
+      revBtn.onclick = function () {
+        sheet.hidden = true;
+        openWatchPage(item);
+      };
+    }
+    var upBtn = document.getElementById("mmc-upgrade-btn");
+    if (upBtn) {
+      upBtn.onclick = function () { openModal("upgrade-modal"); };
+    }
+
+    sheet.scrollTop = 0;
+    sheet.hidden = false;
   }
 
   function openWatchOrAudio(item) {
     if (!item) return;
+    recordSignalWatch(item, 0.2);
     if (item.type === "music") {
       playAudioTrack(item);
+      return;
+    }
+    if (window.innerWidth <= 768) {
+      openMobileMovieCard(item);
       return;
     }
     openWatchPage(item);
@@ -1267,8 +1589,8 @@
       playerWrap.classList.toggle("is-playing", playing);
       if (playBtn) {
         playBtn.innerHTML = playing
-          ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
-          : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+          ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="5.6" y="5.2" width="5.4" height="13.6" rx="1.7"/><rect x="13" y="5.2" width="5.4" height="13.6" rx="1.7"/></svg>'
+          : '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6.2L18 12L8 17.8Z"/></svg>';
       }
     }
 
@@ -1498,8 +1820,20 @@
   }
 
   function openDownloadModal(item) {
-    document.getElementById("dl-modal-title").textContent = "Download " + item.title;
-    document.getElementById("dl-modal-sub").textContent = item.year + " • " + item.duration;
+    document.getElementById("dl-modal-title").textContent = "Download Movie";
+    document.getElementById("dl-modal-sub").textContent = (item.title || "") + " • " + (item.year || "") + " • " + (item.duration || "");
+    var bgEl = document.getElementById("dl-modal-bg");
+    if (bgEl) {
+      if (item.poster) { bgEl.src = item.poster; bgEl.hidden = false; }
+      else { bgEl.hidden = true; }
+    }
+    var descEl = document.getElementById("dl-modal-desc");
+    if (descEl) {
+      if (item.desc) { descEl.textContent = item.desc; descEl.hidden = false; }
+      else { descEl.hidden = true; }
+    }
+    var contBtn = document.getElementById("dl-continue-btn");
+    if (contBtn) contBtn.onclick = function () { closeModal("download-modal"); };
     var freeGate = document.getElementById("dl-free-gate");
     var premList = document.getElementById("dl-premium-list");
     var qList = document.getElementById("dl-quality-list");
@@ -1854,16 +2188,25 @@
     retryCatalogBtn.addEventListener("click", function () { hydrateLiveCatalog(true); });
   }
 
-  // Mini Audio Player Bar Controls
+  // Mini Audio Player Bar Controls (supports exact YouTube Music bridge + local fallback)
   var audioEl = document.getElementById("web-audio-player");
   var audioToggleBtn = document.getElementById("mini-audio-toggle-btn");
   var audioCloseBtn = document.getElementById("mini-audio-close-btn");
   var audioFill = document.getElementById("mini-audio-fill");
-  if (audioEl && audioToggleBtn) {
+  if (audioToggleBtn) {
     audioToggleBtn.addEventListener("click", function () {
+      if (state.currentAudio && state.currentAudio.videoId && state.ytAudioPlayer && state.ytAudioReady) {
+        var st = state.ytAudioPlayer.getPlayerState ? state.ytAudioPlayer.getPlayerState() : 0;
+        if (st === 1) { state.ytAudioPlayer.pauseVideo(); audioToggleBtn.textContent = "▶"; }
+        else { state.ytAudioPlayer.playVideo(); audioToggleBtn.textContent = "❚❚"; }
+        return;
+      }
+      if (!audioEl) return;
       if (audioEl.paused) audioEl.play().catch(function () {});
       else audioEl.pause();
     });
+  }
+  if (audioEl && audioToggleBtn) {
     audioEl.addEventListener("play", function () { audioToggleBtn.textContent = "❚❚"; });
     audioEl.addEventListener("pause", function () { audioToggleBtn.textContent = "▶"; });
     audioEl.addEventListener("timeupdate", function () {
@@ -1871,10 +2214,15 @@
       audioFill.style.width = Math.min(100, (audioEl.currentTime / audioEl.duration) * 100) + "%";
     });
   }
-  if (audioCloseBtn && audioEl) {
+  if (audioCloseBtn) {
     audioCloseBtn.addEventListener("click", function () {
-      audioEl.pause();
-      audioEl.src = "";
+      stopYtAudioProgressTimer();
+      state.audioPausedByVideo = false;
+      state.currentAudio = null;
+      if (state.ytAudioPlayer && state.ytAudioReady) {
+        try { state.ytAudioPlayer.stopVideo(); } catch (_) {}
+      }
+      if (audioEl) { audioEl.pause(); audioEl.src = ""; }
       var bar = document.getElementById("mini-audio-bar");
       if (bar) bar.hidden = true;
       document.body.classList.remove("has-mini-audio");
@@ -1907,6 +2255,15 @@
   var workerInput = document.getElementById("worker-url-input");
   var workerSaveBtn = document.getElementById("worker-save-btn");
   var workerStatusLbl = document.getElementById("worker-status-label");
+  var regionSel = document.getElementById("region-override-select");
+  if (regionSel && window.DMXCatalogAPI) {
+    regionSel.value = window.DMXCatalogAPI.getManualRegion() || "";
+    regionSel.addEventListener("change", function () {
+      window.DMXCatalogAPI.setManualRegion(regionSel.value);
+      toast("Region set to " + window.DMXCatalogAPI.getEffectiveRegion());
+      hydrateLiveCatalog(true);
+    });
+  }
   if (workerInput && window.DMXCatalogAPI) {
     workerInput.value = window.DMXCatalogAPI.getWorkerBase();
   }
@@ -1968,17 +2325,19 @@
       renderGrid();
     }
 
+    try { await window.DMXCatalogAPI.fetchRegionHint(); } catch (_) {}
+
     var tasks = [
       window.DMXCatalogAPI.fetchMoviesAndSeries().then(function (res) {
         state.workerOnline = Boolean(res && res.workerOnline);
+        var activeRegion = (res && res.region) || window.DMXCatalogAPI.getEffectiveRegion();
         if (workerStatusLbl) {
           workerStatusLbl.textContent = state.workerOnline
-            ? "Connected live to " + window.DMXCatalogAPI.getWorkerBase() + " (MovieBox + IMDb active)"
-            : "Using direct IMDb, Jikan, iptv-org & iTunes feeds. Deploy api.dmxplay.site for MovieBox video streams.";
+            ? "Connected live to " + window.DMXCatalogAPI.getWorkerBase() + " (MovieBox, Castle, IMDb & YouTube Music • " + activeRegion + ")"
+            : "Offline fallback (" + activeRegion + "). Deploy api.dmxplay.site for MovieBox, Castle & YouTube Music.";
         }
         mergeItems(res && res.items, true);
       }),
-      window.DMXCatalogAPI.fetchAnime().then(function (list) { mergeItems(list, true); }),
       window.DMXCatalogAPI.fetchIptv().then(function (list) { mergeItems(list, false); }),
       window.DMXCatalogAPI.fetchMusic().then(function (list) { mergeItems(list, false); })
     ];
@@ -2016,6 +2375,35 @@
   }
   window.addEventListener("dmx-firebase-ready", connectLivePromos);
 
+  // ExoClick Web Loader (strictly populates existing .exoclick-slot nodes when Zone IDs are configured)
+  function initExoClickSlots() {
+    var cfg = window.DMX_EXOCLICK_CONFIG || {};
+    var hasValidZone = Object.keys(cfg).some(function (k) {
+      var v = String(cfg[k] || "").trim();
+      return v && v !== "NOT_CONFIGURED";
+    });
+    if (!hasValidZone) return;
+    var slots = document.querySelectorAll(".exoclick-slot[data-exo-key]");
+    if (!slots.length) return;
+    slots.forEach(function (slot) {
+      var key = slot.getAttribute("data-exo-key");
+      var zid = String(cfg[key] || "").trim();
+      if (!zid || zid === "NOT_CONFIGURED") return;
+      var ins = document.createElement("ins");
+      ins.className = "eas6a97888e2";
+      ins.setAttribute("data-zoneid", zid);
+      slot.appendChild(ins);
+    });
+    if (!document.getElementById("dmx-exoclick-provider")) {
+      var s = document.createElement("script");
+      s.id = "dmx-exoclick-provider";
+      s.async = true;
+      s.src = "https://a.magsrv.com/ad-provider.js";
+      document.head.appendChild(s);
+    }
+    (window.AdProvider = window.AdProvider || []).push({ serve: {} });
+  }
+
   // Initial Render
   renderStarPicker();
   renderContinueWatching();
@@ -2023,5 +2411,6 @@
   updateTierUI();
   mergePromos([]);
   connectLivePromos();
+  initExoClickSlots();
   hydrateLiveCatalog(false);
 })();

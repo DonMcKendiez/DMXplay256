@@ -58,6 +58,10 @@ try {
 
 function mapAuthError(err) {
   const code = (err && err.code) || "";
+  const raw = String((err && err.message) || "");
+  if (/app[- ]?check|attestation|recaptcha/i.test(raw) || code === "auth/firebase-app-check-token-is-invalid") {
+    return "Security check (App Check) rejected this request. Check App Check settings or enforcement in Firebase Console.";
+  }
   switch (code) {
     case "auth/invalid-credential":
     case "auth/wrong-password":
@@ -70,19 +74,25 @@ function mapAuthError(err) {
     case "auth/invalid-email":
       return "Please enter a valid email address.";
     case "auth/operation-not-allowed":
-      return "Email/Password sign-in is not enabled yet for DMXplay. Please use Google Sign-In.";
+      return "Email/Password sign-in is disabled in Firebase Console → Authentication → Sign-in method. Enable it or use Google Sign-In.";
     case "auth/unauthorized-domain":
-      return "dmxplay.site sign-in needs auth.dmxplay.site added to Authorized Domains in Firebase Console (see setup guide).";
+      return "Add dmxplay.site, www.dmxplay.site, and auth.dmxplay.site to Firebase Console → Authentication → Settings → Authorized domains.";
     case "auth/network-request-failed":
-      return "Could not reach auth.dmxplay.site. Confirm the branded auth proxy worker is deployed or check your connection.";
+      return "Could not reach auth.dmxplay.site. Confirm the branded auth proxy worker (cloudflare/auth-proxy-worker.js) is deployed or check your connection.";
+    case "auth/invalid-app-credential":
+    case "auth/missing-app-credential":
+      return "App verification failed. Confirm auth.dmxplay.site proxy and App Check settings in Firebase Console.";
     case "auth/popup-blocked":
       return "Your browser blocked the DMXplay sign-in pop-up. Allow pop-ups for dmxplay.site and try again.";
     case "auth/popup-closed-by-user":
       return "Sign-in window was closed before completing.";
     case "auth/too-many-requests":
+    case "auth/quota-exceeded":
       return "Too many attempts. Please wait a moment and try again.";
+    case "auth/internal-error":
+      return "Authentication service error. Confirm Google Sign-In and auth.dmxplay.site proxy are enabled in Firebase Console.";
     default:
-      return String((err && err.message) || "Authentication failed. Please try again.")
+      return (raw || "Authentication failed. Please try again.")
         .replace(/gen-lang-client-0963903017\.firebaseapp\.com/gi, "auth.dmxplay.site");
   }
 }

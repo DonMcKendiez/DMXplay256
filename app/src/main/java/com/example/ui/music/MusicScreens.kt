@@ -114,7 +114,6 @@ fun MusicPage(
         listOf(
             MusicPillTab(0, "Discover", Icons.Filled.Explore, "music_tab_discover"),
             MusicPillTab(1, "Search", Icons.Filled.Search, "music_tab_search"),
-            MusicPillTab(4, "Radio", Icons.Filled.Radio, "music_tab_radio"),
             MusicPillTab(2, "Library", Icons.Filled.LibraryMusic, "music_tab_library"),
             MusicPillTab(3, "Device", Icons.Filled.FolderOpen, "music_tab_device")
         )
@@ -476,10 +475,7 @@ private fun MusicHomeTab(
     onOpenRecentlyPlayed: () -> Unit
 ) {
     val platforms = listOf(
-        Triple(MusicSource.YTMUSIC, "YouTube Music", R.drawable.ic_provider_music),
-        Triple(MusicSource.JIOSAAVN, "JioSaavn", R.drawable.ic_music_jiosaavn),
-        Triple(MusicSource.GAANA, "Gaana", R.drawable.ic_music_gaana),
-        Triple(MusicSource.KARAMOE, "Karaoke Mugen", R.drawable.ic_music_karamoe)
+        Triple(MusicSource.YTMUSIC, "YouTube Music", R.drawable.ic_provider_music)
     )
 
     val latestHeroItems = remember(viewModel.homeSections, viewModel.activeSource, recentHistory) {
@@ -594,13 +590,6 @@ private fun MusicHomeTab(
                             contentDescription = "Search Music",
                             onClick = { onSelectTab(1) },
                             modifier = Modifier.testTag("music_hero_search_button")
-                        )
-                        com.example.ui.components.GlassCircleActionButton(
-                            icon = Icons.Filled.Radio,
-                            contentDescription = "Radio Garden",
-                            tint = CyanAccent,
-                            onClick = { onSelectTab(4) },
-                            modifier = Modifier.testTag("music_hero_radio_button")
                         )
                         com.example.ui.components.GlassCircleActionButton(
                             icon = Icons.Filled.Settings,
@@ -1120,28 +1109,19 @@ private fun MusicSearchTab(
                 if (viewModel.searchGroupedTracks.isNotEmpty()) {
                     viewModel.searchGroupedTracks.forEach { (src, tracks) ->
                         item {
-                            val iconRes = when (src) {
-                                MusicSource.YTMUSIC -> R.drawable.ic_provider_music
-                                MusicSource.JIOSAAVN -> R.drawable.ic_music_jiosaavn
-                                MusicSource.GAANA -> R.drawable.ic_music_gaana
-                                MusicSource.KARAMOE -> R.drawable.ic_music_karamoe
-                                MusicSource.RADIO -> R.drawable.ic_provider_music
-                            }
                             Row(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    painter = painterResource(id = iconRes),
-                                    contentDescription = src.displayName,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape),
-                                    contentScale = ContentScale.Crop
+                                Icon(
+                                    imageVector = com.example.ui.icons.SmoothIcons.YouTubeMusicMark,
+                                    contentDescription = "YouTube Music",
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = src.displayName,
+                                    text = "YouTube Music",
                                     color = Color.White,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold
@@ -1475,7 +1455,7 @@ private fun MusicPlaylistDetailView(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onPlayAll(true) }) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle Play", tint = MusicAccent, modifier = Modifier.size(26.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.ShuffleLoop, contentDescription = "Shuffle Play", tint = MusicAccent, modifier = Modifier.size(26.dp))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
@@ -1486,7 +1466,7 @@ private fun MusicPlaylistDetailView(
                                 .clickable { onPlayAll(false) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.Play, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                     }
                 }

@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.ads.AdMobBannerView
+import com.example.ads.ExoClickBannerView
 import com.example.data.model.CastMember
 import com.example.data.model.MovieSubject
 import com.example.data.network.TmdbOttService
@@ -409,7 +409,7 @@ fun ActorScreen(
 
             item {
                 Spacer(modifier = Modifier.height(18.dp))
-                AdMobBannerView(
+                ExoClickBannerView(
                     isPremium = viewModel.isPaidPremium,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )

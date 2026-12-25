@@ -3,7 +3,9 @@ package com.example.data.network
 import com.example.data.model.*
 import com.example.data.preferences.PreferencesManager
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.*
@@ -191,19 +193,13 @@ object AniFamRetrofitClient {
             .writeTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor(Interceptor { chain ->
-                val original = chain.request()
-                val token = currentToken
-                val builder = original.newBuilder()
-                    .header("accept", "application/json")
-                    .header("x-app-version", "20")
-                    .header("x-app-platform", "android")
-                    .header("user-agent", "okhttp/4.12.0")
-
-                if (!token.isNullOrEmpty()) {
-                    builder.header("authorization", "Bearer $token")
-                }
-
-                chain.proceed(builder.build())
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(410)
+                    .message("Provider Disabled")
+                    .body("{\"data\":[]}".toResponseBody("application/json".toMediaType()))
+                    .build()
             })
             .build()
     }

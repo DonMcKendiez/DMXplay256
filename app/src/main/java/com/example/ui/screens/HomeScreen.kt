@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
-import com.example.ads.AdMobBannerView
+import com.example.ads.ExoClickBannerView
 import com.example.data.network.OttPlatform
 import com.example.data.network.TmdbOttService
 import com.example.data.model.CategorySection
@@ -898,7 +898,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "Import Spotify & YouTube Music links, local audio, synced lyrics & 10-band EQ",
+                                    text = "YouTube Music tracks, local audio, synced lyrics & 10-band EQ",
                                     color = TextSecondary,
                                     fontSize = 11.5.sp,
                                     lineHeight = 15.sp
@@ -908,10 +908,10 @@ fun HomeScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = ElectricBlue,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = "Open Music", tint = Color.White)
+                                    Icon(com.example.ui.icons.SmoothIcons.Play, contentDescription = "Open Music", tint = Color.White, modifier = Modifier.size(22.dp))
                                 }
                             }
                         }
@@ -950,9 +950,9 @@ fun HomeScreen(
                 }
             }
 
-            // AdMob Banner slot (automatically hidden for Premium subscribers)
+            // ExoClick Banner slot (automatically hidden for Premium subscribers)
             item {
-                AdMobBannerView(
+                ExoClickBannerView(
                     isPremium = viewModel.isPaidPremium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
@@ -1620,7 +1620,7 @@ fun AllCatalogScreen(
                                                 modifier = Modifier.heightIn(min = 36.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Filled.PlayArrow,
+                                                    imageVector = com.example.ui.icons.SmoothIcons.Play,
                                                     contentDescription = "Play",
                                                     tint = Color.White,
                                                     modifier = Modifier.size(16.dp)
@@ -1777,7 +1777,7 @@ fun AllCatalogScreen(
                                 modifier = Modifier.heightIn(min = 36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                    imageVector = com.example.ui.icons.SmoothIcons.Play,
                                     contentDescription = "Play",
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)

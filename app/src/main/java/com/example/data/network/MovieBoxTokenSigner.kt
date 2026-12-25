@@ -245,9 +245,12 @@ class MovieBoxTokenSigner(
         }
 
         val accept = "application/json"
-        val contentType = "application/json;charset=UTF-8"
-        val mediaType = contentType.toMediaTypeOrNull()
-        val requestBody = if (method == "POST" || method == "PUT") {
+        // Per IkuzaDev/MovieBox-api & solo12345689/moviebox-internal-api:
+        // canonical Content-Type MUST be strictly "application/json" (no charset suffix) or "" on GET.
+        val hasBody = method == "POST" || method == "PUT"
+        val contentType = if (hasBody) "application/json" else ""
+        val mediaType = "application/json".toMediaTypeOrNull()
+        val requestBody = if (hasBody) {
             RequestBody.create(mediaType, bodyString)
         } else null
 
@@ -397,7 +400,9 @@ class MovieBoxTokenSigner(
                 .header("User-Agent", userAgent)
                 .header("Accept", accept)
                 .header("Accept-Language", acceptLanguage)
-                .header("Content-Type", contentType)
+                .apply {
+                    if (contentType.isNotEmpty()) header("Content-Type", contentType)
+                }
                 .header("X-M-Version", CLIENT_VERSION_NAME)
                 .header("X-Sign-Version", "2.0")
                 .header("appid", MovieBoxClientConfig.APP_ID)

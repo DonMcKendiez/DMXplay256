@@ -294,6 +294,14 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     val subject = viewModel.selectedSubject ?: return
     val context = LocalContext.current
 
+    // Temporarily pause active music when video starts; resume automatically when video exits
+    DisposableEffect(subject.id, viewModel.isTrailerMode) {
+        com.example.music.MusicPlayerController.pauseForVideo()
+        onDispose {
+            com.example.music.MusicPlayerController.resumeAfterVideo()
+        }
+    }
+
     val selectedStream = viewModel.selectedStream
     val rawUrl = selectedStream?.url ?: ""
     val streamUrl = if (com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(rawUrl)) rawUrl else ""
@@ -1790,7 +1798,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(
-                                            if (viewModel.isPlaying) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                            if (viewModel.isPlaying) com.example.ui.icons.SmoothIcons.Play else com.example.ui.icons.SmoothIcons.Pause,
                                             contentDescription = "Play/Pause Toggle",
                                             tint = Color.White,
                                             modifier = Modifier.size(40.dp)
@@ -1828,9 +1836,9 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Filled.FastForward,
+                                imageVector = com.example.ui.icons.SmoothIcons.FastForward,
                                 contentDescription = "2x Speed",
-                                tint = Color(0xFF2DD4BF),
+                                tint = CyanAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1864,9 +1872,9 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Filled.FastForward,
+                        imageVector = com.example.ui.icons.SmoothIcons.FastForward,
                         contentDescription = "2x Speed",
-                        tint = Color(0xFF2DD4BF),
+                        tint = CyanAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -2039,9 +2047,9 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
-                                imageVector = Icons.Filled.SkipNext,
+                                imageVector = com.example.ui.icons.SmoothIcons.SkipNext,
                                 contentDescription = "Skip Intro",
-                                tint = CinematicRed,
+                                tint = CyanAccent,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -2646,7 +2654,7 @@ private fun BoxScope.PlayerVishaControlsSection(
                 if (viewModel.activeW2GRoom == null) {
                     IconButton(onClick = onCastClick) {
                         Icon(
-                            imageVector = if (isCastConnected) Icons.Filled.CastConnected else Icons.Filled.Cast,
+                            imageVector = com.example.ui.icons.SmoothIcons.Cast,
                             contentDescription = "Cast to TV",
                             tint = if (isCastConnected) Color(0xFF10B981) else Color.White,
                             modifier = Modifier.size(20.dp)
@@ -2701,7 +2709,7 @@ private fun BoxScope.PlayerVishaControlsSection(
                         ) {
                             Text("Next Episode", color = Color(0xFF0A0C10), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.Filled.SkipNext, contentDescription = "Next Episode", tint = Color(0xFF0A0C10), modifier = Modifier.size(18.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.SkipNext, contentDescription = "Next Episode", tint = Color(0xFF0A0C10), modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -2979,7 +2987,7 @@ private fun PlayerFullscreenSheetOverlay(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Filled.PlayArrow,
+                                                    imageVector = com.example.ui.icons.SmoothIcons.Play,
                                                     contentDescription = "Playing",
                                                     tint = Color.White,
                                                     modifier = Modifier.size(24.dp)
@@ -3009,10 +3017,10 @@ private fun PlayerFullscreenSheetOverlay(
                                     if (isCurrent) {
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Icon(
-                                            imageVector = Icons.Filled.PlayCircleFilled,
+                                            imageVector = com.example.ui.icons.SmoothIcons.Play,
                                             contentDescription = "Playing",
-                                            tint = CinematicRed,
-                                            modifier = Modifier.size(24.dp)
+                                            tint = CyanAccent,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
@@ -3109,11 +3117,11 @@ private fun PlayerFullscreenSheetOverlay(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(com.example.ui.icons.SmoothIcons.VolumeOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(16.dp))
-                                    Text(if (viewModel.isAniFam) "Audio / Track" else "Audio Dub Language", color = Color.White, fontSize = 14.sp)
+                                    Text("Audio Dub Language", color = Color.White, fontSize = 14.sp)
                                 }
-                                Text(currentDub, color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(currentDub, color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
 
                             val currentSub = viewModel.selectedSubtitle?.language ?: "Off"
@@ -3126,11 +3134,11 @@ private fun PlayerFullscreenSheetOverlay(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.ClosedCaption, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(com.example.ui.icons.SmoothIcons.Subtitles, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(16.dp))
                                     Text("Subtitles", color = Color.White, fontSize = 14.sp)
                                 }
-                                Text(currentSub, color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(currentSub, color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
 
                             Row(
@@ -3142,11 +3150,11 @@ private fun PlayerFullscreenSheetOverlay(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(com.example.ui.icons.SmoothIcons.SpeedPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(16.dp))
                                     Text("Playback Speed", color = Color.White, fontSize = 14.sp)
                                 }
-                                Text("${selectedSpeed}x", color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("${selectedSpeed}x", color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
 
                             val currentQuality = viewModel.selectedStream?.quality ?: "Auto"
@@ -3159,11 +3167,11 @@ private fun PlayerFullscreenSheetOverlay(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(com.example.ui.icons.SmoothIcons.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(16.dp))
                                     Text("Video Quality", color = Color.White, fontSize = 14.sp)
                                 }
-                                Text(currentQuality, color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(currentQuality, color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
 
                             if (subject.isTvShow) {
@@ -4188,7 +4196,7 @@ fun OfflinePlayerScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    if (isOfflinePlaying) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                    if (isOfflinePlaying) com.example.ui.icons.SmoothIcons.Play else com.example.ui.icons.SmoothIcons.Pause,
                                     contentDescription = "Play/Pause",
                                     tint = Color.White,
                                     modifier = Modifier.size(40.dp)
@@ -4226,9 +4234,9 @@ fun OfflinePlayerScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Filled.FastForward,
+                        imageVector = com.example.ui.icons.SmoothIcons.FastForward,
                         contentDescription = "2x Speed",
-                        tint = Color(0xFF2DD4BF),
+                        tint = CyanAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -4660,9 +4668,9 @@ fun OfflinePlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf(
-                                Triple("Fullscreen", Icons.Filled.Fullscreen) { toggleOfflineFullscreen() },
-                                Triple("Subtitles", Icons.Filled.Subtitles) { activeOfflineSheet = "subtitle" },
-                                Triple("Speed", Icons.Filled.Speed) { activeOfflineSheet = "speed" },
+                                Triple("Fullscreen", com.example.ui.icons.SmoothIcons.Fullscreen) { toggleOfflineFullscreen() },
+                                Triple("Subtitles", com.example.ui.icons.SmoothIcons.Subtitles) { activeOfflineSheet = "subtitle" },
+                                Triple("Speed", com.example.ui.icons.SmoothIcons.SpeedPlay) { activeOfflineSheet = "speed" },
                                 Triple("Restart", Icons.Filled.Replay) {
                                     exoPlayer.seekTo(0L)
                                     exoPlayer.playWhenReady = true
@@ -5435,7 +5443,7 @@ private fun PlayerPortraitSheetPanel(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = if (isCastConnected) Icons.Filled.CastConnected else Icons.Filled.Cast,
+                                imageVector = com.example.ui.icons.SmoothIcons.Cast,
                                 contentDescription = null,
                                 tint = if (isCastConnected) Color(0xFF10B981) else Color.White,
                                 modifier = Modifier.size(20.dp)
@@ -5445,13 +5453,13 @@ private fun PlayerPortraitSheetPanel(
                         }
                         Text(
                             text = if (isCastConnected) "Connected (Playing on TV)" else "Not connected",
-                            color = if (isCastConnected) Color(0xFF10B981) else CinematicRed,
+                            color = if (isCastConnected) Color(0xFF10B981) else CyanAccent,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    val currentDub = viewModel.selectedResource?.name ?: if (viewModel.isAniFam) "Sub" else "Original"
+                    val currentDub = viewModel.selectedResource?.name ?: "Original"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -5461,11 +5469,11 @@ private fun PlayerPortraitSheetPanel(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.VolumeOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(16.dp))
-                            Text(if (viewModel.isAniFam) "Audio / Track" else "Audio Dub Language", color = Color.White, fontSize = 14.sp)
+                            Text("Audio Dub Language", color = Color.White, fontSize = 14.sp)
                         }
-                        Text(currentDub, color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(currentDub, color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
 
                     val currentSub = viewModel.selectedSubtitle?.language ?: "Off"
@@ -5478,11 +5486,11 @@ private fun PlayerPortraitSheetPanel(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.ClosedCaption, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.Subtitles, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Text("Subtitles", color = Color.White, fontSize = 14.sp)
                         }
-                        Text(currentSub, color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(currentSub, color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Row(
@@ -5494,11 +5502,11 @@ private fun PlayerPortraitSheetPanel(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.SpeedPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Text("Playback Speed", color = Color.White, fontSize = 14.sp)
                         }
-                        Text("${selectedSpeed}x", color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("${selectedSpeed}x", color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
 
                     val currentQuality = viewModel.selectedStream?.quality ?: "Auto"
@@ -5511,11 +5519,11 @@ private fun PlayerPortraitSheetPanel(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(com.example.ui.icons.SmoothIcons.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(16.dp))
                             Text("Video Quality", color = Color.White, fontSize = 14.sp)
                         }
-                        Text(currentQuality, color = CinematicRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(currentQuality, color = CyanAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
 
                     if (subject.isTvShow) {

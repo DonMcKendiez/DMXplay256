@@ -199,10 +199,10 @@ fun MusicMiniPlayer(
                         )
                     } else {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            imageVector = if (isPlaying) com.example.ui.icons.SmoothIcons.Pause else com.example.ui.icons.SmoothIcons.Play,
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = TextPrimary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -304,7 +304,7 @@ fun MusicTrackRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Play next", color = Color.White) },
-                    leadingIcon = { Icon(Icons.Filled.SkipNext, null, tint = Color.White) },
+                    leadingIcon = { Icon(com.example.ui.icons.SmoothIcons.SkipNext, null, tint = Color.White) },
                     onClick = {
                         menuExpanded = false
                         MusicPlayerController.playNext(context, track)

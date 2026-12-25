@@ -17,9 +17,6 @@ import com.example.data.model.MusicMoodCategory
 import com.example.data.model.MusicPlaylist
 import com.example.data.model.MusicSource
 import com.example.data.model.MusicTrack
-import com.example.data.network.GaanaNetworkClient
-import com.example.data.network.JioSaavnNetworkClient
-import com.example.data.network.KaraMoeNetworkClient
 import com.example.data.network.YtMusicNetworkClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -156,13 +153,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             isHomeLoading = true
-            val sections = when (source) {
-                MusicSource.YTMUSIC -> YtMusicNetworkClient.getHomeSections()
-                MusicSource.JIOSAAVN -> JioSaavnNetworkClient.getHomeSections()
-                MusicSource.GAANA -> GaanaNetworkClient.getHomeSections()
-                MusicSource.KARAMOE -> KaraMoeNetworkClient.getHomeSections()
-                MusicSource.RADIO -> emptyList()
-            }
+            val sections = YtMusicNetworkClient.getHomeSections()
             if (sections.isNotEmpty()) {
                 homeCache[source] = sections
                 writeHomeCache(source, sections)
@@ -351,57 +342,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             isSearching = true
-            when (val src = searchSource) {
-                null -> coroutineScope {
-                    val ytDef = async { YtMusicNetworkClient.search(query) }
-                    val jioDef = async { JioSaavnNetworkClient.searchSongs(query) }
-                    val gaanaDef = async { GaanaNetworkClient.searchSongs(query) }
-                    val karaDef = async { KaraMoeNetworkClient.search(query) }
-
-                    val (ytTracks, ytPlaylists) = ytDef.await()
-                    val jioTracks = jioDef.await()
-                    val gaanaTracks = gaanaDef.await()
-                    val karaTracks = karaDef.await()
-
-                    val grouped = linkedMapOf<MusicSource, List<MusicTrack>>()
-                    if (ytTracks.isNotEmpty()) grouped[MusicSource.YTMUSIC] = ytTracks
-                    if (jioTracks.isNotEmpty()) grouped[MusicSource.JIOSAAVN] = jioTracks
-                    if (gaanaTracks.isNotEmpty()) grouped[MusicSource.GAANA] = gaanaTracks
-                    if (karaTracks.isNotEmpty()) grouped[MusicSource.KARAMOE] = karaTracks
-
-                    searchGroupedTracks = grouped
-                    searchTracks = emptyList()
-                    searchPlaylists = ytPlaylists
-                }
-                MusicSource.YTMUSIC -> {
-                    val (t, p) = YtMusicNetworkClient.search(query)
-                    searchGroupedTracks = emptyMap()
-                    searchTracks = t
-                    searchPlaylists = p
-                }
-                MusicSource.JIOSAAVN -> {
-                    searchGroupedTracks = emptyMap()
-                    searchTracks = JioSaavnNetworkClient.searchSongs(query)
-                    searchPlaylists = JioSaavnNetworkClient.searchPlaylists(query)
-                }
-                MusicSource.GAANA -> {
-                    searchGroupedTracks = emptyMap()
-                    searchTracks = GaanaNetworkClient.searchSongs(query)
-                    searchPlaylists = emptyList()
-                }
-                MusicSource.KARAMOE -> {
-                    searchGroupedTracks = emptyMap()
-                    searchTracks = KaraMoeNetworkClient.search(query)
-                    searchPlaylists = emptyList()
-                }
-                MusicSource.RADIO -> {
-                    searchGroupedTracks = emptyMap()
-                    searchTracks = com.example.data.network.RadioGardenClient.search(query)
-                        .getOrDefault(emptyList())
-                        .map { it.toMusicTrack() }
-                    searchPlaylists = emptyList()
-                }
-            }
+            val (t, p) = YtMusicNetworkClient.search(query)
+            searchGroupedTracks = if (t.isNotEmpty()) mapOf(MusicSource.YTMUSIC to t) else emptyMap()
+            searchTracks = t
+            searchPlaylists = p
             isSearching = false
         }
     }
@@ -411,13 +355,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (playlist.tracks.isNotEmpty()) return
         viewModelScope.launch {
             isPlaylistLoading = true
-            val loaded = when (playlist.source) {
-                MusicSource.YTMUSIC -> YtMusicNetworkClient.getPlaylistDetails(playlist.id)
-                MusicSource.JIOSAAVN -> JioSaavnNetworkClient.getPlaylistDetails(playlist.id)
-                MusicSource.GAANA -> GaanaNetworkClient.getPlaylistDetails(playlist.id)
-                MusicSource.KARAMOE -> playlist
-                MusicSource.RADIO -> playlist
-            }
+            val loaded = YtMusicNetworkClient.getPlaylistDetails(playlist.id)
             if (loaded != null) {
                 selectedPlaylist = loaded
             }

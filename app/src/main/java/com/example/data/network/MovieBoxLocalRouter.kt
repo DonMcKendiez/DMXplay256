@@ -1562,18 +1562,65 @@ class MovieBoxLocalRouter(private val context: Context) {
 
                         if (finalResourceId != null) params["resourceId"] = finalResourceId
 
-                        // Dual BFF playback lookup aligned with moviebox-internal-api: mobile v2 -> TV v2 -> mobile v1
-                        var rawResponse = makeOfficialRequest("GET", "/wefeed-mobile-bff/subject-api/play-info/v2", params)
-                        var responseMap = parseJsonToMap(rawResponse)
-                        var data = responseMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
-                        var streams = (data["streamList"] as? List<Map<String, Any?>> ?: data["streams"] as? List<Map<String, Any?>> ?: emptyList()).toMutableList()
+                        var rawResponse = ""
+                        var responseMap: Map<String, Any?> = emptyMap()
+                        var data: Map<String, Any?> = emptyMap()
+                        var streams = mutableListOf<Map<String, Any?>>()
+
+                        // 0. Optional relays: prioritize spun-moviebox-api worker pattern, then Moviebox-API-2
+                        var api2Captions: List<Map<String, Any?>> = emptyList()
+                        var api2Cookie = ""
+                        if (MovieBoxApi2Client.isSpunConfigured()) {
+                            val spunRes = MovieBoxApi2Client.fetchFromSpunWorker(
+                                subjectId = finalSubjectId,
+                                season = resSe?.toIntOrNull() ?: 1,
+                                episode = resEp?.toIntOrNull() ?: 1,
+                                isMovie = isMovie
+                            )
+                            if (spunRes != null && spunRes.streams.isNotEmpty()) {
+                                api2Captions = spunRes.captions
+                                api2Cookie = spunRes.signCookie
+                                responseMap = mapOf("signCookie" to api2Cookie)
+                                data = mapOf("streamList" to spunRes.streams, "subTitleList" to api2Captions)
+                                streams = spunRes.streams.toMutableList()
+                            }
+                        }
+                        if (streams.isEmpty() && MovieBoxApi2Client.isConfigured()) {
+                            val api2Res = MovieBoxApi2Client.fetchStreamAndCaptions(
+                                subjectId = finalSubjectId,
+                                season = resSe?.toIntOrNull() ?: 1,
+                                episode = resEp?.toIntOrNull() ?: 1,
+                                isMovie = isMovie
+                            )
+                            if (api2Res != null && api2Res.streams.isNotEmpty()) {
+                                api2Captions = api2Res.captions
+                                api2Cookie = api2Res.signCookie
+                                responseMap = mapOf("signCookie" to api2Cookie)
+                                data = mapOf("streamList" to api2Res.streams, "subTitleList" to api2Captions)
+                                streams = api2Res.streams.toMutableList()
+                            }
+                        }
+
+                        // Multi-BFF playback lookup aligned with spun-moviebox-api, IkuzaDev/MovieBox-api & solo12345689/moviebox-internal-api:
+                        // mobile play-info/v2 -> parallel race of mobile v1, TV v2, resource, and H5 web play
+                        if (streams.isEmpty() || streams.none { st ->
+                                val u = st["url"]?.toString() ?: ""
+                                u.isNotEmpty() && !isMovieBoxTrapUrl(u)
+                            }) {
+                            rawResponse = makeOfficialRequest("GET", "/wefeed-mobile-bff/subject-api/play-info/v2", params)
+                            responseMap = parseJsonToMap(rawResponse)
+                            data = responseMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
+                            streams = (data["streamList"] as? List<Map<String, Any?>> ?: data["streams"] as? List<Map<String, Any?>> ?: emptyList()).toMutableList()
+                        }
 
                         if (streams.isEmpty() || streams.none { st ->
                                 val u = st["url"]?.toString() ?: ""
                                 u.isNotEmpty() && !isMovieBoxTrapUrl(u)
                             }) {
                             val fallbackEndpoints = listOf(
+                                "/wefeed-tv-bff/subject/play-info/v2",
                                 "/wefeed-mobile-bff/subject-api/play-info",
+                                "/wefeed-mobile-bff/subject-api/resource",
                                 "/wefeed-h5-bff/web/subject/play"
                             )
                             val fallbackFutures = fallbackEndpoints.map { fbEndpoint ->
@@ -1583,7 +1630,10 @@ class MovieBoxLocalRouter(private val context: Context) {
                                         if (fbRaw.isBlank()) return@supplyAsync null
                                         val fbMap = parseJsonToMap(fbRaw)
                                         val fbData = fbMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
-                                        val fbStreams = (fbData["streamList"] as? List<Map<String, Any?>> ?: fbData["streams"] as? List<Map<String, Any?>> ?: emptyList())
+                                        val fbStreams = (fbData["streamList"] as? List<Map<String, Any?>>
+                                            ?: fbData["streams"] as? List<Map<String, Any?>>
+                                            ?: fbData["list"] as? List<Map<String, Any?>>
+                                            ?: emptyList())
                                         if (fbStreams.isNotEmpty()) {
                                             listOf(fbEndpoint, fbRaw, fbMap, fbData, fbStreams)
                                         } else null
@@ -2183,6 +2233,14 @@ class MovieBoxLocalRouter(private val context: Context) {
                                     "url" to cleanUrl
                                 ))
                             }
+                        }
+
+                        for (sub in api2Captions) {
+                            addSubIfUnique(
+                                sub["lan"]?.toString() ?: "",
+                                sub["lanName"]?.toString() ?: "",
+                                sub["url"]?.toString() ?: ""
+                            )
                         }
 
                         // 1. Primary: Fetch episode-accurate stream captions via get-stream-captions using streamId from play-info/v2
@@ -3295,23 +3353,7 @@ class MovieBoxLocalRouter(private val context: Context) {
     }
 
     private fun decodeUrlPrefixFromCookie(cookie: String): String? {
-        if (!cookie.contains("urlprefix=")) return null
-        return try {
-            val prefixStart = cookie.indexOf("urlprefix=") + "urlprefix=".length
-            var prefixEnd = cookie.indexOf(":", prefixStart)
-            if (prefixEnd == -1) prefixEnd = cookie.indexOf(";", prefixStart)
-            if (prefixEnd == -1) prefixEnd = cookie.length
-            var base64Str = cookie.substring(prefixStart, prefixEnd)
-            val padding = (4 - base64Str.length % 4) % 4
-            base64Str += "=".repeat(padding)
-            val decodedPathBytes = android.util.Base64.decode(base64Str, android.util.Base64.DEFAULT)
-            val decodedPath = String(decodedPathBytes, StandardCharsets.UTF_8)
-            val normalizedBase = if (decodedPath.endsWith("/")) decodedPath else "$decodedPath/"
-            val manifest = if (normalizedBase.contains("/dash/", ignoreCase = true)) "index.mpd" else "index.m3u8"
-            "$normalizedBase$manifest"
-        } catch (_: Exception) {
-            null
-        }
+        return MovieBoxApi2Client.decodeSignedPolicyCookieUrl(cookie)
     }
 
     private fun fetchResourceV2Mirrors(

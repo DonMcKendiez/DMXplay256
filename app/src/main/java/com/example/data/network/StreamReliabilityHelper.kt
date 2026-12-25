@@ -234,8 +234,15 @@ object StreamReliabilityHelper {
 
         if (!finalReferer.isNullOrBlank()) headers["Referer"] = finalReferer
         if (!finalOrigin.isNullOrBlank()) headers["Origin"] = finalOrigin
-        // Signed URLs carrying sign= often fail with 403 if Cookie is also injected
-        if (actualCookies.isNotEmpty() && !(hasUrlSign && fallbackAttempt == 0)) {
+        // Signed URLs carrying sign= often fail with 403 if unrelated cookies are injected,
+        // but Edge-Cache-Cookie / CloudFront-Policy cookies are explicitly required for playback.
+        val hasSignedPolicyCookie = actualCookies.any { c ->
+            c.contains("Edge-Cache-Cookie", ignoreCase = true) ||
+                c.contains("CloudFront-Policy", ignoreCase = true) ||
+                c.contains("CloudFront-Signature", ignoreCase = true) ||
+                c.contains("CloudFront-Key-Pair-Id", ignoreCase = true)
+        }
+        if (actualCookies.isNotEmpty() && (hasSignedPolicyCookie || !(hasUrlSign && fallbackAttempt == 0))) {
             headers["Cookie"] = actualCookies.joinToString("; ")
         }
         return ResolvedStreamHeaders(userAgent = finalUa, requestHeaders = headers)
@@ -266,9 +273,8 @@ object StreamReliabilityHelper {
     }
 
     /**
-     * Races secondary providers (Castle || MxPlayer || PikaShow) in parallel for both
-     * movies and TV series when the primary provider returns no usable stream.
-     * Returns the first usable result immediately and cancels slower providers.
+     * Fails over strictly to Castle when MovieBox returns no usable stream
+     * (MovieBox and Castle are the sole approved movie/series providers).
      */
     suspend fun findSecondaryPlayInfoFailover(
         subjectTitle: String,
@@ -276,8 +282,8 @@ object StreamReliabilityHelper {
         season: Int,
         episode: Int,
         excludeCastle: Boolean = false,
-        excludeMxPlayer: Boolean = false,
-        excludePikaShow: Boolean = false
+        excludeMxPlayer: Boolean = true,
+        excludePikaShow: Boolean = true
     ): PlayInfo? = withContext(Dispatchers.IO) {
         val cleanQuery = subjectTitle
             .replace(Regex("""\s*\([^)]*\)\s*"""), " ")
@@ -297,38 +303,6 @@ object StreamReliabilityHelper {
                         movieId = match.id,
                         episodeNumber = if (isTvShow) episode.coerceAtLeast(1) else 1,
                         seasonNumber = if (isTvShow) season.coerceAtLeast(1) else 1
-                    )
-                    val usable = info.streamList.filter { isUsableStreamUrl(it.url) }
-                    if (usable.isNotEmpty()) info.copy(streamList = usable) else null
-                } else null
-            })
-        }
-
-        if (!excludeMxPlayer) {
-            tasks.add("MxPlayer" to {
-                val hits = MxPlayerNetworkClient.search(cleanQuery)
-                val match = pickBestTitleMatch(hits, normTarget, isTvShow)
-                if (match != null) {
-                    val info = MxPlayerNetworkClient.getPlayInfo(
-                        subjectId = match.id,
-                        episode = if (isTvShow) episode.coerceAtLeast(1) else 0,
-                        season = if (isTvShow) season.coerceAtLeast(1) else 0
-                    )
-                    val usable = info.streamList.filter { isUsableStreamUrl(it.url) }
-                    if (usable.isNotEmpty()) info.copy(streamList = usable) else null
-                } else null
-            })
-        }
-
-        if (!excludePikaShow) {
-            tasks.add("PikaShow" to {
-                val hits = PikaShowNetworkClient.search(cleanQuery, isTvShow = isTvShow)
-                val match = pickBestTitleMatch(hits, normTarget, isTvShow)
-                if (match != null) {
-                    val info = PikaShowNetworkClient.getPlayInfo(
-                        subjectId = match.id,
-                        season = if (isTvShow) season.coerceAtLeast(1) else 1,
-                        episode = if (isTvShow) episode.coerceAtLeast(1) else 1
                     )
                     val usable = info.streamList.filter { isUsableStreamUrl(it.url) }
                     if (usable.isNotEmpty()) info.copy(streamList = usable) else null
