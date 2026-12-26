@@ -118,7 +118,6 @@ object StreamReliabilityHelper {
     fun subtitleRefererForUrl(url: String): String {
         val lower = url.lowercase()
         return when {
-            lower.contains("anifam") || lower.contains("zokoanime") || lower.contains("dramahot") -> "https://anifam.net/"
             lower.contains("megaplay") || lower.contains("shiora") -> "https://megaplay.buzz/"
             lower.contains("opensubtitles") -> "https://www.opensubtitles.org/"
             lower.contains("mxplay") || lower.contains("mxplayer") || lower.contains("cloudfront.net") -> "https://www.mxplayer.in/"

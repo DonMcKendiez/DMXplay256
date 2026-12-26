@@ -6125,32 +6125,60 @@ private fun PlayerPortraitDetailsSection(
                     .fillMaxWidth()
                     .padding(bottom = 16.dp)
             ) {
-                Button(
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(ElectricBlue, CyanAccent)
+                            )
+                        )
+                        .clickable {
+                            if (subject.isTvShow && viewModel.episodesList.isNotEmpty()) {
+                                onSetDownloadSelectionMode(!isDownloadSelectionMode)
+                                selectedDownloadEpisodes.clear()
+                            } else {
+                                onShowDownloadQualitySheet()
+                            }
+                        }
+                        .testTag("portrait_download_pill"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = "Download",
+                            tint = Color(0xFF031022),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isDownloadSelectionMode) "Selecting…" else "Download",
+                            color = Color(0xFF031022),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                IconButton(
                     onClick = { viewModel.toggleFavorite(subject) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isFavWatch) Color(0xFF115E59) else Color(0xFF222227)
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = if (isFavWatch) Icons.Filled.Check else Icons.Filled.Add,
-                        contentDescription = "Add to list",
-                        tint = if (isFavWatch) Color(0xFF2DD4BF) else Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (isFavWatch) "In list" else "Add to list",
-                        color = if (isFavWatch) Color(0xFF2DD4BF) else Color.White,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false
+                        contentDescription = if (isFavWatch) "In list" else "Add to list",
+                        tint = if (isFavWatch) CyanAccent else Color.White,
+                        modifier = Modifier.size(23.dp)
                     )
                 }
 
-                Button(
+                IconButton(
                     onClick = {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -6161,50 +6189,13 @@ private fun PlayerPortraitDetailsSection(
                         }
                         context.startActivity(Intent.createChooser(send, "Share"))
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222227)),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Share,
                         contentDescription = "Share",
                         tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Share", color = Color.White, fontSize = 12.sp, maxLines = 1)
-                }
-
-                Button(
-                    onClick = {
-                        if (subject.isTvShow && viewModel.episodesList.isNotEmpty()) {
-                            onSetDownloadSelectionMode(!isDownloadSelectionMode)
-                            selectedDownloadEpisodes.clear()
-                        } else {
-                            onShowDownloadQualitySheet()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isDownloadSelectionMode) Color(0xFF115E59) else Color(0xFF222227)
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = "Download",
-                        tint = if (isDownloadSelectionMode) Color(0xFF2DD4BF) else Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Download",
-                        color = if (isDownloadSelectionMode) Color(0xFF2DD4BF) else Color.White,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }

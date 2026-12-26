@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
         // Configure Firebase App Check with launch intent before any UI or Firebase calls
         com.example.firebase.configureAppCheck(this, intent)
         com.example.ads.ExoClickManager.initialize(this)
+        com.example.ads.StartIoAdManager.initialize(this)
         com.example.data.network.NetworkSpeedAdvisor.init(this)
 
         // Environment integrity check for release builds
@@ -107,7 +108,7 @@ class MainActivity : AppCompatActivity() {
             .respectCacheHeaders(false) // Cache posters aggressively regardless of remote headers
             .crossfade(false) // Instant 0ms transition for zero display lag
             .allowHardware(true) // Direct GPU rendering for fastest draw speed
-            .allowRgb565(true) // Reduce memory footprint by 50% for 2x faster bitmap decode
+            .allowRgb565(false) // Full 32-bit ARGB color depth for crisp, high-quality thumbnails & gradients
             .build()
         coil.Coil.setImageLoader(imageLoader)
 
@@ -131,8 +132,18 @@ class MainActivity : AppCompatActivity() {
         viewModel.handleNotificationIntent(intent)
     }
 
+    override fun onStop() {
+        super.onStop()
+        val prefs = com.example.data.preferences.PreferencesManager(this)
+        if (prefs.incognitoAutoLockEnabled) {
+            com.example.vault.IncognitoVaultManager.wipeTempPlaybackCache(this)
+            com.example.vault.IncognitoVaultManager.lock()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        com.example.vault.IncognitoVaultManager.wipeTempPlaybackCache(this)
         if (!com.example.cast.CastForegroundService.isCasting) {
             LocalMovieBoxServer.getInstance(applicationContext, 3000).stop()
         }

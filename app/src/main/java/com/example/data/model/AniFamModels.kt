@@ -11,7 +11,7 @@ data class AniFamGenreItem(
     val image: String? = null
 ) {
     val fullImageUrl: String
-        get() = if (image.isNullOrEmpty()) "" else if (image.startsWith("http")) image else "https://anifam.net$image"
+        get() = if (image.isNullOrEmpty()) "" else if (image.startsWith("http")) image else ""
 }
 
 @JsonClass(generateAdapter = true)
@@ -38,10 +38,10 @@ data class AniFamAnimeItem(
         get() = title?.ifBlank { null } ?: name?.ifBlank { null } ?: title_jp ?: "Anime #$id"
 
     val fullPosterUrl: String
-        get() = if (poster.isNullOrEmpty()) "" else if (poster.startsWith("http")) poster else "https://anifam.net$poster"
+        get() = if (poster.isNullOrEmpty()) "" else if (poster.startsWith("http")) poster else ""
 
     val fullBannerUrl: String
-        get() = if (banner.isNullOrEmpty()) fullPosterUrl else if (banner.startsWith("http")) banner else "https://anifam.net$banner"
+        get() = if (banner.isNullOrEmpty()) fullPosterUrl else if (banner.startsWith("http")) banner else fullPosterUrl
 
     fun toMovieSubject(): MovieSubject {
         val dubList = mutableListOf<String>()
@@ -136,7 +136,7 @@ data class AniFamCharacter(
     val voice_actor: AniFamVoiceActor? = null
 ) {
     val fullImageUrl: String
-        get() = if (image.isNullOrEmpty() || image.contains("default.jpg")) "" else if (image.startsWith("http")) image else "https://anifam.net$image"
+        get() = if (image.isNullOrEmpty() || image.contains("default.jpg")) "" else if (image.startsWith("http")) image else ""
 
     fun toCastMember(): CastMember {
         val roleStr = role?.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() } ?: "Character"
@@ -177,10 +177,10 @@ data class AniFamAnimeDetail(
         get() = title?.ifBlank { null } ?: title_jp ?: "Anime #$id"
 
     val fullPosterUrl: String
-        get() = if (poster.isNullOrEmpty()) "" else if (poster.startsWith("http")) poster else "https://anifam.net$poster"
+        get() = if (poster.isNullOrEmpty()) "" else if (poster.startsWith("http")) poster else ""
 
     val fullBannerUrl: String
-        get() = if (banner.isNullOrEmpty()) fullPosterUrl else if (banner.startsWith("http")) banner else "https://anifam.net$banner"
+        get() = if (banner.isNullOrEmpty()) fullPosterUrl else if (banner.startsWith("http")) banner else fullPosterUrl
 
     fun toMovieSubject(): MovieSubject {
         val dubList = mutableListOf<String>()
@@ -257,7 +257,7 @@ data class AniFamUser(
     val avatar: String? = null
 ) {
     val fullAvatarUrl: String
-        get() = if (avatar.isNullOrEmpty()) "" else if (avatar.startsWith("http")) avatar else "https://anifam.net$avatar"
+        get() = if (avatar.isNullOrEmpty()) "" else if (avatar.startsWith("http")) avatar else ""
 }
 
 @JsonClass(generateAdapter = true)
@@ -311,7 +311,7 @@ data class AniFamWatchlistItem(
     val fullPosterUrl: String
         get() = if (poster.isNullOrEmpty()) ""
         else if (poster.startsWith("http")) poster
-        else "https://anifam.net$poster"
+        else ""
 }
 
 @JsonClass(generateAdapter = true)
@@ -380,7 +380,7 @@ data class W2GHost(
     val fullAvatarUrl: String
         get() = if (avatar.isNullOrEmpty()) ""
         else if (avatar.startsWith("http")) avatar
-        else "https://anifam.net$avatar"
+        else ""
 }
 
 @JsonClass(generateAdapter = true)
@@ -439,7 +439,7 @@ data class W2GUser(
     val fullAvatarUrl: String
         get() = if (avatar.isNullOrEmpty()) ""
         else if (avatar.startsWith("http")) avatar
-        else "https://anifam.net$avatar"
+        else ""
 }
 
 @JsonClass(generateAdapter = true)

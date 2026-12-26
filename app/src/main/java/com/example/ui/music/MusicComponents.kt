@@ -165,6 +165,7 @@ fun MusicMiniPlayer(
                     localSourceUri = track.streamUrl
                 )
                 Spacer(modifier = Modifier.width(12.dp))
+                val cacheBadges by com.example.downloads.SmartDownloadManager.cacheBadges.collectAsState()
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
@@ -174,13 +175,22 @@ fun MusicMiniPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = track.artist,
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = track.artist,
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { MusicPlayerController.requestOpenArtist(track.artist) }
+                        )
+                        TrackCacheStatusPill(badge = cacheBadges[track.id])
+                    }
                 }
                 IconButton(onClick = onToggleLike) {
                     Icon(
@@ -262,6 +272,7 @@ fun MusicTrackRow(
             localSourceUri = track.streamUrl
         )
         Spacer(modifier = Modifier.width(12.dp))
+        val rowCacheBadges by com.example.downloads.SmartDownloadManager.cacheBadges.collectAsState()
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
@@ -271,13 +282,22 @@ fun MusicTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = track.artist,
-                color = TextSecondary,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = track.artist,
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clickable { MusicPlayerController.requestOpenArtist(track.artist) }
+                )
+                TrackCacheStatusPill(badge = rowCacheBadges[track.id])
+            }
         }
         Box {
             IconButton(onClick = { menuExpanded = true }) {
@@ -319,12 +339,20 @@ fun MusicTrackRow(
                     }
                 )
                 DropdownMenuItem(
+                    text = { Text("Go to Artist", color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Filled.Person, null, tint = CyanAccent) },
+                    onClick = {
+                        menuExpanded = false
+                        MusicPlayerController.requestOpenArtist(track.artist)
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text("Download MP3 (Offline)", color = CyanAccent) },
                     leadingIcon = { Icon(Icons.Filled.Download, null, tint = CyanAccent) },
                     onClick = {
                         menuExpanded = false
                         val direct = track.streamUrl
-                        if (!direct.isNullOrBlank()) {
+                        if (!direct.isNullOrBlank() && direct.startsWith("http")) {
                             com.example.downloads.AutoResumeDownloadManager.enqueueAudioDownload(
                                 context = context,
                                 track = track,
@@ -336,13 +364,40 @@ fun MusicTrackRow(
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         } else {
-                            MusicPlayerController.playTrack(context, track, listOf(track))
+                            com.example.downloads.SmartDownloadManager.enqueueDownload(
+                                context = context,
+                                videoId = track.id,
+                                title = track.title,
+                                subtitle = track.artist,
+                                thumbnailUrl = track.artworkUrl,
+                                format = com.example.data.network.DownloadFormatKind.MP3_192
+                            )
                             android.widget.Toast.makeText(
                                 context,
-                                "Resolving audio stream… tap Download in player once started",
+                                "Queued ${track.title} (MP3) via Cobalt / yt-dlp",
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Download Music Video (MP4)", color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Filled.Videocam, null, tint = RoyalBlueGlow) },
+                    onClick = {
+                        menuExpanded = false
+                        com.example.downloads.SmartDownloadManager.enqueueDownload(
+                            context = context,
+                            videoId = track.id,
+                            title = track.title,
+                            subtitle = track.artist,
+                            thumbnailUrl = track.artworkUrl,
+                            format = com.example.data.network.DownloadFormatKind.MP4_720
+                        )
+                        android.widget.Toast.makeText(
+                            context,
+                            "Queued ${track.title} (720p MP4) via Cobalt / yt-dlp",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                 )
                 if (extraMenuAction != null) {

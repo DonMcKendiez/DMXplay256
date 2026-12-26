@@ -152,8 +152,8 @@ fun downloadVideo(
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
                         val referer = when {
-                            posterUrl.contains("anifam", ignoreCase = true) -> "https://anifam.net/"
                             posterUrl.contains("tmdb.org", ignoreCase = true) -> "https://www.themoviedb.org/"
+                            posterUrl.contains("media-amazon", ignoreCase = true) || posterUrl.contains("imdb", ignoreCase = true) -> "https://www.imdb.com/"
                             else -> "https://moviebox.ph/"
                         }
                         val client = okhttp3.OkHttpClient.Builder()
@@ -230,7 +230,7 @@ fun downloadVideo(
                             val subFile = java.io.File(epDir, fileName)
 
                             if (!subFile.exists() || subFile.length() == 0L) {
-                                val referer = if (sub.url.contains("anifam")) "https://anifam.net/" else "https://moviebox.ph/"
+                                val referer = com.example.data.network.StreamReliabilityHelper.subtitleRefererForUrl(sub.url)
                                 val req = okhttp3.Request.Builder()
                                     .url(sub.url)
                                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
@@ -1246,7 +1246,11 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                                     if (!targetShowDir.exists()) targetShowDir.mkdirs()
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         try {
-                                            val referer = if (matchedPosterUrl.contains("anifam")) "https://anifam.net/" else if (matchedPosterUrl.contains("tmdb.org")) "https://www.themoviedb.org/" else "https://moviebox.ph/"
+                                            val referer = when {
+                                                matchedPosterUrl.contains("tmdb.org", ignoreCase = true) -> "https://www.themoviedb.org/"
+                                                matchedPosterUrl.contains("media-amazon", ignoreCase = true) -> "https://www.imdb.com/"
+                                                else -> "https://moviebox.ph/"
+                                            }
                                             val client = okhttp3.OkHttpClient.Builder()
                                                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                                                 .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)

@@ -78,7 +78,7 @@ object IptvOrgRepository {
         val m3uUrl = "https://iptv-org.github.io/iptv/countries/$cc.m3u"
         val channels = fetchAndParseM3u(m3uUrl, cc)
 
-        // Merge international general and news feeds if regional list is sparse or unavailable
+        // Merge international general, news, and English feeds if regional list is sparse or unavailable
         val finalChannels = if (channels.size < 12 && cc != "int") {
             val general = fetchAndParseM3u("https://iptv-org.github.io/iptv/categories/general.m3u", cc).take(24)
             val news = if (general.size < 12) {
@@ -86,7 +86,12 @@ object IptvOrgRepository {
             } else {
                 emptyList()
             }
-            (channels + general + news)
+            val engFallback = if ((channels.size + general.size + news.size) < 12) {
+                fetchAndParseM3u("https://iptv-org.github.io/iptv/languages/eng.m3u", cc).take(30)
+            } else {
+                emptyList()
+            }
+            (channels + general + news + engFallback)
                 .distinctBy { it.streamUrl }
                 .take(120)
                 .mapIndexed { i, ch -> ch.copy(number = 101 + i) }

@@ -135,8 +135,8 @@ object IptvChannelMetadataRepository {
             }
         }
 
-        // Enhance sparse or missing descriptions with Gemini via Firebase AI Logic (App Check secured).
-        val aiSummary = tryGenerateAiAbout(channelName, countryCode, category, meta)
+        // Enhance sparse or missing descriptions with Gemini (personal key first, Firebase AI fallback).
+        val aiSummary = tryGenerateAiAbout(context, channelName, countryCode, category, meta)
         if (!aiSummary.isNullOrBlank()) {
             val sourceLabel = if (meta != null) "iptv-org GitHub + Gemini" else "Gemini AI"
             summaryCache[cacheKey] = aiSummary to sourceLabel
@@ -157,6 +157,7 @@ object IptvChannelMetadataRepository {
     }
 
     private suspend fun tryGenerateAiAbout(
+        context: Context,
         channelName: String,
         countryCode: String,
         category: String,
@@ -176,25 +177,17 @@ object IptvChannelMetadataRepository {
             append("Only state verifiable general facts and typical programming style. No markdown headings or bullet points.")
         }
 
-        suspend fun run(model: GenerativeModel, timeoutMs: Long): String? =
-            withTimeout(timeoutMs) {
-                model.generateContent(prompt).text?.trim()?.takeIf { it.isNotBlank() }
-            }
-
         return try {
-            run(primaryModel, 14_000L)
-        } catch (e: CancellationException) {
-            throw e
+            com.example.ai.UnifiedAiService.generateText(
+                context = context,
+                prompt = prompt,
+                maxOutputTokens = 320
+            )?.text?.takeIf { it.isNotBlank() }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            Log.w(TAG, "Primary Gemini channel summary failed: ${e.message}")
-            try {
-                run(fallbackModel, 18_000L)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e2: Exception) {
-                Log.w(TAG, "Fallback Gemini channel summary failed: ${e2.message}")
-                null
-            }
+            Log.w(TAG, "Unified AI channel summary failed: ${e.message}")
+            null
         }
     }
 

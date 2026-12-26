@@ -258,8 +258,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val referer = when {
-                    posterUrl.contains("anifam", ignoreCase = true) -> "https://anifam.net/"
                     posterUrl.contains("tmdb.org", ignoreCase = true) -> "https://www.themoviedb.org/"
+                    posterUrl.contains("media-amazon", ignoreCase = true) || posterUrl.contains("imdb", ignoreCase = true) -> "https://www.imdb.com/"
                     else -> "https://moviebox.ph/"
                 }
                 val posterReq = okhttp3.Request.Builder()

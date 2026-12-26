@@ -705,7 +705,7 @@ private fun GoogleLyricsBrowserView(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.userAgentString = settings.userAgentString + " DMXplayLyrics/1.0"
+                    settings.userAgentString = settings.userAgentString + " DMXplayLyrics/1.0 DMXplayAndroidApp"
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {

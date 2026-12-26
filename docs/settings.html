@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Settings &amp; API Status — DMXplay</title>
+  <meta name="theme-color" content="#050914">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./portal.css">
+</head>
+<body data-page="settings">
+  <div id="page-content" hidden>
+    <div class="dmx-page-head">
+      <div>
+        <h1>Settings &amp; API Diagnostics</h1>
+        <p>Configure your Live Media API Worker, optional TMDB API key, and content region.</p>
+      </div>
+      <button type="button" class="btn btn-glass btn-sm" id="set-probe-btn">Re-Test All APIs</button>
+    </div>
+
+    <div class="dmx-two-col">
+      <div class="dmx-panel">
+        <h2 style="margin:0 0 14px;">API Connections</h2>
+        <div class="dmx-field">
+          <label for="set-worker-url">Live Media API Worker URL</label>
+          <input type="url" id="set-worker-url" class="dmx-input" placeholder="https://api.dmxplay.site">
+          <small>Leave blank to use default <code>https://api.dmxplay.site</code> (Cloudflare Worker).</small>
+        </div>
+        <div class="dmx-field">
+          <label for="set-tmdb-key">Optional TMDB API Key (v3)</label>
+          <input type="password" id="set-tmdb-key" class="dmx-input" placeholder="Paste your TMDB v3 key for instant fallback">
+          <small>Stored only in your browser. Powers full Movies, Series, genres, posters &amp; trailers even if the Worker is offline.</small>
+        </div>
+        <div class="dmx-field">
+          <label for="set-region">Content Region Override</label>
+          <select id="set-region" class="dmx-input">
+            <option value="">Auto (Browser Locale / Default UG)</option>
+            <option value="UG">Uganda (UG)</option>
+            <option value="KE">Kenya (KE)</option>
+            <option value="NG">Nigeria (NG)</option>
+            <option value="ZA">South Africa (ZA)</option>
+            <option value="US">United States (US)</option>
+            <option value="GB">United Kingdom (GB)</option>
+            <option value="IN">India (IN)</option>
+            <option value="CA">Canada (CA)</option>
+          </select>
+        </div>
+        <div class="dmx-setting-row">
+          <div>
+            <strong>Autoplay Videos &amp; Live TV</strong>
+            <div style="color:var(--muted);font-size:0.8rem;">Start playback automatically when opening a title</div>
+          </div>
+          <input type="checkbox" id="set-autoplay" style="width:20px;height:20px;accent-color:#06b6d4;">
+        </div>
+        <div style="margin-top:16px;">
+          <button type="button" class="btn btn-primary btn-block" id="set-save-btn">Save &amp; Test Connections</button>
+        </div>
+      </div>
+
+      <div class="dmx-panel">
+        <h2 style="margin:0 0 10px;">Live API Health</h2>
+        <p style="color:var(--muted);font-size:0.85rem;margin:0 0 12px;">Real-time connectivity check for every DMXplay web data source.</p>
+        <div id="set-health-list"></div>
+      </div>
+    </div>
+
+    <div class="dmx-panel" style="margin-top:18px;">
+      <h2 style="margin:0 0 6px;">About DMXplay</h2>
+      <p style="color:var(--muted);font-size:0.88rem;margin:0;">
+        <strong>DMXplay</strong> is an official brand of <strong>KendiesData Technologies Inc.</strong> Support: <a href="https://wa.me/256707756855" style="color:var(--cyan-soft);" target="_blank" rel="noopener">+256 707 756 855</a> &bull; <a href="./inbox.html" style="color:var(--cyan-soft);">Encrypted Support Inbox</a>.
+      </p>
+    </div>
+  </div>
+
+  <script src="./exoclick-ads.js"></script>
+  <script src="./portal-api.js"></script>
+  <script type="module" src="./firebase-web.js"></script>
+  <script src="./portal-ui.js"></script>
+</body>
+</html>

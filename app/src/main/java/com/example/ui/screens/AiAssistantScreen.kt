@@ -42,8 +42,13 @@ fun AiAssistantScreen(
     onSearchTitle: (String) -> Unit,
     onOpenMusicQuery: (String) -> Unit,
     onBack: (() -> Unit)? = null,
+    onOpenAiKeyPage: () -> Unit = {},
     aiViewModel: GeminiDiscoveryViewModel = viewModel()
 ) {
+    val aiCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        aiViewModel.attachContext(aiCtx)
+    }
     var mode by remember { mutableStateOf(AiHubMode.CHAT) }
     var inputText by remember { mutableStateOf("") }
     var guideTitleInput by remember { mutableStateOf("") }
@@ -114,12 +119,23 @@ fun AiAssistantScreen(
                     fontSize = 12.sp
                 )
             }
+            IconButton(
+                onClick = onOpenAiKeyPage,
+                modifier = Modifier.testTag("ai_open_key_button")
+            ) {
+                Icon(Icons.Filled.Key, contentDescription = "Personal Gemini API Key & Billing", tint = CyanAccent)
+            }
             if (mode == AiHubMode.CHAT && chatMessages.isNotEmpty()) {
                 IconButton(onClick = { aiViewModel.clearChat() }) {
                     Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear chat", tint = TextSecondary)
                 }
             }
         }
+        AiKeySetupBanner(
+            onOpenKeyPage = onOpenAiKeyPage,
+            onDismiss = { com.example.ai.UnifiedAiService.dismissBanner(aiCtx) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
 
         // Mode selector capsule chips
         LazyRow(

@@ -114,6 +114,7 @@ fun MusicPage(
         listOf(
             MusicPillTab(0, "Discover", Icons.Filled.Explore, "music_tab_discover"),
             MusicPillTab(1, "Search", Icons.Filled.Search, "music_tab_search"),
+            MusicPillTab(5, "Artists", Icons.Filled.Person, "music_tab_artists"),
             MusicPillTab(2, "Library", Icons.Filled.LibraryMusic, "music_tab_library"),
             MusicPillTab(3, "Device", Icons.Filled.FolderOpen, "music_tab_device")
         )
@@ -444,6 +445,33 @@ fun MusicPage(
                                     MusicPlayerController.playTrack(context, track, queue, "Device & Import")
                                 }
                             )
+                            5 -> {
+                                val knownArtists = remember(recentHistory, likedTracks, musicViewModel.homeSections) {
+                                    val map = linkedMapOf<String, String>()
+                                    fun addArtist(raw: String, art: String) {
+                                        val clean = raw.substringBefore("•").substringBefore(",").substringBefore("feat.").trim()
+                                        if (clean.length >= 2 && !clean.equals("Unknown Artist", true) && !map.containsKey(clean)) {
+                                            map[clean] = art
+                                        }
+                                    }
+                                    recentHistory.forEach { addArtist(it.artist, it.artworkUrl) }
+                                    likedTracks.forEach { addArtist(it.artist, it.artworkUrl) }
+                                    musicViewModel.homeSections.forEach { sec ->
+                                        sec.items.filterIsInstance<MusicBrowseItem.TrackItem>().forEach {
+                                            addArtist(it.track.artist, it.track.artworkUrl)
+                                        }
+                                    }
+                                    if (map.isEmpty()) {
+                                        listOf("Burna Boy", "Wizkid", "Rema", "Davido", "Tems", "Ayra Starr", "Asake", "The Weeknd", "Drake", "Taylor Swift")
+                                            .forEach { map[it] = "" }
+                                    }
+                                    map.entries.map { it.key to it.value }
+                                }
+                                MusicArtistsDirectoryTab(
+                                    knownArtists = knownArtists,
+                                    onSelectArtist = { name -> MusicPlayerController.requestOpenArtist(name) }
+                                )
+                            }
                             else -> MusicLibraryTab(
                                 playlists = userPlaylists,
                                 allPlaylistTracks = allPlaylistTracks,
@@ -705,6 +733,48 @@ private fun MusicHomeTab(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // Trending Artists circular portrait rail (tapping opens Artist Profile Screen)
+        item {
+            val trendingArtists = remember(recentHistory, viewModel.homeSections) {
+                val liveArt = linkedMapOf<String, String>()
+                fun record(raw: String, art: String) {
+                    val clean = raw.substringBefore("•").substringBefore(",").substringBefore("feat.").trim().lowercase()
+                    if (clean.isNotBlank() && art.isNotBlank() && !liveArt.containsKey(clean)) {
+                        liveArt[clean] = art
+                    }
+                }
+                recentHistory.forEach { record(it.artist, it.artworkUrl) }
+                viewModel.homeSections.forEach { sec ->
+                    sec.items.filterIsInstance<MusicBrowseItem.TrackItem>().forEach {
+                        record(it.track.artist, it.track.artworkUrl)
+                    }
+                }
+                com.example.ui.components.DiscoveryCatalog.TRENDING_ARTISTS.map { artist ->
+                    val art = liveArt[artist.name.lowercase()].orEmpty()
+                    if (art.isNotBlank()) artist.copy(imageUrl = art) else artist
+                }
+            }
+            com.example.ui.components.TrendingPeopleRow(
+                title = "Trending Artists",
+                items = trendingArtists,
+                isMusic = true,
+                testTagPrefix = "trending_artist",
+                onSelectPerson = { artist ->
+                    MusicPlayerController.requestOpenArtist(artist.name)
+                }
+            )
+            com.example.ui.components.DiscoveryFilterRail(
+                title = "Genres & Moods",
+                chips = com.example.ui.components.DiscoveryCatalog.MUSIC_GENRE_MOODS,
+                testTagPrefix = "music_mood_chip",
+                onSelectChip = { chip ->
+                    viewModel.performSearch(chip)
+                    onSelectTab(1)
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         // Recently Played

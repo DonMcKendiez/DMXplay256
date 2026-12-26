@@ -121,6 +121,27 @@ object MusicPlayerController {
     private val _wasPausedForVideoNotice = MutableStateFlow(false)
     val wasPausedForVideoNotice: StateFlow<Boolean> = _wasPausedForVideoNotice.asStateFlow()
 
+    private val _autoSkipNotice = MutableStateFlow<String?>(null)
+    val autoSkipNotice: StateFlow<String?> = _autoSkipNotice.asStateFlow()
+
+    private val _requestedArtist = MutableStateFlow<String?>(null)
+    val requestedArtist: StateFlow<String?> = _requestedArtist.asStateFlow()
+
+    private var consecutiveAutoSkips = 0
+
+    fun requestOpenArtist(artistName: String) {
+        val clean = artistName.substringBefore("•").substringBefore(",").substringBefore("feat.").trim()
+        if (clean.isNotBlank()) _requestedArtist.value = clean
+    }
+
+    fun clearRequestedArtist() {
+        _requestedArtist.value = null
+    }
+
+    fun clearAutoSkipNotice() {
+        _autoSkipNotice.value = null
+    }
+
     init {
         YouTubeAudioBridge.listener = object : YouTubeAudioBridge.Listener {
             override fun onReady() {
@@ -163,7 +184,7 @@ object MusicPlayerController {
         }
     }
 
-    private fun isLikelyYouTubeId(id: String): Boolean =
+    fun isLikelyYouTubeId(id: String): Boolean =
         id.matches(Regex("^[A-Za-z0-9_-]{11}$"))
 
     private fun isLocalTrack(track: MusicTrack): Boolean {
@@ -313,6 +334,9 @@ object MusicPlayerController {
         if (list.none { it.id == track.id }) {
             list.add(track)
             _queue.value = list
+            appContext?.let { ctx ->
+                com.example.downloads.SmartDownloadManager.scheduleNextTwoCache(ctx, list, _currentIndex.value)
+            }
         }
     }
 
@@ -326,6 +350,7 @@ object MusicPlayerController {
         val insertAt = (_currentIndex.value + 1).coerceAtMost(list.size)
         list.add(insertAt, track)
         _queue.value = list
+        com.example.downloads.SmartDownloadManager.scheduleNextTwoCache(context.applicationContext, list, _currentIndex.value)
     }
 
     private fun startPlayingIndex(context: Context, index: Int) {
@@ -370,11 +395,24 @@ object MusicPlayerController {
                 }
             }
 
-            if (isLocalTrack(track)) {
-                // Local device file plays directly via ExoPlayer
+            // Trigger nonstop background pre-download caching for the next 2 tracks in queue
+            com.example.downloads.SmartDownloadManager.scheduleNextTwoCache(
+                context = context,
+                queue = _queue.value,
+                currentIndex = index
+            )
+
+            // Prefer cached or saved offline audio file on disk for instant, gapless playback
+            val cachedOrOfflinePath = com.example.downloads.SmartDownloadManager.getCachedAudioPath(context, track.id)
+            if (isLocalTrack(track) || !cachedOrOfflinePath.isNullOrBlank()) {
+                consecutiveAutoSkips = 0
                 usingYouTubeEmbed = false
                 YouTubeAudioBridge.stop()
-                val streamUrl = track.streamUrl.orEmpty()
+                val streamUrl = if (!cachedOrOfflinePath.isNullOrBlank()) {
+                    "file://$cachedOrOfflinePath"
+                } else {
+                    track.streamUrl.orEmpty()
+                }
                 val player = ensurePlayer(context)
                 val resolvedArtworkUri = if (LocalMediaArtworkExtractor.isLocalSource(track.artworkUrl)) {
                     LocalMediaArtworkExtractor.getOrExtractArtworkUri(context, track.artworkUrl)
@@ -399,6 +437,23 @@ object MusicPlayerController {
                 return@launch
             }
 
+            // If background pre-cache exhausted all retries and track is unavailable offline, auto-skip cleanly
+            if (com.example.downloads.SmartDownloadManager.isFailedAfterRetries(track.id) &&
+                index + 1 < _queue.value.size &&
+                consecutiveAutoSkips < 3
+            ) {
+                consecutiveAutoSkips++
+                _isBuffering.value = false
+                _autoSkipNotice.value = "Skipped \"${track.title}\" after failed downloads."
+                android.widget.Toast.makeText(
+                    context,
+                    "Skipped \"${track.title}\" — download failed",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                startPlayingIndex(context, index + 1)
+                return@launch
+            }
+
             // Online track: LOCK strictly to exact YouTube Music videoId via background embed
             val exactVideoId = when {
                 isLikelyYouTubeId(track.id) -> track.id
@@ -410,10 +465,17 @@ object MusicPlayerController {
 
             if (exactVideoId.isBlank()) {
                 _isBuffering.value = false
-                _errorMessage.value = "Could not find an exact YouTube Music match for \"${track.title}\"."
+                if (index + 1 < _queue.value.size && consecutiveAutoSkips < 3) {
+                    consecutiveAutoSkips++
+                    _autoSkipNotice.value = "Skipped \"${track.title}\" — stream unavailable."
+                    startPlayingIndex(context, index + 1)
+                } else {
+                    _errorMessage.value = "Could not find an exact YouTube Music match for \"${track.title}\"."
+                }
                 return@launch
             }
 
+            consecutiveAutoSkips = 0
             // Pause ExoPlayer if it was running a local file previously
             exoPlayer?.pause()
             exoPlayer?.stop()
@@ -596,39 +658,20 @@ object MusicPlayerController {
     }
 
     private suspend fun fetchAiLyricsFallback(track: MusicTrack): MusicLyrics? {
+        val ctx = appContext ?: return null
         return try {
             val prompt = "No official lyrics are available for \"${track.title}\" by \"${track.artist}\". " +
                 "Provide a concise, original 4-6 line summary of the song's themes, mood, and listening vibe (do NOT reproduce copyrighted lyrics)."
-            val text = kotlinx.coroutines.withTimeout(14_000L) {
-                try {
-                    val primary = Firebase.ai.generativeModel(
-                        modelName = "gemini-4-hydrogen",
-                        generationConfig = generationConfig {
-                            maxOutputTokens = 260
-                            thinkingConfig = thinkingConfig {
-                                thinkingLevel = ThinkingLevel.LOW
-                            }
-                        }
-                    )
-                    primary.generateContent(prompt).text?.trim()
-                } catch (_: Exception) {
-                    val fallback = Firebase.ai.generativeModel(
-                        modelName = "gemini-3.5-flash-lite",
-                        generationConfig = generationConfig {
-                            maxOutputTokens = 260
-                            thinkingConfig = thinkingConfig {
-                                thinkingLevel = ThinkingLevel.MINIMAL
-                            }
-                        }
-                    )
-                    fallback.generateContent(prompt).text?.trim()
-                }
-            }
-            if (!text.isNullOrBlank()) {
+            val aiRes = com.example.ai.UnifiedAiService.generateText(
+                context = ctx,
+                prompt = prompt,
+                maxOutputTokens = 260
+            )
+            if (aiRes != null && aiRes.text.isNotBlank()) {
                 MusicLyrics(
-                    plainText = text,
+                    plainText = aiRes.text,
                     syncedLines = emptyList(),
-                    sourceLabel = "AI-Generated Notes"
+                    sourceLabel = if (aiRes.usedPersonalKey) "AI Notes (Your Key)" else "AI-Generated Notes"
                 )
             } else null
         } catch (_: Exception) {

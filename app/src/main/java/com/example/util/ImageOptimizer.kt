@@ -61,6 +61,28 @@ object ImageOptimizer {
                 .replace(Regex("/t/p/(w\\d+|original)/"), "/t/p/$tmdbSize/")
         }
 
+        // 3. YouTube Music / Google artwork CDN (upgrade low-res w60/w120/w544 thumbnails to crisp HD)
+        if (trimmedUrl.contains("googleusercontent.com") || trimmedUrl.contains("yt3.ggpht.com")) {
+            val hdSize = when {
+                targetWidthPx <= 240 -> 544
+                targetWidthPx <= 540 -> 720
+                else -> 1080
+            }
+            return if (trimmedUrl.contains(Regex("=w\\d+-h\\d+"))) {
+                trimmedUrl.replace(Regex("=w\\d+-h\\d+[^/?&]*"), "=w${hdSize}-h${hdSize}-l90-rj")
+            } else if (trimmedUrl.contains(Regex("=s\\d+"))) {
+                trimmedUrl.replace(Regex("=s\\d+[^/?&]*"), "=s${hdSize}-l90-rj")
+            } else {
+                trimmedUrl
+            }
+        }
+
+        // 4. YouTube Video Thumbnails (upgrade mq/hq/sd to maxresdefault for sharp views)
+        if (trimmedUrl.contains("i.ytimg.com/vi/") && targetWidthPx >= 480) {
+            return trimmedUrl
+                .replace(Regex("/(mqdefault|hqdefault|sddefault|default)\\.jpg"), "/maxresdefault.jpg")
+        }
+
         return trimmedUrl
     }
 

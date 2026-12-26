@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Music &amp; Lyrics — DMXplay</title>
+  <meta name="theme-color" content="#050914">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./portal.css">
+</head>
+<body data-page="music">
+  <div id="page-content" hidden>
+    <div class="dmx-page-head">
+      <div>
+        <h1>Music &amp; Synced Lyrics</h1>
+        <p>Play top tracks with official music videos and live LRCLIB lyrics.</p>
+      </div>
+      <span class="dmx-source-pill" id="music-source">Loading...</span>
+    </div>
+
+    <form id="music-search-form" class="dmx-panel" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;padding:14px;">
+      <input type="search" id="music-search-input" class="dmx-input" style="flex:1;min-width:220px;" placeholder="Search songs, artists, or Afrobeats hits...">
+      <button type="submit" class="btn btn-primary">Search Music</button>
+    </form>
+
+    <section class="dmx-section" style="margin-bottom:18px;">
+      <div class="dmx-section-head">
+        <h2>Trending Artists</h2>
+      </div>
+      <div class="dmx-person-row" id="music-artists"></div>
+    </section>
+
+    <div class="dmx-chip-row-label">Genres &amp; Moods</div>
+    <div class="dmx-chips">
+      <button type="button" class="dmx-chip active" data-mq="">Top Hits</button>
+      <button type="button" class="dmx-chip" data-mq="Afrobeats 2025">Afrobeats</button>
+      <button type="button" class="dmx-chip" data-mq="Amapiano hits">Amapiano</button>
+      <button type="button" class="dmx-chip" data-mq="Afro Fusion hits">Afro-Fusion</button>
+      <button type="button" class="dmx-chip" data-mq="East Africa trending music">East Africa</button>
+      <button type="button" class="dmx-chip" data-mq="Gospel worship hits">Gospel</button>
+      <button type="button" class="dmx-chip" data-mq="Pop hits 2025">Pop</button>
+      <button type="button" class="dmx-chip" data-mq="Hip Hop trending">Hip-Hop</button>
+      <button type="button" class="dmx-chip" data-mq="R&B soul classics">R&amp;B</button>
+      <button type="button" class="dmx-chip" data-mq="UK Drill hits">UK Drill</button>
+      <button type="button" class="dmx-chip" data-mq="Highlife classics">Highlife</button>
+      <button type="button" class="dmx-chip" data-mq="Workout gym music">Workout</button>
+      <button type="button" class="dmx-chip" data-mq="Chill lo-fi vibes">Chill Vibes</button>
+      <button type="button" class="dmx-chip" data-mq="2000s throwback hits">2000s Throwback</button>
+      <button type="button" class="dmx-chip" data-mq="90s classic hits">90s Classics</button>
+    </div>
+
+    <div class="dmx-grid music" id="music-grid"></div>
+  </div>
+
+  <script src="./exoclick-ads.js"></script>
+  <script src="./portal-api.js"></script>
+  <script type="module" src="./firebase-web.js"></script>
+  <script src="./portal-ui.js"></script>
+</body>
+</html>

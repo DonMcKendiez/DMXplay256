@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
@@ -449,10 +450,10 @@ fun VishaPlayerHudOverlay(
                 modifier = Modifier.testTag("player_collapse_button")
             ) {
                 Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = if (isFullscreen) "Exit Fullscreen" else "Collapse Player",
+                    imageVector = if (isFullscreen) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = if (isFullscreen) "Exit Fullscreen" else "Back",
                     tint = Color.White,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(if (isFullscreen) 30.dp else 25.dp)
                 )
             }
 
@@ -461,53 +462,70 @@ fun VishaPlayerHudOverlay(
                     .weight(1f)
                     .padding(horizontal = 6.dp)
             ) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = if (isFullscreen) 15.5.sp else 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
+                if (isFullscreen) {
                     Text(
-                        text = subtitle,
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 11.sp,
+                        text = title,
+                        color = Color.White,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
             topExtraContent?.invoke(this)
 
-            // Rounded-border "CC" pill button
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clickable(onClick = onOpenSubtitleDrawer)
-                    .testTag("player_cc_button"),
-                contentAlignment = Alignment.Center
-            ) {
+            if (!isFullscreen) {
+                // Clean Snaptube-matched portrait top right: PiP + Overflow
+                IconButton(
+                    onClick = onPipClick,
+                    modifier = Modifier.testTag("portrait_pip_button")
+                ) {
+                    Icon(
+                        imageVector = com.example.ui.icons.SmoothIcons.Pip,
+                        contentDescription = "Picture in Picture",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            } else {
+                // Rounded-border "CC" pill button in fullscreen
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (subtitlesEnabled) Color(0xFF0EA5E9).copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.25f))
-                        .border(
-                            width = 1.4.dp,
-                            color = if (subtitlesEnabled) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.78f),
-                            shape = RoundedCornerShape(6.dp)
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onOpenSubtitleDrawer)
+                        .testTag("player_cc_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "CC",
-                        color = Color.White,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.4.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (subtitlesEnabled) Color(0xFF0EA5E9).copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.25f))
+                            .border(
+                                width = 1.4.dp,
+                                color = if (subtitlesEnabled) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.78f),
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "CC",
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp
+                        )
+                    }
                 }
             }
 
@@ -529,74 +547,80 @@ fun VishaPlayerHudOverlay(
             }
         }
 
-        // ─── CENTER PLAYBACK ROW ────────────────────────────────────────────────
-        if (!isBuffering) {
-            Row(
+        // ─── CENTER PLAYBACK ROW (Snaptube ring around Play/Pause + Prev/Next) ───
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 46.dp else 32.dp)
+        ) {
+            IconButton(
+                onClick = onSeekBackward10,
                 modifier = Modifier
-                    .align(Alignment.Center)
+                    .size(if (isFullscreen) 56.dp else 48.dp)
+                    .testTag("player_rewind_10")
+            ) {
+                Icon(
+                    imageVector = if (isFullscreen) com.example.ui.icons.SmoothIcons.Rewind else Icons.Filled.SkipPrevious,
+                    contentDescription = "Rewind 10 seconds",
+                    tint = Color.White.copy(alpha = if (isFullscreen) 1f else 0.78f),
+                    modifier = Modifier.size(if (isFullscreen) 34.dp else 30.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(if (isFullscreen) 72.dp else 68.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {}
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 46.dp else 30.dp)
+                        onClick = onTogglePlayPause
+                    )
+                    .testTag("player_play_pause_button"),
+                contentAlignment = Alignment.Center
             ) {
-                IconButton(
-                    onClick = onSeekBackward10,
-                    modifier = Modifier
-                        .size(if (isFullscreen) 56.dp else 48.dp)
-                        .testTag("player_rewind_10")
-                ) {
-                    Icon(
-                        imageVector = com.example.ui.icons.SmoothIcons.Rewind,
-                        contentDescription = "Rewind 10 seconds",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (isFullscreen) 34.dp else 28.dp)
+                if (isBuffering) {
+                    CircularProgressIndicator(
+                        color = Color(0xFF38BDF8),
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        strokeWidth = 3.5.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!isFullscreen) {
+                    // Subtle DMXplay cyan-blue progress halo ring matching Snaptube screenshot
+                    CircularProgressIndicator(
+                        progress = { 0.78f },
+                        color = Color(0xFF38BDF8).copy(alpha = 0.85f),
+                        trackColor = Color.White.copy(alpha = 0.16f),
+                        strokeWidth = 3.5.dp,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(if (isFullscreen) 64.dp else 54.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onTogglePlayPause
-                        )
-                        .testTag("player_play_pause_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SmoothRoundedPlayPauseIcon(
-                        isPlaying = isPlaying,
-                        tint = Color.White,
-                        modifier = Modifier.size(if (isFullscreen) 44.dp else 36.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onSeekForward10,
-                    modifier = Modifier
-                        .size(if (isFullscreen) 56.dp else 48.dp)
-                        .testTag("player_forward_10")
-                ) {
-                    Icon(
-                        imageVector = com.example.ui.icons.SmoothIcons.FastForward,
-                        contentDescription = "Forward 10 seconds",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (isFullscreen) 34.dp else 28.dp)
-                    )
-                }
+                SmoothRoundedPlayPauseIcon(
+                    isPlaying = isPlaying,
+                    tint = Color.White,
+                    modifier = Modifier.size(if (isFullscreen) 44.dp else 34.dp)
+                )
             }
-        } else {
-            CircularProgressIndicator(
-                color = Color(0xFF38BDF8),
-                trackColor = Color.White.copy(alpha = 0.20f),
-                strokeWidth = 3.dp,
+
+            IconButton(
+                onClick = onSeekForward10,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(46.dp)
-            )
+                    .size(if (isFullscreen) 56.dp else 48.dp)
+                    .testTag("player_forward_10")
+            ) {
+                Icon(
+                    imageVector = if (isFullscreen) com.example.ui.icons.SmoothIcons.FastForward else Icons.Filled.SkipNext,
+                    contentDescription = "Forward 10 seconds",
+                    tint = Color.White.copy(alpha = if (isFullscreen) 1f else 0.78f),
+                    modifier = Modifier.size(if (isFullscreen) 34.dp else 30.dp)
+                )
+            }
         }
 
         floatingOverlayContent?.invoke(this)
@@ -615,48 +639,49 @@ fun VishaPlayerHudOverlay(
                     indication = null,
                     onClick = {}
                 )
-                .padding(horizontal = if (isFullscreen) 20.dp else 12.dp)
-                .padding(bottom = if (isFullscreen) 10.dp else 6.dp)
+                .padding(horizontal = if (isFullscreen) 20.dp else 10.dp)
+                .padding(bottom = if (isFullscreen) 10.dp else 4.dp)
         ) {
             if (isSeeking && seekPreviewContent != null) {
                 seekPreviewContent()
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
-            // Thick pure-white rounded progress bar
             val displayMs = if (isSeeking) seekPositionMs else currentPositionMs
-            VishaThickSeekBar(
-                currentPositionMs = displayMs,
-                durationMs = durationMs,
-                onSeekPreview = onSeekPreview,
-                onSeekFinished = onSeekFinished,
-                onSeekingChanged = onSeekingChanged,
-                trackHeight = if (isFullscreen) 9.dp else 5.dp
-            )
-
-            // Timestamps neatly spaced beneath left & right ends (zero overlap)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = formatVishaTime(displayMs),
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = formatVishaTime(durationMs),
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
 
             if (isFullscreen) {
-                // Fullscreen Bottom Dock: Icon Row + Yellow Active Indicator Pill + Context Filmstrip
+                // Thick pure-white rounded progress bar in Fullscreen
+                VishaThickSeekBar(
+                    currentPositionMs = displayMs,
+                    durationMs = durationMs,
+                    onSeekPreview = onSeekPreview,
+                    onSeekFinished = onSeekFinished,
+                    onSeekingChanged = onSeekingChanged,
+                    trackHeight = 9.dp
+                )
+
+                // Timestamps neatly spaced beneath left & right ends
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = formatVishaTime(displayMs),
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = formatVishaTime(durationMs),
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                // Fullscreen Bottom Dock: Icon Row + Active Indicator Pill + Context Filmstrip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -715,7 +740,6 @@ fun VishaPlayerHudOverlay(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // Dark rounded pill with warm amber-yellow bar indicator (matching screenshot)
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -737,13 +761,12 @@ fun VishaPlayerHudOverlay(
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(
-                                        if (subtitlesEnabled) VishaAmberPill else Color.White.copy(alpha = 0.40f)
+                                        if (subtitlesEnabled) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.40f)
                                     )
                             )
                         }
                     }
 
-                    // Context-Aware Horizontal Thumbnail Filmstrip (FULLSCREEN ONLY)
                     if (filmstripItems.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(12.dp))
                         VishaFullscreenFilmstrip(
@@ -753,45 +776,46 @@ fun VishaPlayerHudOverlay(
                     }
                 }
             } else {
-                // Portrait Embed Compact Action Row (NO overlap, NO filmstrip)
+                // Portrait Single-Row Snaptube-matched Scrubber: 00:00 | cyan dot seekbar | 55:15 | Expand
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        VishaDockIconButton(
-                            icon = com.example.ui.icons.SmoothIcons.SpeedPlay,
-                            contentDescription = "Speed (${playbackSpeed}x)",
-                            onClick = onSpeedClick,
-                            iconSize = 21.dp,
-                            tint = if (playbackSpeed != 1.0f) VishaAmberPill else Color.White
-                        )
-                        VishaDockIconButton(
-                            icon = com.example.ui.icons.SmoothIcons.StackedVideos,
-                            contentDescription = "Background Audio",
-                            onClick = onToggleBackgroundAudio,
-                            iconSize = 21.dp,
-                            tint = if (isBackgroundAudio) VishaAmberPill else Color.White
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        VishaDockIconButton(
-                            icon = com.example.ui.icons.SmoothIcons.Pip,
-                            contentDescription = "Picture in Picture",
-                            onClick = onPipClick,
-                            iconSize = 20.dp
-                        )
-                        VishaDockIconButton(
-                            icon = com.example.ui.icons.SmoothIcons.Fullscreen,
-                            contentDescription = "Enter Fullscreen",
-                            onClick = onToggleRotate,
-                            iconSize = 23.dp,
-                            testTag = "portrait_fullscreen_button"
-                        )
-                    }
+                    Text(
+                        text = formatVishaTime(displayMs),
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    com.example.ui.player.VideoProgressBar(
+                        currentPositionMs = displayMs,
+                        durationMs = durationMs,
+                        onSeek = { target ->
+                            val frac = if (durationMs > 0L) (target.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                            onSeekPreview(target, frac)
+                        },
+                        onSeekFinished = onSeekFinished,
+                        onSeekingChanged = { seeking, _, _ -> onSeekingChanged(seeking) },
+                        activeColor = Color(0xFF38BDF8),
+                        inactiveColor = Color.White.copy(alpha = 0.28f),
+                        thumbColor = Color(0xFF38BDF8),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = formatVishaTime(durationMs),
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    VishaDockIconButton(
+                        icon = com.example.ui.icons.SmoothIcons.Fullscreen,
+                        contentDescription = "Enter Fullscreen",
+                        onClick = onToggleRotate,
+                        iconSize = 23.dp,
+                        testTag = "portrait_fullscreen_button"
+                    )
                 }
             }
         }

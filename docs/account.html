@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Account — DMXplay</title>
+  <meta name="theme-color" content="#050914">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./portal.css">
+</head>
+<body data-page="account">
+  <div id="page-content" hidden>
+    <div class="dmx-page-head">
+      <div>
+        <h1>Account &amp; Library</h1>
+        <p>Sign in with Google or Email to sync your favourites, watch history, and community chats.</p>
+      </div>
+      <a class="btn btn-glass btn-sm" href="./settings.html">API Settings</a>
+    </div>
+
+    <div id="acc-signed-out" class="dmx-panel" style="max-width:480px;margin-bottom:28px;">
+      <h2 style="margin:0 0 8px;">Sign In to DMXplay</h2>
+      <p style="color:var(--muted);font-size:0.88rem;margin:0 0 18px;">Use the exact same account as your DMXplay Android app.</p>
+      <button type="button" class="btn btn-primary btn-block" id="acc-google-btn" style="margin-bottom:16px;">Continue with Google</button>
+      <form id="acc-email-form">
+        <div class="dmx-field">
+          <label for="acc-in-email">Email</label>
+          <input type="email" id="acc-in-email" class="dmx-input" placeholder="you@example.com" required>
+        </div>
+        <div class="dmx-field">
+          <label for="acc-in-pass">Password</label>
+          <input type="password" id="acc-in-pass" class="dmx-input" placeholder="Minimum 6 characters" minlength="6" required>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary" id="acc-signin-btn">Sign In</button>
+          <button type="submit" class="btn btn-glass" id="acc-signup-btn">Create Account</button>
+        </div>
+      </form>
+      <p id="acc-status" style="color:var(--cyan-soft);font-size:0.84rem;margin:12px 0 0;"></p>
+    </div>
+
+    <div id="acc-signed-in" class="dmx-panel" hidden style="margin-bottom:28px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;">
+      <div>
+        <span class="dmx-source-pill" id="acc-tier" style="margin-bottom:8px;">Free Tier</span>
+        <h2 id="acc-name" style="margin:4px 0 2px;">Member</h2>
+        <div id="acc-email" style="color:var(--muted);font-size:0.88rem;"></div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="btn btn-glass btn-sm" href="./chats.html">Open Chats</a>
+        <button type="button" class="btn btn-glass btn-sm" id="acc-signout-btn">Sign Out</button>
+      </div>
+    </div>
+
+    <section class="dmx-section">
+      <div class="dmx-section-head"><h2>Saved Favourites</h2></div>
+      <div class="dmx-grid" id="acc-favorites"></div>
+    </section>
+
+    <section class="dmx-section">
+      <div class="dmx-section-head"><h2>Recently Watched</h2></div>
+      <div class="dmx-grid wide" id="acc-history"></div>
+    </section>
+  </div>
+
+  <script src="./exoclick-ads.js"></script>
+  <script src="./portal-api.js"></script>
+  <script type="module" src="./firebase-web.js"></script>
+  <script src="./portal-ui.js"></script>
+</body>
+</html>

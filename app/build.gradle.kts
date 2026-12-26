@@ -21,6 +21,18 @@ android {
     targetSdk = 36
     versionCode = 14
     versionName = "4.9"
+
+    // Resolve Start.io App ID from untracked .env or process environment (never hardcoded)
+    val envProps = Properties()
+    val envFile = rootProject.file(".env")
+    if (envFile.exists()) {
+      envFile.inputStream().use { envProps.load(it) }
+    }
+    val rawStartAppId = (envProps.getProperty("STARTAPP_APP_ID")
+      ?: System.getenv("STARTAPP_APP_ID")
+      ?: "").trim()
+    val safeStartAppId = if (rawStartAppId.equals("NOT_CONFIGURED", ignoreCase = true)) "" else rawStartAppId
+    manifestPlaceholders["STARTAPP_APP_ID"] = safeStartAppId
   }
 
   val keystorePropertiesFile = rootProject.file("key.properties")
@@ -140,6 +152,8 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation("com.google.android.gms:play-services-cast-framework:21.4.0")
   implementation("androidx.mediarouter:mediarouter:1.7.0")
-  // implementation(libs.play.services.ads) // Replaced by ExoClick kit (ExoClickManager.kt)
+  // implementation(libs.play.services.ads) // Replaced by Start.io native SDK + ExoClick kit
+  implementation("com.startapp:inapp-sdk:5.5.2")
+  implementation("androidx.biometric:biometric:1.1.0")
   implementation(libs.billing.ktx)
 }

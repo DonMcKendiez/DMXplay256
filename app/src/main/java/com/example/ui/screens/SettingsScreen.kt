@@ -45,6 +45,10 @@ fun SettingsScreen(
     onNavigateToDownloads: () -> Unit = {},
     onNavigateToManageCategories: () -> Unit = {},
     onNavigateToInbox: () -> Unit = {},
+    onNavigateToAiKey: () -> Unit = {},
+    onNavigateToDownloader: () -> Unit = {},
+    onNavigateToIncognitoVault: () -> Unit = {},
+    onKidModeChanged: (Boolean) -> Unit = {},
     showFloatingAiButton: Boolean = true,
     onToggleFloatingAiButton: (Boolean) -> Unit = {}
 ) {
@@ -717,6 +721,451 @@ fun SettingsScreen(
                                     contentDescription = "Navigate",
                                     tint = TextSecondary,
                                     modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+
+                            // Gemini AI Key & Billing Browser Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onNavigateToAiKey() }
+                                    .padding(14.dp)
+                                    .testTag("settings_ai_key_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Key,
+                                        contentDescription = "Gemini AI Key & Billing",
+                                        tint = CyanAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "Gemini AI Key & Billing",
+                                            fontSize = 15.sp,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Connect your Google API key & billing browser",
+                                            fontSize = 12.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Open AI Key & Billing",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+
+                            // DMX Downloader (Snaptube-style) Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onNavigateToDownloader() }
+                                    .padding(14.dp)
+                                    .testTag("settings_downloader_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DownloadForOffline,
+                                        contentDescription = "YouTube Downloader",
+                                        tint = RoyalBlueGlow,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "DMX Downloader",
+                                            fontSize = 15.sp,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Cobalt & yt-dlp MP3 / Video downloads",
+                                            fontSize = 12.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Open Downloader",
+                                    tint = RoyalBlueGlow,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+
+                            // Nollywood Home Shelf Preference
+                            val nollyPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
+                            var nollyMode by remember { mutableStateOf(nollyPrefs.preferNollywoodMode) }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Nollywood Home Section",
+                                    fontSize = 15.sp,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        "auto" to "Auto (Africa)",
+                                        "show" to "Always Show",
+                                        "hide" to "Hide"
+                                    ).forEach { (id, label) ->
+                                        FilterChip(
+                                            selected = nollyMode == id,
+                                            onClick = {
+                                                nollyMode = id
+                                                nollyPrefs.preferNollywoodMode = id
+                                            },
+                                            label = { Text(label, fontSize = 11.5.sp) },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+
+                            // Music Player Background Video Toggle
+                            var mvInPlayer by remember { mutableStateOf(nollyPrefs.playMusicVideoInPlayer) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Music Video in Player",
+                                        fontSize = 15.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Play full-bleed background video & 9:16 lyrics when available",
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = mvInPlayer,
+                                    onCheckedChange = { enabled ->
+                                        mvInPlayer = enabled
+                                        nollyPrefs.playMusicVideoInPlayer = enabled
+                                    },
+                                    modifier = Modifier.testTag("toggle_music_video_bg")
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+
+                            // Modes & Privacy Vault (Kid Mode + PIN/Biometric Incognito Vault)
+                            var kidModeEnabled by remember { mutableStateOf(nollyPrefs.isKidMode) }
+                            var biometricEnabled by remember { mutableStateOf(nollyPrefs.incognitoBiometricEnabled) }
+                            var autoLockEnabled by remember { mutableStateOf(nollyPrefs.incognitoAutoLockEnabled) }
+                            var showPinExitKidDialog by remember { mutableStateOf(false) }
+                            var showChangePinDialog by remember { mutableStateOf(false) }
+                            var hasPinConfigured by remember { mutableStateOf(nollyPrefs.hasIncognitoPin()) }
+
+                            if (showPinExitKidDialog) {
+                                IncognitoPinDialog(
+                                    title = "Exit Kid Mode",
+                                    subtitle = "Enter your 6-digit PIN or use biometric scan to turn off Kid Mode.",
+                                    setupMode = false,
+                                    allowBiometric = nollyPrefs.incognitoBiometricEnabled,
+                                    onVerifyPin = { nollyPrefs.verifyIncognitoPin(it) },
+                                    onPinConfirmed = {
+                                        kidModeEnabled = false
+                                        nollyPrefs.appMode = "STANDARD"
+                                        onKidModeChanged(false)
+                                        showPinExitKidDialog = false
+                                    },
+                                    onBiometricUnlocked = {
+                                        kidModeEnabled = false
+                                        nollyPrefs.appMode = "STANDARD"
+                                        onKidModeChanged(false)
+                                        showPinExitKidDialog = false
+                                    },
+                                    onDismiss = { showPinExitKidDialog = false }
+                                )
+                            }
+
+                            if (showChangePinDialog) {
+                                IncognitoPinDialog(
+                                    title = if (hasPinConfigured) "Update 6-Digit PIN" else "Create 6-Digit PIN",
+                                    subtitle = "Protects your isolated .dmxv Incognito Vault and Kid Mode exit.",
+                                    setupMode = true,
+                                    allowBiometric = false,
+                                    onPinConfirmed = { newPin ->
+                                        nollyPrefs.saveIncognitoPin(newPin)
+                                        hasPinConfigured = true
+                                        showChangePinDialog = false
+                                        Toast.makeText(context, "6-digit vault PIN saved", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDismiss = { showChangePinDialog = false }
+                                )
+                            }
+
+                            // Kid Mode row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Kid Mode",
+                                        fontSize = 15.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Filter movies & shows to family-friendly ratings only (G/PG/Kids/Animation)",
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = kidModeEnabled,
+                                    onCheckedChange = { enable ->
+                                        if (enable) {
+                                            kidModeEnabled = true
+                                            nollyPrefs.appMode = "KID"
+                                            onKidModeChanged(true)
+                                        } else if (nollyPrefs.kidModePinProtected && nollyPrefs.hasIncognitoPin()) {
+                                            showPinExitKidDialog = true
+                                        } else {
+                                            kidModeEnabled = false
+                                            nollyPrefs.appMode = "STANDARD"
+                                            onKidModeChanged(false)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("toggle_kid_mode")
+                                )
+                            }
+
+                            // Incognito Mode & Vault launcher row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .clickable { onNavigateToIncognitoVault() }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("open_incognito_vault_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(ElectricBlue.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lock,
+                                            contentDescription = "Incognito Vault",
+                                            tint = CyanAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "Incognito Mode & Private Vault (18+)",
+                                            fontSize = 14.5.sp,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Isolated AES-256 encrypted .dmxv vault unlocked by PIN or biometric",
+                                            fontSize = 11.5.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Open Incognito Vault",
+                                    tint = TextSecondary
+                                )
+                            }
+
+                            // Biometric / Face Unlock toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Biometric / Face Unlock",
+                                        fontSize = 14.5.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Allow fingerprint or face scan to unlock Incognito Mode",
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = biometricEnabled,
+                                    onCheckedChange = { enabled ->
+                                        biometricEnabled = enabled
+                                        nollyPrefs.incognitoBiometricEnabled = enabled
+                                    },
+                                    modifier = Modifier.testTag("toggle_incognito_biometric")
+                                )
+                            }
+
+                            // Auto-Lock on Leave toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Auto-Lock Vault on Exit",
+                                        fontSize = 14.5.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Lock vault and wipe temporary playback cache when leaving DMXplay",
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = autoLockEnabled,
+                                    onCheckedChange = { enabled ->
+                                        autoLockEnabled = enabled
+                                        nollyPrefs.incognitoAutoLockEnabled = enabled
+                                    },
+                                    modifier = Modifier.testTag("toggle_incognito_autolock")
+                                )
+                            }
+
+                            // Set / Change 6-digit PIN row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { showChangePinDialog = true }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("manage_incognito_pin_row"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (hasPinConfigured) "Change 6-Digit Vault PIN" else "Set 6-Digit Vault PIN",
+                                    fontSize = 14.sp,
+                                    color = CyanAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.Key,
+                                    contentDescription = "Manage vault PIN",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+
+                            // Start.io Test Mode Toggle (safe ad testing without invalid traffic)
+                            var startIoTestMode by remember {
+                                mutableStateOf(com.example.ads.StartIoAdManager.isTestModeEnabled(context))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Start.io Test Ads",
+                                        fontSize = 15.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (com.example.ads.StartIoAdManager.isConfigured()) {
+                                            "Prevents invalid traffic while testing native ads"
+                                        } else {
+                                            "Add STARTAPP_APP_ID in .env / Secrets panel to activate"
+                                        },
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = startIoTestMode,
+                                    onCheckedChange = { enabled ->
+                                        startIoTestMode = enabled
+                                        com.example.ads.StartIoAdManager.setTestMode(context, enabled)
+                                    },
+                                    modifier = Modifier.testTag("toggle_startio_test_ads")
                                 )
                             }
 

@@ -86,7 +86,8 @@ object LrcLibClient {
                     .build()
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .header("User-Agent", "DMXplay/4.9 (https://dmxplay.site)")
+                    .header("Lrclib-Client", "DMXplay/4.9 (https://dmxplay.site)")
                     .build()
                 return try {
                     client.newCall(req).execute().use { resp ->
@@ -107,7 +108,8 @@ object LrcLibClient {
 
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .header("User-Agent", "DMXplay/4.9 (https://dmxplay.site)")
+                    .header("Lrclib-Client", "DMXplay/4.9 (https://dmxplay.site)")
                     .build()
 
                 return try {
@@ -143,7 +145,8 @@ object LrcLibClient {
                     .build()
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .header("User-Agent", "DMXplay/4.9 (https://dmxplay.site)")
+                    .header("Lrclib-Client", "DMXplay/4.9 (https://dmxplay.site)")
                     .build()
                 return try {
                     client.newCall(req).execute().use { resp ->

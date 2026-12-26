@@ -1240,9 +1240,9 @@ class MovieBoxLocalRouter(private val context: Context) {
 
                         mutableMapped["cast"] = listOf(
 
-                            mapOf("name" to "Keanu Reeves", "role" to "Neo", "avatar" to "https://image.tmdb.org/t/p/w500/b9v69EMT2g7uY78MKg6Y67688v6.jpg"),
+                            mapOf("name" to "Keanu Reeves", "role" to "Neo", "avatar" to ""),
 
-                            mapOf("name" to "Carrie-Anne Moss", "role" to "Trinity", "avatar" to "https://image.tmdb.org/t/p/w500/8gRE3687bcu6797hY0A1vGZ6P6V.jpg")
+                            mapOf("name" to "Carrie-Anne Moss", "role" to "Trinity", "avatar" to "")
 
                         )
 
@@ -2600,11 +2600,7 @@ class MovieBoxLocalRouter(private val context: Context) {
 
                             "cookie" to "",
 
-                            "subtitles" to listOf(
-
-                                mapOf("lan" to "en", "lanName" to "English", "url" to "https://raw.githubusercontent.com/andreyvit/subtitle-tools/master/test.srt")
-
-                            )
+                            "subtitles" to emptyList<Map<String, String>>()
 
                         )
 

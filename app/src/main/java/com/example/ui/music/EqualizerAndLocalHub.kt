@@ -262,12 +262,14 @@ fun MusicQueueBottomSheet(onDismiss: () -> Unit) {
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            val queueCacheBadges by com.example.downloads.SmartDownloadManager.cacheBadges.collectAsState()
             LazyColumn(
                 modifier = Modifier.heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 itemsIndexed(queue, key = { idx, tr -> "${idx}_${tr.id}" }) { idx, track ->
                     val isCurrent = idx == currentIndex
+                    val isNextTwo = idx == currentIndex + 1 || idx == currentIndex + 2
                     Surface(
                         onClick = {
                             MusicPlayerController.playTrack(context, track, queue, "Queue")
@@ -293,13 +295,41 @@ fun MusicQueueBottomSheet(onDismiss: () -> Unit) {
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    track.artist,
-                                    color = TextSecondary,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        track.artist,
+                                        color = TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .clickable {
+                                                onDismiss()
+                                                MusicPlayerController.requestOpenArtist(track.artist)
+                                            }
+                                    )
+                                    val badge = queueCacheBadges[track.id]
+                                    if (badge != null) {
+                                        TrackCacheStatusPill(badge = badge)
+                                    } else if (isNextTwo) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = RoyalBlueGlow.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = "Pre-cache",
+                                                color = RoyalBlueGlow,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

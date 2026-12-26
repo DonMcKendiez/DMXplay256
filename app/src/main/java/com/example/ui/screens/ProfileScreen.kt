@@ -96,6 +96,7 @@ private fun mapFirebaseEmailError(e: Exception): String {
 fun AuthSheet(
     viewModel: MovieViewModel,
     initialRegisterMode: Boolean = false,
+    isMandatoryLanding: Boolean = false,
     onDismiss: () -> Unit,
     onOpenEncryptedInbox: (() -> Unit)? = null
 ) {
@@ -184,19 +185,23 @@ fun AuthSheet(
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Close Action
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .obsidianGlassSurface(shape = CircleShape, alpha = 0.72f, glowAccent = RoyalBlueGlow)
-                        .testTag("auth_close_button")
+            // Top Close Action (hidden on mandatory first-launch login screen)
+            if (!isMandatoryLanding) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = TextPrimary)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .obsidianGlassSurface(shape = CircleShape, alpha = 0.72f, glowAccent = RoyalBlueGlow)
+                            .testTag("auth_close_button")
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = TextPrimary)
+                    }
                 }
+            } else {
+                Spacer(modifier = Modifier.height(22.dp))
             }
 
             // Brand Emblem & New Slogan
@@ -242,6 +247,15 @@ fun AuthSheet(
                         color = CyanAccent,
                         textAlign = TextAlign.Center
                     )
+                    if (isMandatoryLanding) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Sign in with Google or Email to start streaming & syncing.",
+                            fontSize = 11.5.sp,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
 

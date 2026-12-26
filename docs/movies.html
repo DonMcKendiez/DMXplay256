@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Movies — DMXplay</title>
+  <meta name="theme-color" content="#050914">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./portal.css">
+</head>
+<body data-page="movies">
+  <div id="page-content" hidden>
+    <div class="dmx-page-head">
+      <div>
+        <h1>Movies</h1>
+        <p>Discover trending feature films, trailers, and live streams across MovieBox, TMDB, and IMDb.</p>
+      </div>
+      <span class="dmx-source-pill" id="catalog-source">Loading...</span>
+    </div>
+
+    <section class="dmx-section" style="margin-bottom:18px;">
+      <div class="dmx-section-head">
+        <h2>Trending Actors</h2>
+      </div>
+      <div class="dmx-person-row" id="movies-actors"></div>
+    </section>
+
+    <div class="dmx-chip-row-label">Genres</div>
+    <div class="dmx-chips">
+      <button type="button" class="dmx-chip active" data-genre="">Trending</button>
+      <button type="button" class="dmx-chip" data-genre="28">Action</button>
+      <button type="button" class="dmx-chip" data-genre="12">Adventure</button>
+      <button type="button" class="dmx-chip" data-genre="16">Animation</button>
+      <button type="button" class="dmx-chip" data-genre="35">Comedy</button>
+      <button type="button" class="dmx-chip" data-genre="80">Crime</button>
+      <button type="button" class="dmx-chip" data-genre="99">Documentary</button>
+      <button type="button" class="dmx-chip" data-genre="18">Drama</button>
+      <button type="button" class="dmx-chip" data-genre="10751">Family</button>
+      <button type="button" class="dmx-chip" data-genre="14">Fantasy</button>
+      <button type="button" class="dmx-chip" data-genre="36">History</button>
+      <button type="button" class="dmx-chip" data-genre="27">Horror</button>
+      <button type="button" class="dmx-chip" data-genre="9648">Mystery</button>
+      <button type="button" class="dmx-chip" data-genre="10749">Romance</button>
+      <button type="button" class="dmx-chip" data-genre="878">Sci-Fi</button>
+      <button type="button" class="dmx-chip" data-genre="53">Thriller</button>
+      <button type="button" class="dmx-chip" data-genre="10752">War</button>
+    </div>
+
+    <div class="dmx-chip-row-label">Decades</div>
+    <div class="dmx-chips">
+      <button type="button" class="dmx-chip active" data-decade="">All Years</button>
+      <button type="button" class="dmx-chip" data-decade="2020">2020s</button>
+      <button type="button" class="dmx-chip" data-decade="2010">2010s</button>
+      <button type="button" class="dmx-chip" data-decade="2000">2000s</button>
+      <button type="button" class="dmx-chip" data-decade="1990">1990s</button>
+    </div>
+
+    <div class="dmx-chip-row-label">Regional Spotlight</div>
+    <div class="dmx-chips">
+      <button type="button" class="dmx-chip active" data-region="">Global</button>
+      <button type="button" class="dmx-chip" data-region="NG">Nollywood</button>
+      <button type="button" class="dmx-chip" data-region="US">Hollywood</button>
+      <button type="button" class="dmx-chip" data-region="KR">K-Cinema</button>
+      <button type="button" class="dmx-chip" data-region="IN">Bollywood</button>
+      <button type="button" class="dmx-chip" data-region="JP">Anime</button>
+      <button type="button" class="dmx-chip" data-region="GB">UK</button>
+    </div>
+
+    <div class="dmx-chip-row-label">Moods</div>
+    <div class="dmx-chips">
+      <button type="button" class="dmx-chip active" data-mood="">Any Mood</button>
+      <button type="button" class="dmx-chip" data-mood="feel good comedy">Feel-Good</button>
+      <button type="button" class="dmx-chip" data-mood="mind bending sci fi">Mind-Bending</button>
+      <button type="button" class="dmx-chip" data-mood="epic adventure">Epic Adventure</button>
+      <button type="button" class="dmx-chip" data-mood="heartwarming drama">Heartwarming</button>
+      <button type="button" class="dmx-chip" data-mood="action thriller">Adrenaline Rush</button>
+    </div>
+
+    <div class="dmx-grid" id="catalog-grid"></div>
+  </div>
+
+  <script src="./exoclick-ads.js"></script>
+  <script src="./portal-api.js"></script>
+  <script type="module" src="./firebase-web.js"></script>
+  <script src="./portal-ui.js"></script>
+</body>
+</html>

@@ -11,9 +11,12 @@ release-key.jks
 *.keystore
 key.properties
 
-# Local configuration
+# Local configuration & secrets (never commit real keys)
 local.properties
+.env
+.env.local
 temp/
+docs/ads-config.js
 
 
 *-debug.log

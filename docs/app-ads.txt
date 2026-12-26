@@ -1,0 +1,7 @@
+# app-ads.txt template for dmxplay.site (mobile app authorized sellers)
+# Host this file at: https://dmxplay.site/app-ads.txt
+# Replace the placeholder publisher IDs with the exact lines from your Start.io dashboard.
+
+# Start.io (formerly StartApp) — copy your exact authorized seller line(s) from
+# Start.io Portal -> My Apps -> app-ads.txt
+start.io, YOUR_STARTIO_PUBLISHER_ID, DIRECT, 3440a21417d57211

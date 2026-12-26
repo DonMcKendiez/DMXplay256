@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Live TV — DMXplay</title>
+  <meta name="theme-color" content="#050914">
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./portal.css">
+</head>
+<body data-page="live-tv">
+  <div id="page-content" hidden>
+    <div class="dmx-page-head">
+      <div>
+        <h1>Live TV</h1>
+        <p id="tv-now-title">Select a live channel below to start streaming via IPTV-Org.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <select id="tv-country" class="dmx-input" style="width:auto;height:38px;" aria-label="Select country">
+          <option value="UG">Uganda (UG)</option>
+          <option value="KE">Kenya (KE)</option>
+          <option value="NG">Nigeria (NG)</option>
+          <option value="ZA">South Africa (ZA)</option>
+          <option value="US">United States (US)</option>
+          <option value="GB">United Kingdom (GB)</option>
+          <option value="IN">India (IN)</option>
+          <option value="CA">Canada (CA)</option>
+        </select>
+        <span class="dmx-source-pill" id="tv-source">Loading...</span>
+      </div>
+    </div>
+
+    <div class="dmx-stage" id="tv-stage">
+      <div style="text-align:center;color:var(--muted);padding:24px;">
+        <strong style="color:#fff;display:block;margin-bottom:6px;">Ready to watch Live TV</strong>
+        Pick any channel card below to launch its live HLS broadcast right here.
+      </div>
+    </div>
+
+    <div class="dmx-grid wide" id="tv-grid"></div>
+  </div>
+
+  <script src="./exoclick-ads.js"></script>
+  <script src="./portal-api.js"></script>
+  <script type="module" src="./firebase-web.js"></script>
+  <script src="./portal-ui.js"></script>
+</body>
+</html>

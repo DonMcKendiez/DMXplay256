@@ -16,8 +16,21 @@ const ALLOWED_ORIGINS = [
   "https://dmxplay.site",
   "http://localhost:8080",
   "http://127.0.0.1:8080",
-  "http://localhost:5173"
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:3000"
 ];
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return host.endsWith(".dmxplay.site") || host.endsWith(".github.io") || host.endsWith(".run.app") || host === "localhost" || host === "127.0.0.1";
+  } catch (_) {
+    return false;
+  }
+}
 
 const MOVIEBOX_HOSTS = [
   "https://apig.inmoviebox.com",
@@ -46,11 +59,11 @@ const PACKAGE_NAME = "com.community.oneroom";
 
 function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
-  const allowed = ALLOWED_ORIGINS.includes(origin) || origin.endsWith(".dmxplay.site") || !origin;
+  const allowed = isAllowedOrigin(origin);
   return {
     "Access-Control-Allow-Origin": allowed && origin ? origin : "https://www.dmxplay.site",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Range, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Range, Authorization, Lrclib-Client",
     "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, X-DMX-Region",
     "Vary": "Origin"
   };
@@ -566,7 +579,7 @@ export default {
           proxyMode: "zero-ram-readable-stream",
           spunRelayConfigured: Boolean(spunBase),
           movieboxApi2Configured: Boolean(api2Base),
-          providers: ["moviebox", "castle", "imdb", "ytmusic"],
+          providers: ["moviebox", "castle", "imdb", "ytmusic", "nollywood", "iptv", "lrclib"],
           endpoints: [
             "/api/region",
             "/api/moviebox/home?region=",
@@ -578,6 +591,9 @@ export default {
             "/api/imdb/suggest?q=",
             "/api/ytmusic/home?region=",
             "/api/ytmusic/search?q=&region=",
+            "/api/nollywood?q=&region=",
+            "/api/iptv/channels?region=",
+            "/api/lyrics?q=",
             "/api/proxy?url=&cookie=&referer="
           ]
         }, 200, region, 60);
@@ -784,6 +800,128 @@ export default {
           region,
           tracks
         }, 200, region, 180);
+      }
+
+      // Official Nollywood full-length YouTube movies via InnerTube
+      if (p === "/api/nollywood") {
+        const q = (url.searchParams.get("q") || "latest full Nollywood movie 2025 2026").trim();
+        const res = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+            "Origin": "https://www.youtube.com",
+            "Referer": "https://www.youtube.com/"
+          },
+          body: JSON.stringify({
+            context: { client: { clientName: "WEB", clientVersion: "2.20241120.01.00", hl: "en", gl: region } },
+            query: q,
+            params: "EgIYAg%3D%3D" // Long videos (>20 min)
+          })
+        });
+        if (!res.ok) return jsonResp(request, { ok: false, error: `YouTube HTTP ${res.status}`, items: [] }, 502, region);
+        const data = await res.json();
+        const items = [];
+        const seen = new Set();
+        const walk = (node) => {
+          if (!node || typeof node !== "object" || items.length >= 24) return;
+          if (Array.isArray(node)) { node.forEach(walk); return; }
+          const vr = node.videoRenderer;
+          if (vr && vr.videoId && /^[a-zA-Z0-9_-]{11}$/.test(vr.videoId) && !seen.has(vr.videoId)) {
+            const title = (vr.title && vr.title.runs && vr.title.runs.map((r) => r.text || "").join("")) || "";
+            const channel = (vr.ownerText && vr.ownerText.runs && vr.ownerText.runs[0] && vr.ownerText.runs[0].text) || "Nollywood";
+            const lengthText = (vr.lengthText && vr.lengthText.simpleText) || "Full Movie";
+            const viewsText = (vr.shortViewCountText && vr.shortViewCountText.simpleText) || "";
+            if (title) {
+              seen.add(vr.videoId);
+              items.push({
+                id: "yt_" + vr.videoId,
+                videoId: vr.videoId,
+                title,
+                channel,
+                duration: lengthText,
+                views: viewsText,
+                poster: `https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`,
+                backdrop: `https://i.ytimg.com/vi/${vr.videoId}/maxresdefault.jpg`,
+                watchUrl: `https://www.youtube.com/watch?v=${vr.videoId}`
+              });
+            }
+          }
+          for (const k of Object.keys(node)) {
+            if (k !== "videoRenderer") walk(node[k]);
+          }
+        };
+        walk(data);
+        return jsonResp(request, { ok: true, provider: "nollywood-youtube", region, items }, 200, region, 300);
+      }
+
+      // Live TV channels proxy from official iptv-org M3U playlists
+      if (p === "/api/iptv/channels") {
+        const cc = (url.searchParams.get("region") || region || "ug").toLowerCase().replace(/[^a-z]/g, "").slice(0, 2) || "ug";
+        const feeds = [
+          `https://iptv-org.github.io/iptv/countries/${cc}.m3u`,
+          "https://iptv-org.github.io/iptv/categories/general.m3u",
+          "https://iptv-org.github.io/iptv/categories/news.m3u",
+          "https://iptv-org.github.io/iptv/languages/eng.m3u"
+        ];
+        const channels = [];
+        const seen = new Set();
+        for (const feedUrl of feeds) {
+          if (channels.length >= 48) break;
+          try {
+            const r = await fetch(feedUrl, { headers: { "User-Agent": "DMXplay-Worker/2.0" } });
+            if (!r.ok) continue;
+            const text = await r.text();
+            let cur = null;
+            for (const raw of text.split(/\r?\n/)) {
+              const line = raw.trim();
+              if (line.startsWith("#EXTINF")) {
+                const name = line.slice(line.lastIndexOf(",") + 1).trim();
+                const logo = (line.match(/tvg-logo="([^"]*)"/) || [])[1] || "";
+                const group = (line.match(/group-title="([^"]*)"/) || [])[1] || "Live TV";
+                cur = { name, logo: logo.replace(/^http:\/\//i, "https://"), group: group.split(";")[0] || "Live TV" };
+              } else if (cur && line.startsWith("https://")) {
+                const key = cur.name.toLowerCase();
+                if (cur.name && !seen.has(key)) {
+                  seen.add(key);
+                  channels.push({
+                    id: "iptv_" + seen.size,
+                    title: cur.name,
+                    poster: cur.logo,
+                    group: cur.group,
+                    streamUrl: line,
+                    country: cc.toUpperCase()
+                  });
+                }
+                cur = null;
+                if (channels.length >= 48) break;
+              }
+            }
+          } catch (_) {}
+        }
+        return jsonResp(request, { ok: true, provider: "iptv-org", region: cc.toUpperCase(), channels }, 200, region, 600);
+      }
+
+      // Synced lyrics via LRCLIB with compliant client identification
+      if (p === "/api/lyrics") {
+        const q = (url.searchParams.get("q") || "").trim();
+        if (!q) return jsonResp(request, { ok: false, error: "Missing q" }, 400, region);
+        const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+          headers: {
+            "User-Agent": "DMXplay/4.9 (https://dmxplay.site)",
+            "Lrclib-Client": "DMXplay/4.9 (https://dmxplay.site)"
+          }
+        });
+        const text = await r.text();
+        return new Response(text, {
+          status: r.status,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "public, max-age=3600",
+            "X-DMX-Region": region,
+            ...corsHeaders(request)
+          }
+        });
       }
 
       // Zero-RAM ReadableStream pass-through proxy (mdtahseen7/MovieBox-API pattern)

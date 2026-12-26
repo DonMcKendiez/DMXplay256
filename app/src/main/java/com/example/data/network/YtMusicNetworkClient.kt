@@ -143,7 +143,8 @@ object YtMusicNetworkClient {
             ?: thumbObj?.optJSONArray("thumbnails")
             ?: return ""
         if (arr.length() == 0) return ""
-        return arr.optJSONObject(arr.length() - 1)?.optString("url", "") ?: ""
+        val raw = arr.optJSONObject(arr.length() - 1)?.optString("url", "") ?: ""
+        return com.example.util.ImageOptimizer.getOptimalUrl(raw, 1080)
     }
 
     private fun parseDurationSec(text: String): Long {

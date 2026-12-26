@@ -2375,33 +2375,11 @@
   }
   window.addEventListener("dmx-firebase-ready", connectLivePromos);
 
-  // ExoClick Web Loader (strictly populates existing .exoclick-slot nodes when Zone IDs are configured)
+  // ExoClick Web Loader (delegates to /docs/exoclick-ads.js with hybrid WebView guard & frequency cap)
   function initExoClickSlots() {
-    var cfg = window.DMX_EXOCLICK_CONFIG || {};
-    var hasValidZone = Object.keys(cfg).some(function (k) {
-      var v = String(cfg[k] || "").trim();
-      return v && v !== "NOT_CONFIGURED";
-    });
-    if (!hasValidZone) return;
-    var slots = document.querySelectorAll(".exoclick-slot[data-exo-key]");
-    if (!slots.length) return;
-    slots.forEach(function (slot) {
-      var key = slot.getAttribute("data-exo-key");
-      var zid = String(cfg[key] || "").trim();
-      if (!zid || zid === "NOT_CONFIGURED") return;
-      var ins = document.createElement("ins");
-      ins.className = "eas6a97888e2";
-      ins.setAttribute("data-zoneid", zid);
-      slot.appendChild(ins);
-    });
-    if (!document.getElementById("dmx-exoclick-provider")) {
-      var s = document.createElement("script");
-      s.id = "dmx-exoclick-provider";
-      s.async = true;
-      s.src = "https://a.magsrv.com/ad-provider.js";
-      document.head.appendChild(s);
+    if (window.DMXExoClick && typeof window.DMXExoClick.init === "function") {
+      window.DMXExoClick.init();
     }
-    (window.AdProvider = window.AdProvider || []).push({ serve: {} });
   }
 
   // Initial Render

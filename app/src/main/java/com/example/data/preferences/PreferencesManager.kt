@@ -264,6 +264,59 @@ class PreferencesManager(context: Context) {
         get() = prefs.getInt("player_next_ep_custom_minutes", 5)
         set(value) = prefs.edit().putInt("player_next_ep_custom_minutes", value).apply()
 
+    // ---- Kid Mode & Incognito Vault Preferences ----
+    var appMode: String
+        get() = prefs.getString("dmx_app_mode", "STANDARD") ?: "STANDARD"
+        set(value) = prefs.edit().putString("dmx_app_mode", value).apply()
+
+    val isKidMode: Boolean
+        get() = appMode == "KID"
+
+    var kidModePinProtected: Boolean
+        get() = prefs.getBoolean("dmx_kid_pin_protected", true)
+        set(value) = prefs.edit().putBoolean("dmx_kid_pin_protected", value).apply()
+
+    var incognitoBiometricEnabled: Boolean
+        get() = prefs.getBoolean("dmx_incognito_biometric", true)
+        set(value) = prefs.edit().putBoolean("dmx_incognito_biometric", value).apply()
+
+    var incognitoAutoLockEnabled: Boolean
+        get() = prefs.getBoolean("dmx_incognito_autolock", true)
+        set(value) = prefs.edit().putBoolean("dmx_incognito_autolock", value).apply()
+
+    fun hasIncognitoPin(): Boolean = !prefs.getString("dmx_incognito_pin_hash", null).isNullOrBlank()
+
+    fun saveIncognitoPin(pin: String) {
+        val clean = pin.trim()
+        require(clean.length == 6 && clean.all { it.isDigit() }) { "PIN must be 6 digits." }
+        val saltBytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val saltHex = saltBytes.joinToString("") { "%02x".format(it) }
+        val hashHex = hashPin(clean, saltHex)
+        prefs.edit()
+            .putString("dmx_incognito_pin_salt", saltHex)
+            .putString("dmx_incognito_pin_hash", hashHex)
+            .apply()
+    }
+
+    fun verifyIncognitoPin(pin: String): Boolean {
+        val saltHex = prefs.getString("dmx_incognito_pin_salt", null) ?: return false
+        val expectedHash = prefs.getString("dmx_incognito_pin_hash", null) ?: return false
+        return hashPin(pin.trim(), saltHex) == expectedHash
+    }
+
+    fun clearIncognitoPin() {
+        prefs.edit()
+            .remove("dmx_incognito_pin_salt")
+            .remove("dmx_incognito_pin_hash")
+            .apply()
+    }
+
+    private fun hashPin(pin: String, saltHex: String): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val bytes = md.digest("$saltHex:$pin:dmxplay_vault_v1".toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
     var activeUserId: String
         get() = prefs.getString(KEY_ACTIVE_USER_ID, GUEST_USER_ID) ?: GUEST_USER_ID
         set(value) = prefs.edit().putString(KEY_ACTIVE_USER_ID, value.ifBlank { GUEST_USER_ID }).apply()
@@ -396,4 +449,71 @@ class PreferencesManager(context: Context) {
         }
         editor.apply()
     }
+
+    /** Optional user override for Nollywood Home section: null = Auto (Africa), true = Always show, false = Hide */
+    var preferNollywoodMode: String
+        get() = prefs.getString("prefer_nollywood_mode", "auto") ?: "auto"
+        set(value) = prefs.edit().putString("prefer_nollywood_mode", value).apply()
+
+    fun isAfricanRegion(): Boolean {
+        val iso = (prefs.getString(KEY_LOCAL_ISO, "")?.takeIf { it.isNotBlank() }
+            ?: java.util.Locale.getDefault().country)
+            .uppercase(java.util.Locale.US)
+        return iso in AFRICAN_ISO_CODES
+    }
+
+    fun shouldShowNollywoodOnHome(): Boolean = when (preferNollywoodMode) {
+        "show" -> true
+        "hide" -> false
+        else -> isAfricanRegion()
+    }
+
+    var customCobaltApiUrl: String
+        get() = prefs.getString("custom_cobalt_api_url", "")?.trim().orEmpty()
+        set(value) = prefs.edit().putString("custom_cobalt_api_url", value.trim().trimEnd('/')).apply()
+
+    var customYtdlpApiUrl: String
+        get() = prefs.getString("custom_ytdlp_api_url", "")?.trim().orEmpty()
+        set(value) = prefs.edit().putString("custom_ytdlp_api_url", value.trim().trimEnd('/')).apply()
+
+    /** Plays the muted full-bleed music video behind MusicFullPlayerScreen when a YouTube ID exists. */
+    var playMusicVideoInPlayer: Boolean
+        get() = prefs.getBoolean("play_music_video_in_player", true)
+        set(value) = prefs.edit().putBoolean("play_music_video_in_player", value).apply()
+
+    /** Optional developer override for Start.io test ads mode (null = follow BuildConfig.DEBUG / env). */
+    var startIoTestModeOverride: Boolean?
+        get() = if (prefs.contains("startio_test_mode_override")) prefs.getBoolean("startio_test_mode_override", true) else null
+        set(value) {
+            if (value == null) prefs.edit().remove("startio_test_mode_override").apply()
+            else prefs.edit().putBoolean("startio_test_mode_override", value).apply()
+        }
+
+    fun isArtistSubscribed(artistName: String): Boolean {
+        val key = artistName.trim().lowercase(java.util.Locale.US)
+        return prefs.getStringSet("subscribed_artists_set", emptySet())?.contains(key) == true
+    }
+
+    fun toggleArtistSubscribed(artistName: String): Boolean {
+        val key = artistName.trim().lowercase(java.util.Locale.US)
+        val updated = (prefs.getStringSet("subscribed_artists_set", emptySet()) ?: emptySet()).toMutableSet()
+        val nowSubscribed = if (updated.contains(key)) {
+            updated.remove(key)
+            false
+        } else {
+            updated.add(key)
+            true
+        }
+        prefs.edit().putStringSet("subscribed_artists_set", updated).apply()
+        return nowSubscribed
+    }
+
+    private val AFRICAN_ISO_CODES = setOf(
+        "DZ", "AO", "BJ", "BW", "BF", "BI", "CV", "CM", "CF", "TD", "KM", "CG", "CD",
+        "CI", "DJ", "EG", "GQ", "ER", "SZ", "ET", "GA", "GM", "GH", "GN", "GW", "KE",
+        "LS", "LR", "LY", "MG", "MW", "ML", "MR", "MU", "MA", "MZ", "NA", "NE", "NG",
+        "RW", "ST", "SN", "SC", "SL", "SO", "ZA", "SS", "SD", "TZ", "TG", "TN", "UG",
+        "ZM", "ZW"
+    )
 }
+

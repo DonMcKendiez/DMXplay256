@@ -383,6 +383,17 @@ fun MovieBoxApp(viewModel: MovieViewModel) {
     }
 
     var showSplash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val launchAuthUser by remember {
+        com.google.firebase.auth.FirebaseAuth.getInstance().authStateFlow()
+    }.collectAsStateWithLifecycle(
+        initialValue = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+    )
+
+    val launchDestination = when {
+        showSplash -> "splash"
+        launchAuthUser == null -> "auth"
+        else -> "main_${launchAuthUser?.uid.orEmpty()}"
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -393,21 +404,35 @@ fun MovieBoxApp(viewModel: MovieViewModel) {
             com.example.music.YouTubeAudioBridgeHost()
 
             AnimatedContent(
-                targetState = showSplash,
+                targetState = launchDestination,
                 transitionSpec = {
                     fadeIn(animationSpec = tween(420)) with
                     fadeOut(animationSpec = tween(420))
                 },
-                label = "splash_to_main_transition"
-            ) { isSplashVisible ->
-                if (isSplashVisible) {
-                    SplashScreen(
-                        isReady = isContentReady,
-                        livePosterUrls = livePosterUrls,
-                        onFinish = { showSplash = false }
-                    )
-                } else {
-                    MainContent(viewModel)
+                label = "splash_auth_main_transition"
+            ) { dest ->
+                when {
+                    dest == "splash" -> {
+                        SplashScreen(
+                            isReady = isContentReady,
+                            livePosterUrls = livePosterUrls,
+                            onFinish = { showSplash = false }
+                        )
+                    }
+                    dest == "auth" -> {
+                        AuthSheet(
+                            viewModel = viewModel,
+                            initialRegisterMode = false,
+                            isMandatoryLanding = true,
+                            onDismiss = {}
+                        )
+                    }
+                    else -> {
+                        val uid = launchAuthUser?.uid.orEmpty()
+                        key(uid) {
+                            MainContent(viewModel)
+                        }
+                    }
                 }
             }
         }
@@ -1178,8 +1203,12 @@ fun MainContent(viewModel: MovieViewModel) {
     }
 
     // Back navigation across tabs
-    BackHandler(enabled = activeTab == "manage_categories" || activeTab == "history" || activeTab == "inbox" || activeTab == "watchlist") {
+    BackHandler(enabled = activeTab == "manage_categories" || activeTab == "history" || activeTab == "inbox" || activeTab == "watchlist" || activeTab == "ai_key_billing") {
         activeTab = "settings"
+    }
+
+    BackHandler(enabled = activeTab == "yt_downloader") {
+        activeTab = "home"
     }
 
     BackHandler(enabled = activeTab == "download" && !isForceUpdateActive) {
@@ -1223,6 +1252,7 @@ fun MainContent(viewModel: MovieViewModel) {
 
     val navPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
     var showFloatingAiButton by remember { mutableStateOf(navPrefs.showFloatingAiButton) }
+    var isKidModeActive by remember { mutableStateOf(navPrefs.isKidMode) }
 
     val musicViewModel: com.example.ui.viewmodel.MusicViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     var showGlobalMusicFullPlayer by remember { mutableStateOf(false) }
@@ -1235,6 +1265,24 @@ fun MainContent(viewModel: MovieViewModel) {
     val isMusicBuffering by com.example.music.MusicPlayerController.isBuffering.collectAsState()
     val musicPositionMs by com.example.music.MusicPlayerController.positionMs.collectAsState()
     val musicDurationMs by com.example.music.MusicPlayerController.durationMs.collectAsState()
+    val requestedArtistName by com.example.music.MusicPlayerController.requestedArtist.collectAsState()
+    val autoSkipNotice by com.example.music.MusicPlayerController.autoSkipNotice.collectAsState()
+
+    LaunchedEffect(Unit) {
+        com.example.ai.UnifiedAiService.initialize(context)
+    }
+
+    LaunchedEffect(chatAuthUser?.uid) {
+        if (!chatAuthUser?.uid.isNullOrBlank()) {
+            com.example.ai.UnifiedAiService.resetBannerForNewSignup(context)
+        }
+    }
+
+    LaunchedEffect(autoSkipNotice) {
+        val msg = autoSkipNotice ?: return@LaunchedEffect
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        com.example.music.MusicPlayerController.clearAutoSkipNotice()
+    }
 
     val musicUserPlaylists by musicViewModel.userPlaylists.collectAsState()
     val musicAllPlaylistTracks by musicViewModel.allPlaylistTracks.collectAsState()
@@ -1285,7 +1333,8 @@ fun MainContent(viewModel: MovieViewModel) {
             !viewModel.showSubscriptionScreen &&
             activeTab != "ai" &&
             activeTab != "inbox" &&
-            activeTab != "chats"
+            activeTab != "chats" &&
+            activeTab != "incognito_vault"
 
         Row(modifier = Modifier.fillMaxSize()) {
             // PrimeVision-inspired dark-sapphire sidebar for tablets & wide displays
@@ -1330,7 +1379,10 @@ fun MainContent(viewModel: MovieViewModel) {
                             onNavigateToWhatsNew = { activeTab = "whats_new" },
                             onNavigateToGenres = { activeTab = "genres" },
                             onNavigateToNotifications = { activeTab = "notifications" },
-                            onNavigateToStats = { activeTab = "stats" }
+                            onNavigateToStats = { activeTab = "stats" },
+                            onNavigateToDownloader = { activeTab = "yt_downloader" },
+                            onNavigateToAiKey = { activeTab = "ai_key_billing" },
+                            isKidMode = isKidModeActive
                         )
                         "playlists" -> com.example.ui.screens.hubs.PlaylistsHubScreen(
                             viewModel = viewModel,
@@ -1390,7 +1442,8 @@ fun MainContent(viewModel: MovieViewModel) {
                             onOpenMusicQuery = { _ ->
                                 openMusicMode()
                             },
-                            onBack = { activeTab = "home" }
+                            onBack = { activeTab = "home" },
+                            onOpenAiKeyPage = { activeTab = "ai_key_billing" }
                         )
                         "livetv" -> LiveTvScreen(viewModel)
                         "watchlist" -> WatchlistScreen(
@@ -1398,6 +1451,13 @@ fun MainContent(viewModel: MovieViewModel) {
                             onBack = { activeTab = "settings" }
                         )
                         "download" -> DownloadScreen(viewModel)
+                        "yt_downloader" -> YtDownloaderScreen(
+                            onOpenOfflineDownloads = { activeTab = "download" },
+                            onPlayOfflineVideo = { file -> viewModel.playingDownloadedFile = file }
+                        )
+                        "ai_key_billing" -> AiKeyBillingScreen(
+                            onBack = { activeTab = "settings" }
+                        )
                         "inbox" -> EncryptedInboxScreen(
                             onBack = { activeTab = "settings" }
                         )
@@ -1480,11 +1540,18 @@ fun MainContent(viewModel: MovieViewModel) {
                             onNavigateToDownloads = { activeTab = "download" },
                             onNavigateToManageCategories = { activeTab = "manage_categories" },
                             onNavigateToInbox = { activeTab = "inbox" },
+                            onNavigateToAiKey = { activeTab = "ai_key_billing" },
+                            onNavigateToDownloader = { activeTab = "yt_downloader" },
+                            onNavigateToIncognitoVault = { activeTab = "incognito_vault" },
+                            onKidModeChanged = { enabled -> isKidModeActive = enabled },
                             showFloatingAiButton = showFloatingAiButton,
                             onToggleFloatingAiButton = { enabled ->
                                 showFloatingAiButton = enabled
                                 navPrefs.showFloatingAiButton = enabled
                             }
+                        )
+                        "incognito_vault" -> IncognitoVaultScreen(
+                            onBack = { activeTab = "settings" }
                         )
                         "manage_categories" -> ManageCategoriesScreen(
                             viewModel,
@@ -1494,6 +1561,40 @@ fun MainContent(viewModel: MovieViewModel) {
                             viewModel,
                             onBack = { activeTab = "settings" }
                         )
+                    }
+                }
+
+                // Compact Kid Mode indicator pill when family-friendly filtering is enabled
+                if (isKidModeActive && activeTab != "incognito_vault") {
+                    Surface(
+                        color = Color(0xFF065F46).copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(top = 8.dp, end = 14.dp)
+                            .testTag("kid_mode_active_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ChildCare,
+                                contentDescription = "Kid Mode active",
+                                tint = Color(0xFFA7F3D0),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "KID MODE",
+                                color = Color(0xFFECFDF5),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp
+                            )
+                        }
                     }
                 }
 
@@ -1528,6 +1629,9 @@ fun MainContent(viewModel: MovieViewModel) {
                                     modifier = Modifier.testTag("global_music_mini_player")
                                 )
                             }
+                            com.example.ads.StartIoBannerView(
+                                isPremium = viewModel.isPremiumUnlocked
+                            )
                             FloatingPillBottomBar(
                                 activeTab = activeTab,
                                 isForceUpdateActive = isForceUpdateActive,
@@ -1684,6 +1788,31 @@ fun MainContent(viewModel: MovieViewModel) {
                     }
                 }
             )
+        }
+
+        // Global Spotify-style Artist Profile overlay (reachable from every music player & Artists tab)
+        AnimatedVisibility(
+            visible = !requestedArtistName.isNullOrBlank(),
+            enter = slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(260)) + fadeIn(tween(180)),
+            exit = slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(240)) + fadeOut(tween(160))
+        ) {
+            val artist = requestedArtistName
+            if (!artist.isNullOrBlank()) {
+                com.example.ui.music.ArtistProfileScreen(
+                    artistName = artist,
+                    onBack = { com.example.music.MusicPlayerController.clearRequestedArtist() },
+                    onAddToPlaylist = { globalTrackForPlaylistSheet = it },
+                    onOpenPlaylist = { pl ->
+                        com.example.music.MusicPlayerController.clearRequestedArtist()
+                        musicViewModel.openPlaylist(pl)
+                        activeTab = "music"
+                    },
+                    onOpenAiKeyPage = {
+                        com.example.music.MusicPlayerController.clearRequestedArtist()
+                        activeTab = "ai_key_billing"
+                    }
+                )
+            }
         }
 
         globalTrackForPlaylistSheet?.let { tr ->
@@ -2114,6 +2243,7 @@ private fun FloatingPillBottomBar(
                 NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
                 NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
                 NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
+                NavTabItem("yt_downloader", "Download", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
                 NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
             )
         }
@@ -2136,6 +2266,7 @@ private fun FloatingPillBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
@@ -2200,6 +2331,8 @@ private fun TabletSidebarRail(
                 NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
                 NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
                 NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
+                NavTabItem("yt_downloader", "Downloader", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
+                NavTabItem("ai_key_billing", "AI Key & Billing", Icons.Filled.Key, Icons.Outlined.Key, "nav_ai_key_billing"),
                 NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
                 NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
             )

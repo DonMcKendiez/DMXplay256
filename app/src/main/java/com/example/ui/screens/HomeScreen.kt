@@ -80,7 +80,10 @@ fun HomeScreen(
     onNavigateToWhatsNew: () -> Unit = {},
     onNavigateToGenres: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
-    onNavigateToStats: () -> Unit = {}
+    onNavigateToStats: () -> Unit = {},
+    onNavigateToDownloader: () -> Unit = {},
+    onNavigateToAiKey: () -> Unit = {},
+    isKidMode: Boolean = false
 ) {
     val trending by viewModel.trendingMovies.collectAsState()
     val categoryMovies by viewModel.categoryMovies.collectAsState()
@@ -95,8 +98,8 @@ fun HomeScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
-    val validSections = remember(categorySections) {
-        categorySections.filter { sec ->
+    val validSections = remember(categorySections, isKidMode) {
+        val base = categorySections.filter { sec ->
             sec.items.isNotEmpty() &&
             !sec.type.contains("BANNER", ignoreCase = true) &&
             !sec.title.contains("Banner", ignoreCase = true) &&
@@ -116,6 +119,7 @@ fun HomeScreen(
             !sec.type.contains("ACTOR", ignoreCase = true) &&
             !sec.type.contains("STAR", ignoreCase = true)
         }
+        com.example.ui.components.KidModeFilter.filterSections(base, isKidMode)
     }
 
     val bannerMovies = remember(categorySections, categoryMovies, validSections) {
@@ -132,7 +136,7 @@ fun HomeScreen(
             !b.name.contains("Join", ignoreCase = true)
         } ?: emptyList()
 
-        if (filteredBannerItems.isNotEmpty()) {
+        val rawBanners = if (filteredBannerItems.isNotEmpty()) {
             filteredBannerItems
         } else if (categoryMovies.isNotEmpty()) {
             categoryMovies.take(5)
@@ -141,6 +145,7 @@ fun HomeScreen(
         } else {
             emptyList()
         }
+        com.example.ui.components.KidModeFilter.filterMovies(rawBanners, isKidMode)
     }
 
     if (selectedCatalogSection != null) {
@@ -419,7 +424,128 @@ fun HomeScreen(
                     item { HomeHubShortcutPill("Scheduled", "home_scheduled_button", onNavigateToScheduled) }
                     item { HomeHubShortcutPill("What's New", "home_whats_new_button", onNavigateToWhatsNew) }
                     item { HomeHubShortcutPill("Genres", "home_genres_button", onNavigateToGenres) }
+                    item { HomeHubShortcutPill("Downloader", "home_downloader_button", onNavigateToDownloader) }
+                    item { HomeHubShortcutPill("AI Key", "home_ai_key_button", onNavigateToAiKey) }
                     item { HomeHubShortcutPill("My Stats", "home_stats_button", onNavigateToStats) }
+                }
+            }
+
+            // Optional notification banner inviting users to attach their personal Gemini API key
+            item(key = "home_ai_key_banner") {
+                AiKeySetupBanner(
+                    onOpenKeyPage = onNavigateToAiKey,
+                    onDismiss = { com.example.ai.UnifiedAiService.dismissBanner(homeContext) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            // Official Nollywood YouTube Cinema Shelf (auto-shown in African regions or when preferred)
+            item(key = "home_nollywood_shelf") {
+                NollywoodHomeShelf(
+                    onWatchEpisode = { ep ->
+                        val subject = MovieSubject(
+                            id = "nolly_${ep.videoId}",
+                            name = ep.rawTitle,
+                            poster = ep.fallbackThumbnailUrl,
+                            backdrop = ep.highResThumbnailUrl,
+                            description = ep.channelName,
+                            isTvShow = false,
+                            trailerUrl = ep.watchUrl
+                        )
+                        viewModel.openTrailerPlayer(subject, ep.watchUrl)
+                    },
+                    onOpenAiKeyPage = onNavigateToAiKey
+                )
+            }
+
+            // Trending Actors circular portrait rail (enriched with live cast avatars when loaded)
+            item(key = "home_trending_actors_row") {
+                val trendingActors = remember(trending, categorySections) {
+                    val liveAvatars = linkedMapOf<String, String>()
+                    val allMovies = trending + categorySections.flatMap { it.items }
+                    allMovies.forEach { m ->
+                        m.cast.forEach { c ->
+                            if (c.name.isNotBlank() && c.avatar.isNotBlank() && !liveAvatars.containsKey(c.name.lowercase())) {
+                                liveAvatars[c.name.lowercase()] = c.avatar
+                            }
+                        }
+                    }
+                    com.example.ui.components.DiscoveryCatalog.TRENDING_ACTORS.map { person ->
+                        val live = liveAvatars[person.name.lowercase()].orEmpty()
+                        if (live.isNotBlank()) person.copy(imageUrl = live) else person
+                    }
+                }
+                com.example.ui.components.TrendingPeopleRow(
+                    title = "Trending Actors",
+                    items = trendingActors,
+                    isMusic = false,
+                    testTagPrefix = "trending_actor",
+                    onSelectPerson = { actor ->
+                        viewModel.searchMovies(actor.name, immediate = true)
+                        onNavigateToSearch()
+                    }
+                )
+            }
+
+            // Expanded discovery chip rails (All Genres, Moods, Decades, Regional)
+            item(key = "home_expanded_discovery_rails") {
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    com.example.ui.components.DiscoveryFilterRail(
+                        title = if (isKidMode) "Kid-Safe Genres" else "Browse All Genres",
+                        chips = com.example.ui.components.KidModeFilter.movieGenres(isKidMode),
+                        testTagPrefix = "home_genre_chip",
+                        onSelectChip = { genre ->
+                            viewModel.searchMovies(genre, immediate = true)
+                            onNavigateToSearch()
+                        }
+                    )
+                    com.example.ui.components.DiscoveryFilterRail(
+                        title = "Moods & Vibes",
+                        chips = com.example.ui.components.KidModeFilter.moods(isKidMode),
+                        testTagPrefix = "home_mood_chip",
+                        onSelectChip = { mood ->
+                            val q = when (mood) {
+                                "Feel-Good" -> "comedy family"
+                                "Weekend Binge" -> "top series"
+                                "Mind-Bending" -> "sci-fi mystery"
+                                "Adrenaline Rush" -> "action"
+                                "Heartwarming" -> "family drama"
+                                "Epic Adventure" -> "adventure fantasy"
+                                "Laugh Out Loud" -> "comedy"
+                                "Late Night Chill" -> "romance drama"
+                                "Bedtime Stories" -> "animation kids"
+                                "Science & Wonder" -> "documentary family"
+                                else -> mood
+                            }
+                            viewModel.searchMovies(q, immediate = true)
+                            onNavigateToSearch()
+                        }
+                    )
+                    com.example.ui.components.DiscoveryFilterRail(
+                        title = "By Decade",
+                        chips = com.example.ui.components.DiscoveryCatalog.DECADE_CHIPS,
+                        testTagPrefix = "home_decade_chip",
+                        onSelectChip = { decade ->
+                            val q = when (decade) {
+                                "2020s" -> "2024"
+                                "2010s" -> "2016"
+                                "2000s" -> "2006"
+                                "1990s" -> "1997"
+                                else -> "classic"
+                            }
+                            viewModel.searchMovies(q, immediate = true)
+                            onNavigateToSearch()
+                        }
+                    )
+                    com.example.ui.components.DiscoveryFilterRail(
+                        title = "Regional Spotlight",
+                        chips = com.example.ui.components.DiscoveryCatalog.REGIONAL_CHIPS,
+                        testTagPrefix = "home_region_chip",
+                        onSelectChip = { region ->
+                            viewModel.searchMovies(region, immediate = true)
+                            onNavigateToSearch()
+                        }
+                    )
                 }
             }
 

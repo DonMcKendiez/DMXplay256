@@ -1,0 +1,12 @@
+# ads.txt template for dmxplay.site (web authorized sellers)
+# Host this file at: https://dmxplay.site/ads.txt
+#
+# Note: ExoClick does NOT display an auto-generated ads.txt page under
+# Sites & Zones -> Sites, and standard ExoClick direct tags work using only
+# your Zone IDs (no Site ID is used here).
+#
+# If you want to add ExoClick to ads.txt for programmatic buyers, request your
+# exact Publisher/Account ID and official ads.txt line from your ExoClick
+# Account Manager or support ticket, then uncomment and replace below:
+#
+# exoclick.com, YOUR_EXOCLICK_PUBLISHER_ID, DIRECT

@@ -94,6 +94,13 @@ sealed interface MusicSuggestState {
 
 class GeminiDiscoveryViewModel : ViewModel() {
 
+    private var appContext: android.content.Context? = null
+
+    fun attachContext(context: android.content.Context) {
+        appContext = context.applicationContext
+        UnifiedAiService.initialize(context.applicationContext)
+    }
+
     private val chatSystemInstruction = content {
         text(
             "You are DMXplay's cinema and music guide. Recommend movies, series, anime, " +
@@ -222,7 +229,24 @@ class GeminiDiscoveryViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val reply = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+                val ctx = appContext
+                val personalReply = if (ctx != null && UnifiedAiService.getUserApiKey(ctx).isNotBlank()) {
+                    val convo = buildString {
+                        chatHistory.takeLast(8).forEach { c ->
+                            append(if (c.role == "user") "User: " else "Assistant: ")
+                            appendLine(c.parts.joinToString("") { (it as? com.google.firebase.ai.type.TextPart)?.text.orEmpty() })
+                        }
+                        append("User: ").append(trimmed)
+                    }
+                    UnifiedAiService.generateText(
+                        context = ctx,
+                        prompt = convo,
+                        systemInstruction = "You are DMXplay's cinema and music guide. Recommend movies, series, anime, and soundtracks concisely and helpfully. Avoid major plot spoilers unless asked. Format lists cleanly with bullet points and release years.",
+                        maxOutputTokens = 768
+                    )?.text
+                } else null
+
+                val reply = personalReply ?: runWithFallback(primaryTextModel, fallbackTextModel) { model ->
                     val chat = model.startChat(history = chatHistory.toList())
                     val sb = StringBuilder()
                     chat.sendMessageStream(trimmed).collect { chunk ->
@@ -283,7 +307,11 @@ class GeminiDiscoveryViewModel : ViewModel() {
         _guideState.value = AiTextState.Loading
         viewModelScope.launch {
             try {
-                val result = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+                val ctx = appContext
+                val personalGuide = if (ctx != null && UnifiedAiService.getUserApiKey(ctx).isNotBlank()) {
+                    UnifiedAiService.generateText(context = ctx, prompt = prompt, maxOutputTokens = 768)?.text
+                } else null
+                val result = personalGuide ?: runWithFallback(primaryTextModel, fallbackTextModel) { model ->
                     val sb = StringBuilder()
                     model.generateContentStream(prompt).collect { chunk ->
                         val delta = chunk.text
@@ -323,7 +351,16 @@ class GeminiDiscoveryViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val jsonText = runWithFallback(primaryMoodModel, fallbackMoodModel) { model ->
+                val ctx = appContext
+                val personalJson = if (ctx != null && UnifiedAiService.getUserApiKey(ctx).isNotBlank()) {
+                    UnifiedAiService.generateText(
+                        context = ctx,
+                        prompt = "$prompt Return JSON object with key \"items\" containing array of {title, year, type, reason}.",
+                        maxOutputTokens = 2048,
+                        jsonMode = true
+                    )?.text
+                } else null
+                val jsonText = personalJson ?: runWithFallback(primaryMoodModel, fallbackMoodModel) { model ->
                     val sb = StringBuilder()
                     model.generateContentStream(prompt).collect { chunk ->
                         sb.append(chunk.text.orEmpty())
@@ -378,7 +415,16 @@ class GeminiDiscoveryViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val jsonText = runWithFallback(primaryPlaylistModel, fallbackPlaylistModel) { model ->
+                val ctx = appContext
+                val personalJson = if (ctx != null && UnifiedAiService.getUserApiKey(ctx).isNotBlank()) {
+                    UnifiedAiService.generateText(
+                        context = ctx,
+                        prompt = "$prompt Return JSON object with keys playlistName, moodSummary, tracks (array of {title, artist, reason}).",
+                        maxOutputTokens = 2048,
+                        jsonMode = true
+                    )?.text
+                } else null
+                val jsonText = personalJson ?: runWithFallback(primaryPlaylistModel, fallbackPlaylistModel) { model ->
                     val sb = StringBuilder()
                     model.generateContentStream(prompt).collect { chunk ->
                         sb.append(chunk.text.orEmpty())

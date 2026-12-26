@@ -11,8 +11,11 @@ import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -62,6 +65,7 @@ import com.example.music.LocalMediaArtworkExtractor
 import com.example.music.LocalMediaScanner
 import com.example.music.MusicPlayerController
 import com.example.music.RepeatMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -105,11 +109,29 @@ fun MusicFullPlayerScreen(
     var showEqSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
+    var showFormatPicker by remember { mutableStateOf(false) }
     var isDownloadingAudio by remember { mutableStateOf(false) }
     var isOpeningMv by remember { mutableStateOf(false) }
     val playerScope = rememberCoroutineScope()
+    val cacheBadges by com.example.downloads.SmartDownloadManager.cacheBadges.collectAsState()
+    val currentCacheBadge = cacheBadges[current.id]
+    val playerPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
+    val showBgVideo = remember(current.id) {
+        playerPrefs.playMusicVideoInPlayer && MusicPlayerController.isLikelyYouTubeId(current.id)
+    }
+    var showFullLyrics916 by remember(current.id) { mutableStateOf(false) }
+    var interactionTick by remember(current.id) { mutableIntStateOf(0) }
 
-    // Resolve artwork directly from local file metadata or remote stream provider URL
+    // Auto-transition to 9:16 full-screen lyrics after 6 idle seconds while playing
+    LaunchedEffect(current.id, isPlaying, interactionTick, showEqSheet, showQueueSheet, showLyricsSheet, showFormatPicker, menuExpanded) {
+        if (!isPlaying || showEqSheet || showQueueSheet || showLyricsSheet || showFormatPicker || menuExpanded) {
+            return@LaunchedEffect
+        }
+        delay(6000L)
+        showFullLyrics916 = true
+    }
+
+    // Resolve artwork directly from local file metadata or high-resolution remote stream provider URL
     var localArtPath by remember(current.streamUrl) { mutableStateOf<String?>(null) }
     LaunchedEffect(current.streamUrl) {
         localArtPath = if (!current.streamUrl.isNullOrBlank()) {
@@ -119,7 +141,7 @@ fun MusicFullPlayerScreen(
     val artworkModel: Any? = remember(current.artworkUrl, localArtPath) {
         when {
             !localArtPath.isNullOrBlank() && File(localArtPath!!).exists() -> File(localArtPath!!)
-            current.artworkUrl.isNotBlank() -> current.artworkUrl
+            current.artworkUrl.isNotBlank() -> com.example.util.ImageOptimizer.getOptimalUrl(current.artworkUrl, 1080)
             else -> null
         }
     }
@@ -159,80 +181,159 @@ fun MusicFullPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor)
+            .pointerInput(current.id) {
+                detectTapGestures(onTap = {
+                    interactionTick++
+                    if (showFullLyrics916) showFullLyrics916 = false
+                })
+            }
     ) {
         val artworkHeight = (maxHeight * 0.48f).coerceIn(260.dp, 460.dp)
 
-        // Full-bleed edge-to-edge top artwork seamlessly dissolving into dynamic backdrop
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(artworkHeight)
-                .align(Alignment.TopCenter)
-        ) {
-            if (artworkModel != null) {
-                AsyncImage(
-                    model = artworkModel,
-                    contentDescription = current.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(bgDeepColor, bgColor))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = controlTint.copy(alpha = 0.35f),
-                        modifier = Modifier.size(96.dp)
-                    )
-                }
-            }
-            // Subtle top status-bar readability fade + silky bottom melt into dynamic backdrop
+        // Full-bleed TikTok-style background music video when enabled & track has YouTube ID
+        if (showBgVideo) {
+            FullBleedMusicVideoBackground(
+                videoId = current.id,
+                isPlaying = isPlaying,
+                positionMs = positionMs,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Smooth atmospheric gradient so controls stay legible over moving video frames
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to Color.Black.copy(alpha = 0.22f),
-                                0.20f to Color.Transparent,
-                                0.62f to Color.Transparent,
-                                0.88f to bgColor.copy(alpha = 0.86f),
-                                1.0f to bgColor
+                                0.0f to Color.Black.copy(alpha = 0.42f),
+                                0.38f to Color.Transparent,
+                                0.65f to Color(0xFF050B16).copy(alpha = 0.62f),
+                                1.0f to bgColor.copy(alpha = 0.90f)
                             )
                         )
                     )
             )
-        }
-
-        // Subtle floating dismiss chevron at top-left so full-bleed art remains uncluttered
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Start
-        ) {
-            IconButton(
-                onClick = onCollapse,
-                modifier = Modifier.testTag("music_player_collapse")
+        } else {
+            // Full-bleed edge-to-edge top artwork seamlessly dissolving into dynamic backdrop
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(artworkHeight)
+                    .align(Alignment.TopCenter)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = "Collapse Player",
-                    tint = Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier.size(30.dp)
+                if (artworkModel != null) {
+                    AsyncImage(
+                        model = artworkModel,
+                        contentDescription = current.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.verticalGradient(listOf(bgDeepColor, bgColor))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = controlTint.copy(alpha = 0.35f),
+                            modifier = Modifier.size(96.dp)
+                        )
+                    }
+                }
+                // Subtle top status-bar readability fade + silky bottom melt into dynamic backdrop
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black.copy(alpha = 0.22f),
+                                    0.20f to Color.Transparent,
+                                    0.62f to Color.Transparent,
+                                    0.88f to bgColor.copy(alpha = 0.86f),
+                                    1.0f to bgColor
+                                )
+                            )
+                        )
                 )
             }
         }
 
+        // Full-screen 9:16 animated synced lyrics overlay (auto-activates after 6s idle or via top-right toggle)
+        AnimatedVisibility(
+            visible = showFullLyrics916,
+            enter = fadeIn(tween(420)),
+            exit = fadeOut(tween(260))
+        ) {
+            FullScreenLyrics916Overlay(
+                track = current,
+                lyrics = lyrics,
+                positionMs = positionMs,
+                syncOffsetMs = syncOffsetMs,
+                onSeekTo = { target ->
+                    interactionTick++
+                    MusicPlayerController.seekTo(target)
+                },
+                onTapRevealControls = {
+                    interactionTick++
+                    showFullLyrics916 = false
+                }
+            )
+        }
+
+        // Subtle floating dismiss chevron + 9:16 lyrics trigger
+        AnimatedVisibility(
+            visible = !showFullLyrics916,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(280)),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(
+                    onClick = onCollapse,
+                    modifier = Modifier.testTag("music_player_collapse")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = "Collapse Player",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        interactionTick++
+                        showFullLyrics916 = true
+                    },
+                    modifier = Modifier.testTag("music_expand_916_lyrics")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lyrics,
+                        contentDescription = "Full-screen 9:16 lyrics",
+                        tint = Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
         // Lower Content Stack (Title/MV/Like/Menu -> Seekbar -> Rounded Controls -> EQ/Lyric/Queue)
+        AnimatedVisibility(
+            visible = !showFullLyrics916,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(340)),
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -257,15 +358,36 @@ fun MusicFullPlayerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = current.artist,
-                        color = subtitleTint,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                onCollapse()
+                                MusicPlayerController.requestOpenArtist(current.artist)
+                            }
+                            .testTag("music_artist_link"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = current.artist,
+                            color = subtitleTint,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = "Open artist page",
+                            tint = subtitleTint.copy(alpha = 0.8f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TrackCacheStatusPill(badge = currentCacheBadge)
+                    }
 
                     Spacer(modifier = Modifier.width(8.dp))
 
@@ -318,6 +440,20 @@ fun MusicFullPlayerScreen(
                         }
                     }
 
+                    // Inline Download MP3 / Music Video button
+                    IconButton(
+                        onClick = { showFormatPicker = true },
+                        modifier = Modifier.testTag("music_download_button")
+                    ) {
+                        val isSaved = currentCacheBadge?.state == com.example.downloads.TrackCacheState.SAVED_OFFLINE
+                        Icon(
+                            imageVector = if (isSaved) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                            contentDescription = "Download MP3 or Music Video",
+                            tint = if (isSaved) Color(0xFF10B981) else Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+
                     // Heart / Like button (coral red when active)
                     IconButton(
                         onClick = { MusicPlayerController.toggleLike(context, current, isLiked) },
@@ -360,21 +496,20 @@ fun MusicFullPlayerScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Download MP3 (Offline)", color = Color.White) },
+                                text = { Text("Go to Artist", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Filled.Person, null, tint = titleTint) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onCollapse()
+                                    MusicPlayerController.requestOpenArtist(current.artist)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Download MP3 / Music Video", color = Color.White) },
                                 leadingIcon = { Icon(Icons.Filled.Download, null, tint = titleTint) },
                                 onClick = {
                                     menuExpanded = false
-                                    val directUrl = current.streamUrl
-                                    if (directUrl.isNullOrBlank()) {
-                                        Toast.makeText(context, "Stream is still resolving. Try again.", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        com.example.downloads.AutoResumeDownloadManager.enqueueAudioDownload(
-                                            context = context,
-                                            track = current,
-                                            streamUrl = directUrl
-                                        )
-                                        Toast.makeText(context, "Saving ${current.title} to Music/DMXplay…", Toast.LENGTH_SHORT).show()
-                                    }
+                                    showFormatPicker = true
                                 }
                             )
                             DropdownMenuItem(
@@ -619,6 +754,7 @@ fun MusicFullPlayerScreen(
                 }
             }
         }
+        }
 
         if (showEqSheet) {
             EqualizerBottomSheet(onDismiss = { showEqSheet = false })
@@ -643,6 +779,26 @@ fun MusicFullPlayerScreen(
                     isLyricsLoading = isLyricsLoading
                 )
             }
+        }
+
+        if (showFormatPicker) {
+            com.example.ui.screens.MediaFormatPickerSheet(
+                title = current.title,
+                subtitle = current.artist,
+                thumbnailUrl = current.artworkUrl,
+                onSelectFormat = { fmt ->
+                    com.example.downloads.SmartDownloadManager.enqueueDownload(
+                        context = context,
+                        videoId = current.id,
+                        title = current.title,
+                        subtitle = current.artist,
+                        thumbnailUrl = current.artworkUrl,
+                        format = fmt
+                    )
+                    Toast.makeText(context, "Queued ${current.title} (${fmt.label})", Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { showFormatPicker = false }
+            )
         }
     }
 }
