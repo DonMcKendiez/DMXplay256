@@ -47,6 +47,7 @@ class PreferencesManager(context: Context) {
         const val REQUIRED_REWARD_ADS = 3
         const val GUEST_USER_ID = "guest"
         const val KEY_ACTIVE_USER_ID = "active_user_id"
+        const val KEY_GUEST_MODE_ACCEPTED = "guest_mode_accepted"
         const val KEY_REWARD_ADS_WATCHED = "reward_ads_watched"
         const val KEY_PAID_PREMIUM_EXPIRES_AT = "paid_premium_expires_at"
         const val KEY_PAID_PREMIUM_PLAN_ID = "paid_premium_plan_id"
@@ -320,6 +321,10 @@ class PreferencesManager(context: Context) {
     var activeUserId: String
         get() = prefs.getString(KEY_ACTIVE_USER_ID, GUEST_USER_ID) ?: GUEST_USER_ID
         set(value) = prefs.edit().putString(KEY_ACTIVE_USER_ID, value.ifBlank { GUEST_USER_ID }).apply()
+
+    var guestModeAccepted: Boolean
+        get() = prefs.getBoolean(KEY_GUEST_MODE_ACCEPTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_GUEST_MODE_ACCEPTED, value).apply()
 
     var lastWhatsAppPromptTimestamp: Long
         get() = prefs.getLong(KEY_LAST_WHATSAPP_PROMPT_TS, 0L)

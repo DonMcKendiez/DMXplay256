@@ -137,9 +137,16 @@ fun downloadVideo(
             ?: safeTitle
         val safeShowPrefix = safeShowName.replace(Regex("[^a-zA-Z0-9.-]"), "_")
 
-        val moviesDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-        val anyFilmDir = java.io.File(moviesDir, "DMXplay")
-        val showDir = java.io.File(anyFilmDir, safeShowPrefix)
+        val pubMoviesDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
+        val appMoviesDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES) ?: context.filesDir
+        val canWritePublic = try {
+            val testBase = java.io.File(pubMoviesDir, "DMXplay")
+            (testBase.exists() || testBase.mkdirs()) && testBase.canWrite()
+        } catch (_: Throwable) {
+            false
+        }
+        val baseDir = if (canWritePublic) java.io.File(pubMoviesDir, "DMXplay") else java.io.File(appMoviesDir, "DMXplay")
+        val showDir = java.io.File(baseDir, safeShowPrefix)
         if (!showDir.exists()) showDir.mkdirs()
         val epDir = java.io.File(showDir, safeTitle)
         if (!epDir.exists()) epDir.mkdirs()
@@ -272,6 +279,19 @@ fun downloadVideo(
 
         val request = android.app.DownloadManager.Request(android.net.Uri.parse(url))
         val fileName = "$safeTitle.mp4"
+        val resolvedHeaders = com.example.data.network.StreamReliabilityHelper.buildStreamRequestHeaders(
+            streamUrl = url,
+            rawCookie = "",
+            isAniFam = com.example.data.network.StreamReliabilityHelper.isAniFamStreamUrl(url),
+            isCastle = url.contains("fcxmb", ignoreCase = true) || url.contains("hwnou", ignoreCase = true),
+            fallbackAttempt = 0
+        )
+        request.addRequestHeader("User-Agent", resolvedHeaders.userAgent)
+        resolvedHeaders.requestHeaders.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) request.addRequestHeader(k, v)
+        }
+        request.setAllowedOverMetered(true)
+        request.setAllowedOverRoaming(true)
         request.setTitle(title)
         request.setDescription("Downloading...")
         request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -286,8 +306,12 @@ fun downloadVideo(
             val destFile = java.io.File(java.io.File(sdRoot, "DMXplay/$safeShowPrefix/$safeTitle"), fileName)
             destFile.parentFile?.mkdirs()
             request.setDestinationUri(android.net.Uri.fromFile(destFile))
-        } else {
+        } else if (canWritePublic) {
             request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_MOVIES, "DMXplay/$safeShowPrefix/$safeTitle/$fileName")
+        } else {
+            val appDest = java.io.File(epDir, fileName)
+            appDest.parentFile?.mkdirs()
+            request.setDestinationUri(android.net.Uri.fromFile(appDest))
         }
         val enqueuedId = manager.enqueue(request)
         if (showToast) {
@@ -648,9 +672,13 @@ fun toggleDownloadPauseResume(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DownloadScreen(viewModel: MovieViewModel) {
+fun DownloadScreen(
+    viewModel: MovieViewModel,
+    initialTab: Int = 0
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    var activeDownloadTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
     var hasPermission by remember { 
         mutableStateOf(
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R || 
@@ -718,19 +746,24 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                 }
 
                 val candidateDirs = buildList {
+                    add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "DMXplay"))
                     add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "DMXplay"))
+                    context.getExternalFilesDirs(android.os.Environment.DIRECTORY_DOWNLOADS)?.forEach { extDir ->
+                        if (extDir != null) add(java.io.File(extDir, "DMXplay"))
+                    }
                     context.getExternalFilesDirs(android.os.Environment.DIRECTORY_MOVIES)?.forEach { extDir ->
                         if (extDir != null) add(java.io.File(extDir, "DMXplay"))
                     }
                     add(java.io.File(context.filesDir, "DMXplay"))
                     add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Genga World"))
                 }.distinctBy { it.absolutePath }
+                val supportedVideoExts = setOf("mp4", "mkv", "webm")
                 val scanned = candidateDirs
                     .filter { it.exists() && it.isDirectory }
                     .flatMap { dir ->
                         dir.walkTopDown()
                             .maxDepth(4)
-                            .filter { it.isFile && it.extension.equals("mp4", ignoreCase = true) }
+                            .filter { it.isFile && it.extension.lowercase() in supportedVideoExts }
                             .toList()
                     }
                     .distinctBy { it.absolutePath }
@@ -762,73 +795,132 @@ fun DownloadScreen(viewModel: MovieViewModel) {
             .fillMaxSize()
             .background(ObsidianDark)
     ) {
-        if (!isScanLoaded && downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = CinematicRed, modifier = Modifier.size(36.dp))
-            }
-        } else if (downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Download,
-                    contentDescription = "Downloads",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(64.dp)
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = if (hasPermission) "No Downloads Yet" else "Storage Permission Required",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Downloaded movies & MP3 music will appear here.",
-                    color = TextSecondary,
-                    fontSize = 14.sp
-                )
-            }
-        } else {
-            Column(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .displayCutoutPadding()
+        ) {
+            // Unified Single Downloads Page Header + Tab Switcher
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "My Downloads",
-                            color = TextPrimary,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Auto-resumes on launch & reconnect",
-                            color = CyanAccent,
-                            fontSize = 12.sp
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Downloads",
+                        color = TextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = if (activeDownloadTab == 0) "Offline library · auto-resumes on reconnect" else "Paste link or search MP3 & MP4",
+                        color = CyanAccent,
+                        fontSize = 12.sp
+                    )
+                }
+                if (activeDownloadTab == 0) {
                     TextButton(
                         onClick = {
                             com.example.downloads.AutoResumeDownloadManager.resumePendingDownloads(context, "Manual resume")
                         },
                         modifier = Modifier.testTag("downloads_resume_all_btn")
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Refresh, contentDescription = "Resume All", tint = CyanAccent, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Resume All", color = CyanAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("Resume", color = CyanAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 10.dp)
+                    .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(50))
+                    .border(1.dp, BorderGlow.copy(alpha = 0.35f), RoundedCornerShape(50))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("Offline Library", "Link Downloader").forEachIndexed { idx, label ->
+                    val selected = activeDownloadTab == idx
+                    Surface(
+                        onClick = { activeDownloadTab = idx },
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) ElectricBlue else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag(if (idx == 0) "downloads_tab_library" else "downloads_tab_downloader")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else TextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeDownloadTab == 1) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    YtDownloaderScreen(
+                        onOpenOfflineDownloads = { activeDownloadTab = 0 },
+                        onPlayOfflineVideo = { file -> viewModel.playingDownloadedFile = file },
+                        embedded = true
+                    )
+                }
+            } else if (!isScanLoaded && downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = CinematicRed, modifier = Modifier.size(36.dp))
+                }
+            } else if (downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = "Downloads",
+                        tint = CyanAccent.copy(alpha = 0.7f),
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (hasPermission) "No Downloads Yet" else "Storage Permission Required",
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Movies, episodes & MP3 music saved for offline viewing appear here.",
+                        color = TextSecondary,
+                        fontSize = 13.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Button(
+                        onClick = { activeDownloadTab = 1 },
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Filled.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Link Downloader", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (!autoResumeNotice.isNullOrBlank()) {
                     Surface(
                         color = ElectricBlue.copy(alpha = 0.16f),
@@ -1466,6 +1558,7 @@ fun DownloadScreen(viewModel: MovieViewModel) {
                     }
                 }
             }
+        }
         }
         
         if (playerPickerFile != null) {

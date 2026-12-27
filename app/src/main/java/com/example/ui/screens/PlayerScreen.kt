@@ -690,7 +690,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 if (url.isBlank()) return
                 val cause = error.cause
                 val httpCode = (cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
-                val isRecoverableError = httpCode == 403 || httpCode == 401 || httpCode == 404 || httpCode == 410 ||
+                val isRecoverableError = httpCode == 400 || httpCode == 403 || httpCode == 401 || httpCode == 404 || httpCode == 410 || httpCode == 416 || httpCode == 429 || httpCode == 451 ||
                     (httpCode != null && httpCode >= 500) ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                     error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
@@ -717,7 +717,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
                 val errLabel = httpCode?.let { "HTTP $it" } ?: error.errorCodeName
                 // 2. Retry with alternate header/User-Agent profile (bypassing cache)
-                if (latestHeaderRetryAttempt < 2) {
+                if (latestHeaderRetryAttempt < 3) {
                     val nextAttempt = latestHeaderRetryAttempt + 1
                     android.util.Log.w("PlayerScreen", "Stream $errLabel; retrying with header profile #$nextAttempt")
                     viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
@@ -758,11 +758,23 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                     failedStreamUrls.clear()
                                     headerRetryAttempt = 0
                                 } else {
-                                    Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                                    val ytFallback = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(url)
+                                        ?: com.example.util.ReleaseStateHelper.extractYouTubeVideoId(subject.trailerUrl)
+                                    if (ytFallback != null) {
+                                        viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
+                                    } else {
+                                        Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         } else {
-                            Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                            val ytFallback = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(url)
+                                ?: com.example.util.ReleaseStateHelper.extractYouTubeVideoId(subject.trailerUrl)
+                            if (ytFallback != null) {
+                                viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
+                            } else {
+                                Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 } else if (!hasTriedSecondaryFailover) {
@@ -773,11 +785,23 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             failedStreamUrls.clear()
                             headerRetryAttempt = 0
                         } else {
-                            Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                            val ytFallback = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(url)
+                                ?: com.example.util.ReleaseStateHelper.extractYouTubeVideoId(subject.trailerUrl)
+                            if (ytFallback != null) {
+                                viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
+                            } else {
+                                Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 } else {
-                    Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                    val ytFallback = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(url)
+                        ?: com.example.util.ReleaseStateHelper.extractYouTubeVideoId(subject.trailerUrl)
+                    if (ytFallback != null) {
+                        viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
+                    } else {
+                        Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
 
@@ -1325,113 +1349,79 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     .height(playerHeight)
             }
         ) {
-            val youtubeTrailerId = remember(viewModel.isTrailerMode, viewModel.activeTrailerUrl) {
+            val youtubeTrailerId = remember(viewModel.isTrailerMode, viewModel.activeTrailerUrl, streamUrl) {
                 if (viewModel.isTrailerMode) {
                     com.example.util.ReleaseStateHelper.extractYouTubeVideoId(viewModel.activeTrailerUrl)
-                } else null
+                } else {
+                    com.example.util.ReleaseStateHelper.extractYouTubeVideoId(streamUrl)
+                }
             }
 
             if (youtubeTrailerId != null) {
-                val embedUrl = remember(youtubeTrailerId) {
-                    com.example.util.ReleaseStateHelper.buildPrivacyEnhancedEmbedUrl(youtubeTrailerId)
+                val badgeLabel = remember(subject.id, viewModel.isTrailerMode) {
+                    when {
+                        subject.id.startsWith("nolly_") -> "NOLLYWOOD"
+                        subject.id.startsWith("ytmv_") -> "MUSIC VIDEO"
+                        viewModel.isTrailerMode -> "TRAILER"
+                        else -> "YOUTUBE HD"
+                    }
                 }
-                AndroidView(
-                    factory = { ctx ->
-                        android.webkit.WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.mediaPlaybackRequiresUserGesture = false
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
-                            webChromeClient = android.webkit.WebChromeClient()
-                            webViewClient = android.webkit.WebViewClient()
-                            setBackgroundColor(android.graphics.Color.BLACK)
-                            loadUrl(embedUrl)
+                com.example.ui.components.UnifiedYouTubePlayer(
+                    initialVideoId = youtubeTrailerId,
+                    title = subject.name,
+                    subtitle = subject.description.ifBlank { subject.genres.firstOrNull().orEmpty() },
+                    thumbnailUrl = subject.backdrop ?: subject.poster,
+                    badgeLabel = badgeLabel,
+                    isFullscreen = isFullscreen,
+                    onBack = {
+                        val activity = context as? android.app.Activity
+                        if (isFullscreen) {
+                            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                        } else {
+                            viewModel.clearTrailerMode()
+                            viewModel.playInfo = null
+                            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
                         }
                     },
-                    update = { webView ->
-                        if (webView.url != embedUrl) webView.loadUrl(embedUrl)
+                    onToggleFullscreen = {
+                        val activity = context as? android.app.Activity
+                        if (activity != null) {
+                            if (isFullscreen) {
+                                activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                            } else {
+                                activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            }
+                        }
                     },
-                    onRelease = { webView ->
-                        webView.stopLoading()
-                        webView.loadUrl("about:blank")
-                        webView.destroy()
+                    onSwitchToAudioOnly = { vid, vidTitle, vidSub, vidThumb, posMs ->
+                        val track = com.example.data.model.MusicTrack(
+                            id = vid,
+                            source = com.example.data.model.MusicSource.YTMUSIC,
+                            title = vidTitle,
+                            artist = vidSub.ifBlank { "DMXplay Audio" },
+                            artworkUrl = vidThumb
+                        )
+                        com.example.music.MusicPlayerController.playTrack(
+                            context = context,
+                            track = track,
+                            queueList = listOf(track),
+                            fromLabel = "Background Audio"
+                        )
+                        if (posMs > 1000L) {
+                            com.example.music.MusicPlayerController.seekTo(posMs)
+                        }
+                        viewModel.clearTrailerMode()
+                        viewModel.playInfo = null
+                        Toast.makeText(context, "Playing audio in background", Toast.LENGTH_SHORT).show()
+                    },
+                    onVideoIdReplaced = { newId ->
+                        viewModel.replaceActiveTrailerUrl("https://www.youtube.com/watch?v=$newId")
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-                // Minimal non-blocking top bar so YouTube native controls remain clickable
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val activity = context as? android.app.Activity
-                                if (isFullscreen) {
-                                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
-                                } else {
-                                    viewModel.clearTrailerMode()
-                                    viewModel.playInfo = null
-                                    activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
-                                }
-                            },
-                            modifier = Modifier
-                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                                .testTag("trailer_back_button")
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = Color.White
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.Black.copy(alpha = 0.65f),
-                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.7f))
-                        ) {
-                            Text(
-                                text = "TRAILER",
-                                color = CyanAccent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            val activity = context as? android.app.Activity
-                            if (activity != null) {
-                                if (isFullscreen) {
-                                    activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                    activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
-                                } else {
-                                    activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                            .testTag("trailer_fullscreen_button")
-                    ) {
-                        Icon(
-                            if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                            contentDescription = "Toggle Fullscreen",
-                            tint = Color.White
-                        )
-                    }
-                }
             } else if (streamUrl.isNotEmpty()) {
                 AndroidView(
                     factory = { ctx ->

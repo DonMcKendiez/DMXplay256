@@ -611,3 +611,76 @@ test("promos allow public read while restricting create, update, and delete to v
   await assertSucceeds(adminDb.collection("promos").doc("p1").update({ active: false, updatedAt: new Date(Date.now() - 500) }));
   await assertSucceeds(adminDb.collection("promos").doc("p1").delete());
 });
+
+test("likes, followedChannels, rewards wallet, and contentLikes enforce strict ownership and bounded deltas", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 1000);
+
+  // User likes: owner-only
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("likes").doc("nolly_abc").set({
+      contentId: "nolly_abc",
+      title: "Royal Heir",
+      channelName: "Uche Nancy TV",
+      contentType: "nollywood",
+      createdAt: past,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("likes").doc("nolly_abc").get()
+  );
+
+  // Followed channels: owner-only
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("followedChannels").doc("ch_uche_nancy_tv").set({
+      channelId: "ch_uche_nancy_tv",
+      channelName: "Uche Nancy TV",
+      source: "youtube",
+      createdAt: past,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("followedChannels").doc("ch_uche_nancy_tv").set({
+      channelId: "ch_uche_nancy_tv",
+      channelName: "Uche Nancy TV",
+      source: "youtube",
+      createdAt: past,
+    })
+  );
+
+  // Rewards wallet: owner-only & bounded
+  const validWallet = {
+    points: 4,
+    checkInStreak: 2,
+    lastCheckInDate: "2026-12-27",
+    watchMinutesToday: 30,
+    watchDate: "2026-12-27",
+    claimedMilestones: [30],
+    adRewardsToday: 1,
+    premiumBonusUntilMs: 0,
+    redeemedCodes: ["DMXFREE"],
+    updatedAt: past,
+  };
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("rewards").doc("wallet").set(validWallet)
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("rewards").doc("wallet").get()
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("rewards").doc("wallet").set({ ...validWallet, checkInStreak: 99 })
+  );
+
+  // contentLikes: create at 1, update by +/-1 only
+  await assertSucceeds(
+    aliceDb.collection("contentLikes").doc("nolly_abc").set({ count: 1, title: "Royal Heir", updatedAt: past })
+  );
+  await assertSucceeds(
+    bobDb.collection("contentLikes").doc("nolly_abc").update({ count: 2, updatedAt: past })
+  );
+  await assertFails(
+    bobDb.collection("contentLikes").doc("nolly_abc").update({ count: 999, updatedAt: past })
+  );
+});
+

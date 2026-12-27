@@ -267,7 +267,11 @@
 
     document.body.appendChild(backdrop);
 
-    function close() { destroyHls(); backdrop.remove(); }
+    function close() {
+      destroyHls();
+      if (window.DMXYouTubePlayer && window.DMXYouTubePlayer.destroyActive) window.DMXYouTubePlayer.destroyActive();
+      backdrop.remove();
+    }
     backdrop.querySelector(".dmx-modal-close").addEventListener("click", close);
     backdrop.addEventListener("click", function (e) { if (e.target === backdrop) close(); });
 
@@ -283,7 +287,27 @@
     if (!backdrop.parentNode) return;
 
     if (stream.kind === "youtube") {
-      stage.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(stream.videoId) + '?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="' + esc(item.title) + '"></iframe>';
+      var mountYt = function () {
+        if (window.DMXYouTubePlayer && typeof window.DMXYouTubePlayer.mount === "function") {
+          window.DMXYouTubePlayer.mount(stage, {
+            videoId: stream.videoId,
+            title: item.title,
+            subtitle: item.artist || item.source || "YouTube",
+            poster: item.backdrop || item.poster || "",
+            badge: item.type === "nollywood" ? "NOLLYWOOD" : (item.type === "music" ? "MUSIC VIDEO" : (stream.isTrailer ? "TRAILER" : "YOUTUBE HD"))
+          });
+        } else {
+          stage.innerHTML = '<iframe referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(stream.videoId) + '?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=' + encodeURIComponent(window.location.origin) + '" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="' + esc(item.title) + '"></iframe>';
+        }
+      };
+      if (window.DMXYouTubePlayer) mountYt();
+      else {
+        var ys = document.createElement("script");
+        ys.src = "./yt-player.js";
+        ys.onload = mountYt;
+        ys.onerror = mountYt;
+        document.head.appendChild(ys);
+      }
     } else if (stream.kind === "hls" || stream.kind === "mp4") {
       stage.innerHTML = '<video id="dmx-modal-video" controls playsinline></video>';
       var v = stage.querySelector("#dmx-modal-video");

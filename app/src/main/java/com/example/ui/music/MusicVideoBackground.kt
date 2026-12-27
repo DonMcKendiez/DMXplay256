@@ -72,6 +72,7 @@ fun FullBleedMusicVideoBackground(
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+          <meta name="referrer" content="strict-origin-when-cross-origin">
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body {
@@ -123,7 +124,8 @@ fun FullBleedMusicVideoBackground(
                   modestbranding: 1,
                   loop: 1,
                   playlist: '$safeId',
-                  enablejsapi: 1
+                  enablejsapi: 1,
+                  origin: 'https://dmxplay.site'
                 },
                 events: {
                   onReady: function(ev) {

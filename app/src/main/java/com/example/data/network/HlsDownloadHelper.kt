@@ -264,7 +264,7 @@ object HlsDownloadHelper {
         isCastle: Boolean,
         preferredAttempt: Int = 0
     ): Triple<String, String, Int> {
-        val attemptOrder = listOf(preferredAttempt, 0, 1, 2).distinct()
+        val attemptOrder = listOf(preferredAttempt, 0, 1, 2, 3).distinct()
         var lastError: Exception? = null
         val callClient = client.newBuilder()
             .callTimeout(25, TimeUnit.SECONDS)
@@ -287,7 +287,7 @@ object HlsDownloadHelper {
                         }
                     } else {
                         lastError = Exception("HTTP ${resp.code} fetching playlist")
-                        if (resp.code !in listOf(401, 403, 404, 429, 500, 502, 503, 504)) {
+                        if (resp.code !in listOf(400, 401, 403, 404, 410, 429, 500, 502, 503, 504)) {
                             throw lastError!!
                         }
                     }

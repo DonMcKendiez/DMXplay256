@@ -204,7 +204,8 @@ private fun FormatOptionGrid(
 fun YtDownloaderScreen(
     onOpenOfflineDownloads: () -> Unit = {},
     onPlayOfflineVideo: (File) -> Unit = {},
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -296,57 +297,80 @@ fun YtDownloaderScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .then(if (embedded) Modifier else Modifier.statusBarsPadding())
         ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, "Back", tint = TextPrimary)
-                    }
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
+            if (embedded) {
+                Row(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent)))
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "DMX Downloader",
-                        color = TextPrimary,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
                     Text(
                         text = if (hasExtractor) "Cobalt + yt-dlp Ready" else "Configure API Endpoints",
                         color = if (hasExtractor) CyanAccent else AccentAmber,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    IconButton(
+                        onClick = { showEndpointsDialog = true },
+                        modifier = Modifier.testTag("downloader_endpoints_button")
+                    ) {
+                        Icon(Icons.Filled.Tune, "Downloader API Settings", tint = CyanAccent)
+                    }
                 }
-                IconButton(
-                    onClick = { showEndpointsDialog = true },
-                    modifier = Modifier.testTag("downloader_endpoints_button")
+            } else {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Tune, "Downloader API Settings", tint = CyanAccent)
-                }
-                IconButton(onClick = onOpenOfflineDownloads) {
-                    Icon(Icons.Filled.FolderOpen, "Offline Library", tint = TextPrimary)
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Filled.ArrowBack, "Back", tint = TextPrimary)
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent)))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "DMX Downloader",
+                            color = TextPrimary,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (hasExtractor) "Cobalt + yt-dlp Ready" else "Configure API Endpoints",
+                            color = if (hasExtractor) CyanAccent else AccentAmber,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    IconButton(
+                        onClick = { showEndpointsDialog = true },
+                        modifier = Modifier.testTag("downloader_endpoints_button")
+                    ) {
+                        Icon(Icons.Filled.Tune, "Downloader API Settings", tint = CyanAccent)
+                    }
+                    IconButton(onClick = onOpenOfflineDownloads) {
+                        Icon(Icons.Filled.FolderOpen, "Offline Library", tint = TextPrimary)
+                    }
                 }
             }
 
@@ -739,6 +763,8 @@ fun YtDownloaderScreen(
     if (showEndpointsDialog) {
         var cobaltText by remember { mutableStateOf(prefs.customCobaltApiUrl) }
         var ytdlpText by remember { mutableStateOf(prefs.customYtdlpApiUrl) }
+        var isTesting by remember { mutableStateOf(false) }
+        var testStatus by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showEndpointsDialog = false },
             containerColor = SapphireElevated,
@@ -754,7 +780,7 @@ fun YtDownloaderScreen(
                     )
                     OutlinedTextField(
                         value = cobaltText,
-                        onValueChange = { cobaltText = it },
+                        onValueChange = { cobaltText = it; testStatus = null },
                         label = { Text("Cobalt API URL (Primary)") },
                         placeholder = { Text("https://cobalt.yourdomain.com") },
                         singleLine = true,
@@ -762,12 +788,46 @@ fun YtDownloaderScreen(
                     )
                     OutlinedTextField(
                         value = ytdlpText,
-                        onValueChange = { ytdlpText = it },
+                        onValueChange = { ytdlpText = it; testStatus = null },
                         label = { Text("yt-dlp API URL (Fallback)") },
                         placeholder = { Text("https://ytdlp.yourdomain.com") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedButton(
+                        enabled = !isTesting && (cobaltText.isNotBlank() || ytdlpText.isNotBlank()),
+                        onClick = {
+                            scope.launch {
+                                isTesting = true
+                                val parts = mutableListOf<String>()
+                                if (cobaltText.isNotBlank()) {
+                                    val (_, msg) = YouTubeMediaExtractor.testExtractorEndpoint(cobaltText)
+                                    parts.add("Cobalt: $msg")
+                                }
+                                if (ytdlpText.isNotBlank()) {
+                                    val (_, msg) = YouTubeMediaExtractor.testExtractorEndpoint(ytdlpText)
+                                    parts.add("yt-dlp: $msg")
+                                }
+                                testStatus = parts.joinToString("\n")
+                                isTesting = false
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        if (isTesting) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CyanAccent)
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(if (isTesting) "Testing…" else "Test Connection", color = CyanAccent)
+                    }
+                    if (!testStatus.isNullOrBlank()) {
+                        Text(
+                            text = testStatus ?: "",
+                            color = TextPrimary,
+                            fontSize = 11.5.sp
+                        )
+                    }
                 }
             },
             confirmButton = {

@@ -256,6 +256,13 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         activeTrailerUrl = null
     }
 
+    fun replaceActiveTrailerUrl(newUrl: String) {
+        val cleanUrl = newUrl.trim()
+        if (cleanUrl.isNotEmpty() && isTrailerMode) {
+            activeTrailerUrl = cleanUrl
+        }
+    }
+
     var mediaDurationMs: Long
         get() = playerViewModel.mediaDurationMs
         set(value) { playerViewModel.mediaDurationMs = value }
@@ -1478,6 +1485,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     ): Pair<List<MovieSubject>, List<com.example.data.model.RankingCategory>> =
         homeViewModel.getRankingListWithCategoriesForSection(section, categoryTypeOverride)
     suspend fun getAniFamBrowseForSection(section: CategorySection, page: Int = 1): List<MovieSubject> = homeViewModel.getAniFamBrowseForSection(section, page)
+    suspend fun searchCatalogDirect(query: String, page: Int = 1): List<MovieSubject> = homeViewModel.searchCatalogDirect(query, page)
 
     val searchPage: Int get() = homeViewModel.searchPage
     val isSearchLoadingMore: Boolean get() = homeViewModel.isSearchLoadingMore
@@ -1780,11 +1788,14 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                     epNum,
                     resourceId = selectedResource?.resourceId
                 )
-                if (resolvedPlayInfo.streamList.isNotEmpty()) {
+                val usableStreams = resolvedPlayInfo.streamList.filter {
+                    com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url)
+                }
+                if (usableStreams.isNotEmpty()) {
                     playbackProgressMs = resumePosMs.coerceAtLeast(0L)
-                    val refreshedStream = selectStreamByPreference(resolvedPlayInfo.streamList, defaultStreamQuality)
+                    val refreshedStream = selectStreamByPreference(usableStreams, defaultStreamQuality)
                     selectedStream = refreshedStream
-                    playInfo = resolvedPlayInfo
+                    playInfo = resolvedPlayInfo.copy(streamList = usableStreams)
                     isPlaying = true
                     onResult(true)
                 } else {

@@ -216,11 +216,16 @@ object StreamReliabilityHelper {
                 finalUa = if (isMovieBoxCdn) "ExoPlayerLib/2.19.1" else chromeUa
                 val uri = try { Uri.parse(streamUrl) } catch (_: Exception) { null }
                 val selfOrigin = if (uri?.scheme != null && uri.authority != null) "${uri.scheme}://${uri.authority}" else null
-                finalReferer = if (isMovieBoxCdn) "https://api6.aoneroom.com/" else (customReferer ?: defaultReferer ?: selfOrigin?.let { "$it/" })
-                finalOrigin = if (isMovieBoxCdn) "https://api6.aoneroom.com" else (customOrigin ?: defaultOrigin ?: selfOrigin)
+                finalReferer = if (isMovieBoxCdn) "https://moviebox.ph/" else (customReferer ?: defaultReferer ?: selfOrigin?.let { "$it/" })
+                finalOrigin = if (isMovieBoxCdn) "https://moviebox.ph" else (customOrigin ?: defaultOrigin ?: selfOrigin)
             }
             2 -> {
-                finalUa = chromeUa
+                finalUa = if (isMovieBoxCdn) chromeUa else "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                finalReferer = if (isMovieBoxCdn) "https://api6.aoneroom.com/" else null
+                finalOrigin = if (isMovieBoxCdn) "https://api6.aoneroom.com" else null
+            }
+            3 -> {
+                finalUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
                 finalReferer = null
                 finalOrigin = null
             }
@@ -231,6 +236,8 @@ object StreamReliabilityHelper {
             }
         }
 
+        headers["Accept"] = "*/*"
+        headers["Accept-Language"] = "en-US,en;q=0.9"
         if (!finalReferer.isNullOrBlank()) headers["Referer"] = finalReferer
         if (!finalOrigin.isNullOrBlank()) headers["Origin"] = finalOrigin
         // Signed URLs carrying sign= often fail with 403 if unrelated cookies are injected,
@@ -241,7 +248,7 @@ object StreamReliabilityHelper {
                 c.contains("CloudFront-Signature", ignoreCase = true) ||
                 c.contains("CloudFront-Key-Pair-Id", ignoreCase = true)
         }
-        if (actualCookies.isNotEmpty() && (hasSignedPolicyCookie || !(hasUrlSign && fallbackAttempt == 0))) {
+        if (actualCookies.isNotEmpty() && (hasSignedPolicyCookie || (fallbackAttempt < 3 && !(hasUrlSign && fallbackAttempt == 0)))) {
             headers["Cookie"] = actualCookies.joinToString("; ")
         }
         return ResolvedStreamHeaders(userAgent = finalUa, requestHeaders = headers)
@@ -287,6 +294,8 @@ object StreamReliabilityHelper {
         val cleanQuery = subjectTitle
             .replace(Regex("""\s*\([^)]*\)\s*"""), " ")
             .replace(Regex("""\s*\[[^]]*]\s*"""), " ")
+            .replace(Regex("""(?i)\s*[-:]\s*(season|part|vol(?:ume)?|hindi|dubbed|subbed|hd|cam|4k).*$"""), "")
+            .replace(Regex("""\s+"""), " ")
             .trim()
         val normTarget = normalizeTitle(cleanQuery)
         if (cleanQuery.isBlank() || normTarget.isBlank()) return@withContext null
@@ -460,6 +469,19 @@ private class OkHttpStreamDataSource(
             closeConnectionQuietly()
             throw HttpDataSource.InvalidResponseCodeException(
                 code, resp.message, null, headersMap, dataSpec, bodyBytes
+            )
+        }
+
+        val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
+        val isPlaylist = url.lowercase().contains(".m3u8") ||
+            contentType.contains("mpegurl") ||
+            contentType.contains("dash+xml") ||
+            url.lowercase().contains(".mpd")
+        if (!isPlaylist && (contentType.contains("text/html") || contentType.contains("application/json") || contentType.contains("text/xml"))) {
+            val preview = try { resp.body?.bytes() ?: ByteArray(0) } catch (_: Exception) { ByteArray(0) }
+            closeConnectionQuietly()
+            throw HttpDataSource.InvalidResponseCodeException(
+                403, "Unexpected non-media response ($contentType)", null, headersMap, dataSpec, preview
             )
         }
 

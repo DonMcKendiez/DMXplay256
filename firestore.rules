@@ -284,6 +284,60 @@ service cloud.firestore {
 
         allow delete: if isValidId(userId) && isValidId(alertId) && isOwner(userId);
       }
+
+      // 4d. Owner-Only Liked Content Index (TikTok-style likes)
+      match /likes/{contentId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(contentId) && isOwner(userId) &&
+          incoming().keys().hasAll(['contentId', 'title', 'channelName', 'contentType', 'createdAt']) &&
+          incoming().keys().hasOnly(['contentId', 'title', 'channelName', 'contentType', 'createdAt']) &&
+          incoming().contentId == contentId &&
+          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 200 &&
+          incoming().channelName is string && incoming().channelName.size() <= 120 &&
+          incoming().contentType is string && incoming().contentType.size() >= 1 && incoming().contentType.size() <= 32 &&
+          isValidTimestamp(incoming().createdAt);
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(contentId) && isOwner(userId);
+      }
+
+      // 4e. Owner-Only Followed Channels (boosts recommendations)
+      match /followedChannels/{channelId} {
+        allow get, list: if isValidId(userId) && isOwner(userId);
+
+        allow create, update: if isValidId(userId) && isValidId(channelId) && isOwner(userId) &&
+          incoming().keys().hasAll(['channelId', 'channelName', 'source', 'createdAt']) &&
+          incoming().keys().hasOnly(['channelId', 'channelName', 'source', 'createdAt']) &&
+          incoming().channelId == channelId &&
+          incoming().channelName is string && incoming().channelName.size() >= 1 && incoming().channelName.size() <= 120 &&
+          incoming().source is string && incoming().source.size() >= 1 && incoming().source.size() <= 32 &&
+          isValidTimestamp(incoming().createdAt);
+
+        allow delete: if isValidId(userId) && isValidId(channelId) && isOwner(userId);
+      }
+
+      // 4f. Owner-Only Rewards Wallet (Daily check-in, Watch & Earn, Ad rewards, Redemption)
+      match /rewards/{docId} {
+        allow get: if isValidId(userId) && docId == 'wallet' && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create, update: if isValidId(userId) && docId == 'wallet' && isOwner(userId) &&
+          incoming().keys().hasAll(['points', 'checkInStreak', 'lastCheckInDate', 'watchMinutesToday', 'watchDate', 'claimedMilestones', 'adRewardsToday', 'premiumBonusUntilMs', 'redeemedCodes', 'updatedAt']) &&
+          incoming().keys().hasOnly(['points', 'checkInStreak', 'lastCheckInDate', 'watchMinutesToday', 'watchDate', 'claimedMilestones', 'adRewardsToday', 'premiumBonusUntilMs', 'redeemedCodes', 'updatedAt']) &&
+          incoming().points is int && incoming().points >= 0 && incoming().points <= 100000 &&
+          incoming().checkInStreak is int && incoming().checkInStreak >= 0 && incoming().checkInStreak <= 7 &&
+          incoming().lastCheckInDate is string && incoming().lastCheckInDate.size() <= 16 &&
+          incoming().watchMinutesToday is int && incoming().watchMinutesToday >= 0 && incoming().watchMinutesToday <= 1440 &&
+          incoming().watchDate is string && incoming().watchDate.size() <= 16 &&
+          incoming().claimedMilestones is list && incoming().claimedMilestones.size() <= 10 &&
+          incoming().adRewardsToday is int && incoming().adRewardsToday >= 0 && incoming().adRewardsToday <= 20 &&
+          incoming().premiumBonusUntilMs is int && incoming().premiumBonusUntilMs >= 0 &&
+          incoming().redeemedCodes is list && incoming().redeemedCodes.size() <= 30 &&
+          isValidTimestamp(incoming().updatedAt);
+
+        allow delete: if false;
+      }
     }
 
     // 5. End-to-End Encrypted Support Threads
@@ -531,6 +585,26 @@ service cloud.firestore {
         isValidPromo(incoming());
 
       allow delete: if isValidId(promoId) && isSupportAdmin();
+    }
+
+    // 13. Real-Time Global Like Counters (Signed-in read, bounded +1/-1 increment updates)
+    match /contentLikes/{contentId} {
+      allow get, list: if isSignedIn() && isValidId(contentId);
+
+      allow create: if isValidId(contentId) && isSignedIn() &&
+        incoming().keys().hasAll(['count', 'title', 'updatedAt']) &&
+        incoming().keys().hasOnly(['count', 'title', 'updatedAt']) &&
+        incoming().count is int && incoming().count >= 1 && incoming().count <= 1 &&
+        incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 200 &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isValidId(contentId) && isSignedIn() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['count', 'title', 'updatedAt']) &&
+        incoming().count is int && incoming().count >= 0 &&
+        (incoming().count == existing().count + 1 || incoming().count == existing().count - 1) &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if false;
     }
   }
 }

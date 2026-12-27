@@ -500,7 +500,7 @@ fun SettingsUserDashboardCard(
             }
         }
 
-        // ─── Library & Offline Strip (Watchlist / Downloads / Offline Music) ────
+        // ─── Library & Offline Strip (Watchlist / Unified Downloads / optional History) ────
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -513,19 +513,21 @@ fun SettingsUserDashboardCard(
                 modifier = Modifier.weight(1f),
                 onClick = onNavigateToWatchlist
             )
+            if (historyItems.isEmpty()) {
+                DashboardStatTile(
+                    icon = Icons.Filled.History,
+                    label = "History",
+                    count = historyCount,
+                    accent = RoyalBlueGlow,
+                    modifier = Modifier.weight(1f),
+                    onClick = onNavigateToHistory
+                )
+            }
             DashboardStatTile(
                 icon = Icons.Filled.DownloadDone,
-                label = "Videos",
-                count = downloadsCount,
+                label = "Downloads",
+                count = downloadsCount + offlineMusic.size,
                 accent = AccentAmber,
-                modifier = Modifier.weight(1f),
-                onClick = onNavigateToDownloads
-            )
-            DashboardStatTile(
-                icon = Icons.Filled.LibraryMusic,
-                label = "Offline MP3",
-                count = offlineMusic.size,
-                accent = RoyalBlueGlow,
                 modifier = Modifier.weight(1f),
                 onClick = onNavigateToDownloads
             )

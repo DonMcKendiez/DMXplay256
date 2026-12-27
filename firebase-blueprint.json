@@ -267,6 +267,18 @@
     "/promos/{promoId}": {
       "schema": { "$ref": "#/entities/PromoCampaign" },
       "description": "Public promotional campaigns synced across Android and web, writable only by the verified support admin."
+    },
+    "/contentLikes/{contentId}": {
+      "description": "Global real-time TikTok-style like counter per movie/series/Nollywood video (bounded +1/-1 increments)."
+    },
+    "/users/{userId}/likes/{contentId}": {
+      "description": "Strictly owner-only index of content liked by the user."
+    },
+    "/users/{userId}/followedChannels/{channelId}": {
+      "description": "Strictly owner-only list of followed Nollywood/YouTube channels used to boost personalized recommendations."
+    },
+    "/users/{userId}/rewards/wallet": {
+      "description": "Strictly owner-only star points balance, 7-day check-in streak, daily watch minutes, ad rewards, and redeemed promo codes."
     }
   }
 }

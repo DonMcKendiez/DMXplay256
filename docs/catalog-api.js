@@ -94,8 +94,11 @@
   function buildYouTubeEmbedUrl(videoId) {
     var id = String(videoId || "").trim();
     if (!id) return "";
+    var origin = (typeof window !== "undefined" && /^https?:/i.test(window.location.origin))
+      ? window.location.origin
+      : "https://dmxplay.site";
     return "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id) +
-      "?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1";
+      "?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=" + encodeURIComponent(origin);
   }
 
   function parseIsoDate(dateStr) {

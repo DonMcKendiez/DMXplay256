@@ -195,6 +195,8 @@ object SmartDownloadManager {
                         val ok = downloadFileToDisk(
                             url = resolved.stream.directUrl,
                             destFile = tmp,
+                            referer = resolved.stream.referer,
+                            userAgent = resolved.stream.userAgent,
                             onProgress = { pct, _, _ ->
                                 updateCacheBadge(
                                     track.id,
@@ -312,8 +314,9 @@ object SmartDownloadManager {
                     val dir = if (item.format.isAudio) offlineMusicDir(appCtx) else offlineVideoDir(appCtx)
                     val safeTitle = safeFileName(item.title)
                     val safeId = safeFileName(item.videoId)
-                    val target = File(dir, "$safeTitle [$safeId].${item.format.extension}")
-                    val tmp = File(dir, "$safeTitle [$safeId].${item.format.extension}.part")
+                    val finalExt = stream.extension.ifBlank { item.format.extension }
+                    val target = File(dir, "$safeTitle [$safeId].$finalExt")
+                    val tmp = File(dir, "$safeTitle [$safeId].$finalExt.part")
 
                     var succeeded = false
                     for (attempt in 1..3) {
@@ -327,6 +330,8 @@ object SmartDownloadManager {
                         succeeded = downloadFileToDisk(
                             url = stream.directUrl,
                             destFile = tmp,
+                            referer = stream.referer,
+                            userAgent = stream.userAgent,
                             onProgress = { pct, read, total ->
                                 updateDownloadItem(
                                     item.copy(
@@ -387,16 +392,33 @@ object SmartDownloadManager {
     private fun downloadFileToDisk(
         url: String,
         destFile: File,
+        referer: String? = null,
+        userAgent: String? = null,
         onProgress: (percent: Int, readBytes: Long, totalBytes: Long) -> Unit
     ): Boolean {
         return try {
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
-                .header("User-Agent", "DMXplay/4.9 (Android)")
+                .header(
+                    "User-Agent",
+                    userAgent?.takeIf { it.isNotBlank() }
+                        ?: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                )
+                .header("Accept", "*/*")
                 .get()
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return false
+            if (!referer.isNullOrBlank()) {
+                reqBuilder.header("Referer", referer)
+            }
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "Download HTTP ${resp.code} for $url")
+                    return false
+                }
+                val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
+                if (contentType.contains("text/html") || contentType.contains("application/json") || contentType.contains("text/xml")) {
+                    Log.w(TAG, "Rejecting non-media download response: $contentType")
+                    return false
+                }
                 val body = resp.body ?: return false
                 val total = body.contentLength()
                 var readTotal = 0L

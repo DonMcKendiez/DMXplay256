@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -11,12 +14,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.*
@@ -25,26 +34,43 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ads.ExoClickManager
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.repository.PaymentMethod
+import com.example.data.repository.RewardRedeemTier
+import com.example.data.repository.RewardsRepository
 import com.example.data.repository.SubscriptionPlan
 import com.example.data.repository.SubscriptionPlans
+import com.example.data.repository.WatchMilestone
+import com.example.ui.theme.BorderGlow
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianDark
+import com.example.ui.theme.SapphireElevated
 import com.example.ui.theme.SurfaceVariantDark
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.MovieViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val RewardGold = Color(0xFFF5B935)
+private val RewardGoldDeep = Color(0xFFD97706)
+private val RewardGoldSurface = Color(0xFF1A2236)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,17 +81,26 @@ fun SubscriptionScreen(
     BackHandler { onBack() }
 
     val activePlan = viewModel.currentSubscription
-    val isPremium = viewModel.isPaidPremium
+    val isPaidPremium = viewModel.isPaidPremium
     val localAccount = viewModel.currentLocalAccount
     val payments = viewModel.paymentHistory
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val wallet by RewardsRepository.wallet.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        RewardsRepository.ensureLoaded(context)
+    }
+
+    val isEffectivePremium = isPaidPremium || wallet.hasActiveRewardPremium
+
     val activity = remember(context) {
         var ctx = context
-        while (ctx is android.content.ContextWrapper) {
-            if (ctx is android.app.Activity) break
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) break
             ctx = ctx.baseContext
         }
-        ctx as? android.app.Activity
+        ctx as? Activity
     }
 
     var selectedPlanId by remember { mutableStateOf(SubscriptionPlans.MONTHLY_ID) }
@@ -76,11 +111,19 @@ fun SubscriptionScreen(
     var showSandboxPreviewButton by remember { mutableStateOf(false) }
     var isError by remember { mutableStateOf(false) }
 
+    var showPromoDialog by remember { mutableStateOf(false) }
+    var promoInput by remember { mutableStateOf("") }
+    var promoFeedback by remember { mutableStateOf<String?>(null) }
+    var promoIsError by remember { mutableStateOf(false) }
+
     var showAuthForm by remember { mutableStateOf(false) }
     var isSignUpMode by remember { mutableStateOf(true) }
     var displayName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+
+    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val checkedInToday = wallet.lastCheckInDate == todayKey
 
     LaunchedEffect(viewModel.paymentStatusMessage) {
         if (!viewModel.paymentStatusMessage.isNullOrBlank()) {
@@ -93,11 +136,15 @@ fun SubscriptionScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "DMXplay Premium",
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = RewardGold, modifier = Modifier.size(22.dp))
+                        Text(
+                            text = "Premium & Rewards",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(
@@ -111,6 +158,23 @@ fun SubscriptionScreen(
                         )
                     }
                 },
+                actions = {
+                    TextButton(
+                        onClick = {
+                            promoInput = ""
+                            promoFeedback = null
+                            promoIsError = false
+                            showPromoDialog = true
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("promo_code_button")
+                    ) {
+                        Icon(Icons.Default.ConfirmationNumber, contentDescription = null, tint = RewardGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Promo Code", color = RewardGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = ObsidianDark)
             )
         }
@@ -121,74 +185,423 @@ fun SubscriptionScreen(
                 .padding(innerPadding)
                 .widthIn(max = 600.dp)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp)
         ) {
-            // Active status banner
+            // Obsidian-blue + warm gold hero banner with Star Points balance
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(ElectricBlue.copy(alpha = 0.92f), CyanAccent.copy(alpha = 0.78f))
-                            )
-                        )
-                        .padding(20.dp)
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, RewardGold.copy(alpha = 0.65f))
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(ObsidianDark.copy(alpha = 0.25f)),
-                                contentAlignment = Alignment.Center
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xFF0E234A), Color(0xFF0B1730), Color(0xFF282112))
+                                )
+                            )
+                            .padding(18.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = if (isPremium) Icons.Default.Verified else Icons.Default.WorkspacePremium,
-                                    contentDescription = "Plan status",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(26.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(RewardGold.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isEffectivePremium) Icons.Default.Verified else Icons.Default.WorkspacePremium,
+                                            contentDescription = "Membership status",
+                                            tint = RewardGold,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = when {
+                                                isPaidPremium -> activePlan?.planName ?: "Premium Active"
+                                                wallet.hasActiveRewardPremium -> "Reward Premium Active"
+                                                else -> localAccount?.displayName ?: "DMXplay Member"
+                                            },
+                                            color = TextPrimary,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = when {
+                                                isPaidPremium && activePlan?.isLifetime == true -> "Lifetime ad-free access"
+                                                isPaidPremium -> "Active until ${activePlan?.expiresAt?.let { formatDate(it) }.orEmpty()}"
+                                                wallet.hasActiveRewardPremium -> "${wallet.rewardPremiumDaysLeft} reward day${if (wallet.rewardPremiumDaysLeft == 1) "" else "s"} left"
+                                                else -> "Earn points daily for free ad-free Premium"
+                                            },
+                                            color = RewardGold.copy(alpha = 0.92f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+
+                                // Golden Star Points Balance Pill
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = RewardGold.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, RewardGold.copy(alpha = 0.85f)),
+                                    modifier = Modifier.testTag("rewards_points_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Star,
+                                            contentDescription = "Star points",
+                                            tint = RewardGold,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "${wallet.points} pts",
+                                            color = RewardGold,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
                             }
-                            Column {
+
+                            HorizontalDivider(color = RewardGold.copy(alpha = 0.2f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                BenefitBadge(icon = Icons.Default.Shield, label = "Ad-Free")
+                                BenefitBadge(icon = Icons.Default.Hd, label = "HD & 4K")
+                                BenefitBadge(icon = Icons.Default.Lock, label = "All Providers")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Redeem Premium with Star Points (3-column cards)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Redeem with Points",
+                        color = TextPrimary,
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "No card needed",
+                        color = RewardGold,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RewardsRepository.REDEEM_TIERS.forEach { tier ->
+                        RedeemTierCard(
+                            tier = tier,
+                            currentPoints = wallet.points,
+                            onRedeem = {
+                                scope.launch {
+                                    val res = RewardsRepository.redeemTier(context, tier)
+                                    Toast.makeText(
+                                        context,
+                                        res.getOrElse { it.message ?: "Unable to redeem" },
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Complete tasks to get points
+            item {
+                Text(
+                    text = "Complete tasks to get points",
+                    color = TextPrimary,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            // 7-Day Daily Check-In Grid
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = RewardGoldSurface,
+                    border = BorderStroke(1.dp, BorderGlow)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.CalendarToday, contentDescription = null, tint = RewardGold, modifier = Modifier.size(18.dp))
+                                Column {
+                                    Text("Daily Check-In", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                    Text(
+                                        text = "Streak: ${wallet.checkInStreak}/7 days • Day 7 unlocks +1 day Premium",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val res = RewardsRepository.claimDailyCheckIn(context)
+                                        Toast.makeText(
+                                            context,
+                                            res.getOrElse { it.message ?: "Already checked in" },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                enabled = !checkedInToday,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = RewardGold,
+                                    contentColor = ObsidianDark,
+                                    disabledContainerColor = SurfaceVariantDark,
+                                    disabledContentColor = TextSecondary
+                                ),
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("rewards_checkin_button")
+                            ) {
                                 Text(
-                                    text = if (isPremium) activePlan?.planName ?: "Premium Active" else "Free Plan",
-                                    color = TextPrimary,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = if (isPremium) {
-                                        if (activePlan?.isLifetime == true) {
-                                            "Lifetime access active on this profile"
-                                        } else {
-                                            val exp = activePlan?.expiresAt?.let { formatDate(it) } ?: ""
-                                            "Active until $exp"
-                                        }
-                                    } else {
-                                        "Ad-supported • Watch 1 ad per HD download"
-                                    },
-                                    color = TextPrimary.copy(alpha = 0.9f),
-                                    fontSize = 13.sp
+                                    text = if (checkedInToday) "Done" else "Check in",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp
                                 )
                             }
                         }
 
-                        HorizontalDivider(color = TextPrimary.copy(alpha = 0.2f))
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (day in 1..7) {
+                                val claimed = day <= wallet.checkInStreak
+                                val isNext = !checkedInToday && (
+                                    (wallet.checkInStreak < 7 && day == wallet.checkInStreak + 1) ||
+                                        (wallet.checkInStreak >= 7 && day == 1)
+                                    )
+                                val isDay7 = day == 7
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        claimed -> RewardGold.copy(alpha = 0.22f)
+                                        isNext -> ElectricBlue.copy(alpha = 0.35f)
+                                        else -> ObsidianCard
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isNext || isDay7) 1.2.dp else 1.dp,
+                                        color = when {
+                                            claimed -> RewardGold
+                                            isNext -> CyanAccent
+                                            isDay7 -> RewardGold.copy(alpha = 0.5f)
+                                            else -> BorderGlow.copy(alpha = 0.5f)
+                                        }
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "D$day",
+                                            color = if (claimed) RewardGold else TextSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Icon(
+                                            imageVector = when {
+                                                claimed -> Icons.Filled.CheckCircle
+                                                isDay7 -> Icons.Filled.CardGiftcard
+                                                else -> Icons.Filled.Star
+                                            },
+                                            contentDescription = "Day $day reward",
+                                            tint = if (claimed || isDay7) RewardGold else TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (isDay7) "1d" else "+2",
+                                            color = if (claimed || isDay7) RewardGold else TextPrimary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Watch & Earn milestones (30 / 60 / 90 / 120 mins)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = RewardGoldSurface,
+                    border = BorderStroke(1.dp, BorderGlow)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            BenefitBadge(icon = Icons.Default.Shield, label = "Ad-Free")
-                            BenefitBadge(icon = Icons.Default.Hd, label = "HD & 4K")
-                            BenefitBadge(icon = Icons.Default.Lock, label = "All Providers")
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.PlayCircle, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                                Text("Watch & Earn", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                            }
+                            Text(
+                                text = "${wallet.watchMinutesToday} min watched today",
+                                color = CyanAccent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        RewardsRepository.WATCH_MILESTONES.forEach { milestone ->
+                            WatchMilestoneRow(
+                                milestone = milestone,
+                                currentMinutes = wallet.watchMinutesToday,
+                                isClaimed = wallet.claimedMilestones.contains(milestone.minutes),
+                                onClaim = {
+                                    scope.launch {
+                                        val res = RewardsRepository.claimWatchMilestone(context, milestone)
+                                        Toast.makeText(
+                                            context,
+                                            res.getOrElse { it.message ?: "Keep watching to unlock" },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Do & Get: Watch Rewarded Ad (+1 pt) — NO mini-game task
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = RewardGoldSurface,
+                    border = BorderStroke(1.dp, RewardGold.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(RewardGold.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.SmartDisplay, contentDescription = null, tint = RewardGold, modifier = Modifier.size(24.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Watch a short ad", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                text = "+1 pt per ad • ${wallet.adRewardsToday}/10 used today",
+                                color = TextSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val act = activity
+                                if (act == null) {
+                                    Toast.makeText(context, "Unable to open ad right now.", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                ExoClickManager.showRewardedAd(
+                                    activity = act,
+                                    onRewardEarned = {
+                                        scope.launch {
+                                            val res = RewardsRepository.grantAdReward(context)
+                                            Toast.makeText(
+                                                context,
+                                                res.getOrElse { it.message ?: "Limit reached" },
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    onDismissedWithoutReward = {
+                                        Toast.makeText(context, "Watch the full ad to earn +1 pt.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onAdUnavailable = { reason ->
+                                        Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                            },
+                            enabled = wallet.adRewardsToday < 10,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RewardGold,
+                                contentColor = ObsidianDark
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("rewards_watch_ad_button")
+                        ) {
+                            Text("Watch +1", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                         }
                     }
                 }
@@ -238,14 +651,18 @@ fun SubscriptionScreen(
                             if (localAccount != null) {
                                 TextButton(
                                     onClick = { viewModel.signOutLocalAccount() },
-                                    modifier = Modifier.testTag("sign_out_private_account_button")
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("sign_out_private_account_button")
                                 ) {
                                     Text("Switch", color = CyanAccent)
                                 }
                             } else {
                                 TextButton(
                                     onClick = { showAuthForm = !showAuthForm },
-                                    modifier = Modifier.testTag("toggle_account_form_button")
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("toggle_account_form_button")
                                 ) {
                                     Text(if (showAuthForm) "Close" else "Sign In", color = CyanAccent)
                                 }
@@ -318,13 +735,13 @@ fun SubscriptionScreen(
                 }
             }
 
-            // Plan section heading
+            // Buy Now — Paid Ad-Free Subscriptions (UGX)
             item {
                 Text(
-                    text = "Ad-Free Subscriptions",
+                    text = "Buy Now • Ad-Free Subscriptions",
                     color = TextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
 
@@ -350,7 +767,7 @@ fun SubscriptionScreen(
                     Text(
                         text = "HD Download Unlock Passes",
                         color = TextPrimary,
-                        fontSize = 17.sp,
+                        fontSize = 16.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                     if (viewModel.hasActiveHdDayPass) {
@@ -611,10 +1028,200 @@ fun SubscriptionScreen(
             }
         }
     }
+
+    if (showPromoDialog) {
+        AlertDialog(
+            onDismissRequest = { showPromoDialog = false },
+            containerColor = SapphireElevated,
+            title = {
+                Text("Redeem Promo Code", color = TextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter a DMXplay promo code to claim bonus star points or free ad-free Premium days.",
+                        color = TextSecondary,
+                        fontSize = 12.5.sp
+                    )
+                    OutlinedTextField(
+                        value = promoInput,
+                        onValueChange = { promoInput = it.uppercase(Locale.US) },
+                        label = { Text("Promo Code") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("promo_code_input")
+                    )
+                    if (!promoFeedback.isNullOrBlank()) {
+                        Text(
+                            text = promoFeedback.orEmpty(),
+                            color = if (promoIsError) MaterialTheme.colorScheme.error else RewardGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val res = RewardsRepository.applyPromoCode(context, promoInput)
+                            promoIsError = res.isFailure
+                            promoFeedback = res.getOrElse { it.message ?: "Invalid code" }
+                            if (res.isSuccess) {
+                                Toast.makeText(context, promoFeedback, Toast.LENGTH_SHORT).show()
+                                showPromoDialog = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RewardGold, contentColor = ObsidianDark),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("promo_apply_button")
+                ) {
+                    Text("Apply", fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showPromoDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun BenefitBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+private fun RedeemTierCard(
+    tier: RewardRedeemTier,
+    currentPoints: Int,
+    onRedeem: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val canAfford = currentPoints >= tier.costPoints
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = RewardGoldSurface,
+        border = BorderStroke(1.dp, if (canAfford) RewardGold else BorderGlow),
+        modifier = modifier.testTag("redeem_tier_${tier.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = tier.label,
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(Icons.Filled.Star, contentDescription = null, tint = RewardGold, modifier = Modifier.size(14.dp))
+                Text(
+                    text = "${tier.costPoints} pts",
+                    color = RewardGold,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Button(
+                onClick = onRedeem,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (canAfford) RewardGold else SurfaceVariantDark,
+                    contentColor = if (canAfford) ObsidianDark else TextSecondary
+                ),
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("redeem_btn_${tier.id}")
+            ) {
+                Text("Redeem", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchMilestoneRow(
+    milestone: WatchMilestone,
+    currentMinutes: Int,
+    isClaimed: Boolean,
+    onClaim: () -> Unit
+) {
+    val progress = (currentMinutes.toFloat() / milestone.minutes.toFloat()).coerceIn(0f, 1f)
+    val unlocked = currentMinutes >= milestone.minutes && !isClaimed
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Watch ${milestone.minutes} mins (+${milestone.points} pts)",
+                    color = TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${currentMinutes.coerceAtMost(milestone.minutes)}/${milestone.minutes}m",
+                    color = if (isClaimed || unlocked) RewardGold else TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = if (isClaimed || unlocked) RewardGold else CyanAccent,
+                trackColor = ObsidianDark
+            )
+        }
+        Button(
+            onClick = onClaim,
+            enabled = unlocked,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RewardGold,
+                contentColor = ObsidianDark,
+                disabledContainerColor = SurfaceVariantDark,
+                disabledContentColor = TextSecondary
+            ),
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("watch_claim_${milestone.minutes}")
+        ) {
+            Text(
+                text = when {
+                    isClaimed -> "Claimed"
+                    unlocked -> "Claim"
+                    else -> "Locked"
+                },
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun BenefitBadge(icon: ImageVector, label: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -622,7 +1229,7 @@ private fun BenefitBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = TextPrimary,
+            tint = RewardGold,
             modifier = Modifier.size(16.dp)
         )
         Text(
@@ -676,12 +1283,12 @@ private fun PlanOptionCard(
                     )
                     if (!plan.badge.isNullOrBlank()) {
                         Surface(
-                            color = CyanAccent.copy(alpha = 0.2f),
+                            color = RewardGold.copy(alpha = 0.2f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = plan.badge,
-                                color = CyanAccent,
+                                color = RewardGold,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

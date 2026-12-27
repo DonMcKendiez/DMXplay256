@@ -437,11 +437,14 @@ object UserSignalsAndRegionManager {
                 score += (4.0 - age * 0.45).coerceAtLeast(0.0)
             }
 
-            // 5. Location boost
+            // 5. Location & Followed Channel boost
             if (lowerDesc.contains(regionCountry) || lowerDesc.contains(regionCode) ||
                 m.genres.any { it.lowercase(Locale.ROOT).contains(regionCountry) }
             ) {
                 score += 4.2
+            }
+            if (com.example.firebase.SocialEngagementRepository.isChannelBoosted("${m.name} ${m.description}")) {
+                score += 7.5
             }
             if (m.id in liked) score += 2.5
             m to score

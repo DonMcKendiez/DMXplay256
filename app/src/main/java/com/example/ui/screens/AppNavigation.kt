@@ -383,16 +383,32 @@ fun MovieBoxApp(viewModel: MovieViewModel) {
     }
 
     var showSplash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val appPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
+    var guestModeAccepted by remember { mutableStateOf(appPrefs.guestModeAccepted) }
+    var authRefreshTick by remember { mutableIntStateOf(0) }
     val launchAuthUser by remember {
         com.google.firebase.auth.FirebaseAuth.getInstance().authStateFlow()
     }.collectAsStateWithLifecycle(
         initialValue = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
     )
+    val effectiveAuthUser = remember(launchAuthUser, authRefreshTick) {
+        launchAuthUser ?: com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+    }
+
+    LaunchedEffect(effectiveAuthUser?.uid) {
+        if (effectiveAuthUser != null && guestModeAccepted) {
+            appPrefs.guestModeAccepted = false
+            guestModeAccepted = false
+        } else if (effectiveAuthUser != null && appPrefs.guestModeAccepted) {
+            appPrefs.guestModeAccepted = false
+        }
+    }
 
     val launchDestination = when {
         showSplash -> "splash"
-        launchAuthUser == null -> "auth"
-        else -> "main_${launchAuthUser?.uid.orEmpty()}"
+        effectiveAuthUser != null -> "main_${effectiveAuthUser.uid}"
+        guestModeAccepted -> "main_${com.example.data.preferences.PreferencesManager.GUEST_USER_ID}"
+        else -> "auth"
     }
 
     Surface(
@@ -424,11 +440,23 @@ fun MovieBoxApp(viewModel: MovieViewModel) {
                             viewModel = viewModel,
                             initialRegisterMode = false,
                             isMandatoryLanding = true,
-                            onDismiss = {}
+                            onDismiss = {
+                                val signedIn = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                                if (signedIn != null) {
+                                    appPrefs.guestModeAccepted = false
+                                    guestModeAccepted = false
+                                    authRefreshTick++
+                                }
+                            },
+                            onContinueAsGuest = {
+                                appPrefs.activeUserId = com.example.data.preferences.PreferencesManager.GUEST_USER_ID
+                                appPrefs.guestModeAccepted = true
+                                guestModeAccepted = true
+                            }
                         )
                     }
                     else -> {
-                        val uid = launchAuthUser?.uid.orEmpty()
+                        val uid = effectiveAuthUser?.uid ?: com.example.data.preferences.PreferencesManager.GUEST_USER_ID
                         key(uid) {
                             MainContent(viewModel)
                         }
@@ -1270,11 +1298,15 @@ fun MainContent(viewModel: MovieViewModel) {
 
     LaunchedEffect(Unit) {
         com.example.ai.UnifiedAiService.initialize(context)
+        com.example.firebase.SocialEngagementRepository.ensureLoaded(context)
+        com.example.data.repository.RewardsRepository.ensureLoaded(context)
     }
 
     LaunchedEffect(chatAuthUser?.uid) {
         if (!chatAuthUser?.uid.isNullOrBlank()) {
             com.example.ai.UnifiedAiService.resetBannerForNewSignup(context)
+            com.example.firebase.SocialEngagementRepository.ensureLoaded(context)
+            com.example.data.repository.RewardsRepository.ensureLoaded(context)
         }
     }
 
@@ -1450,11 +1482,8 @@ fun MainContent(viewModel: MovieViewModel) {
                             viewModel,
                             onBack = { activeTab = "settings" }
                         )
-                        "download" -> DownloadScreen(viewModel)
-                        "yt_downloader" -> YtDownloaderScreen(
-                            onOpenOfflineDownloads = { activeTab = "download" },
-                            onPlayOfflineVideo = { file -> viewModel.playingDownloadedFile = file }
-                        )
+                        "download" -> DownloadScreen(viewModel, initialTab = 0)
+                        "yt_downloader" -> DownloadScreen(viewModel, initialTab = 1)
                         "ai_key_billing" -> AiKeyBillingScreen(
                             onBack = { activeTab = "settings" }
                         )

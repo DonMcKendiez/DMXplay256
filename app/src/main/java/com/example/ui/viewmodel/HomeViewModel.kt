@@ -541,6 +541,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    suspend fun searchCatalogDirect(query: String, page: Int = 1): List<MovieSubject> =
+        try {
+            repository.search(query, page = page)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            emptyList()
+        }
+
     fun searchMovies(query: String, immediate: Boolean = false) {
         searchQuery = query
         searchPage = 1

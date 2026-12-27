@@ -987,30 +987,54 @@ object CastleNetworkClient {
             }
         }
 
-        // Call getVideo2
-        val body = JSONObject().apply {
-            put("mode", "1")
-            put("appMarket", "GuanWang")
-            put("clientType", CLIENT_TYPE)
-            put("woolUser", "false")
-            put("apkSignKey", APK_SIGN_KEY)
-            put("androidVersion", "13")
-            put("movieId", targetMovieId)
-            put("episodeId", epId)
-            put("isNewUser", "true")
-            put("resolution", "2") // 720p base
-            put("packageName", PACKAGE_NAME)
-            if (!langId.isNullOrBlank()) {
-                put("languageId", langId)
+        // Call getVideo2 with resolution fallback (720p -> 480p -> 1080p) and host rotation
+        var streamData: JSONObject? = null
+        var baseVideoUrl = ""
+        for (resAttempt in listOf("2", "1", "3")) {
+            val body = JSONObject().apply {
+                put("mode", "1")
+                put("appMarket", "GuanWang")
+                put("clientType", CLIENT_TYPE)
+                put("woolUser", "false")
+                put("apkSignKey", APK_SIGN_KEY)
+                put("androidVersion", "13")
+                put("movieId", targetMovieId)
+                put("episodeId", epId)
+                put("isNewUser", "true")
+                put("resolution", resAttempt)
+                put("packageName", PACKAGE_NAME)
+                if (!langId.isNullOrBlank()) {
+                    put("languageId", langId)
+                }
+            }
+            var vidJson = executePost("film-api/v2.0.1/movie/getVideo2", emptyMap(), body)
+            var candidateData = vidJson?.optJSONObject("data")
+            var candidateUrl = candidateData?.optString("videoUrl").orEmpty()
+            if (candidateUrl.isBlank() && resAttempt == "2") {
+                // Retry once on another Castle host if active host returned empty/blocked response
+                val failedHost = activeBaseUrl
+                if (failedHost != null) {
+                    hostFailureUntilMs[failedHost] = System.currentTimeMillis() + HOST_COOLDOWN_MS
+                    activeBaseUrl = null
+                    activeAesKey = null
+                    activeTvAesKey = null
+                }
+                if (ensureKeysInitialized()) {
+                    vidJson = executePost("film-api/v2.0.1/movie/getVideo2", emptyMap(), body)
+                    candidateData = vidJson?.optJSONObject("data")
+                    candidateUrl = candidateData?.optString("videoUrl").orEmpty()
+                }
+            }
+            if (candidateUrl.isNotBlank() && StreamReliabilityHelper.isUsableStreamUrl(candidateUrl)) {
+                streamData = candidateData
+                baseVideoUrl = candidateUrl
+                break
             }
         }
-
-        val vidJson = executePost("film-api/v2.0.1/movie/getVideo2", emptyMap(), body) ?: return@withContext PlayInfo()
-        val streamData = vidJson.optJSONObject("data") ?: return@withContext PlayInfo()
-        val baseVideoUrl = streamData.optString("videoUrl")
+        val resolvedStreamData = streamData ?: return@withContext PlayInfo()
         if (baseVideoUrl.isBlank()) return@withContext PlayInfo()
 
-        val isPreview = streamData.optBoolean("isPreview", false) || baseVideoUrl.contains("index_preview")
+        val isPreview = resolvedStreamData.optBoolean("isPreview", false) || baseVideoUrl.contains("index_preview")
         if (isPreview) {
             expandPreviewPlaylistInMemory(baseVideoUrl)
         }
@@ -1023,7 +1047,14 @@ object CastleNetworkClient {
         if (baseVideoUrl.contains("/720/")) {
             val candidate1080 = baseVideoUrl.replace("/720/", "/1080/")
             try {
-                val probeReq = Request.Builder().url(candidate1080).head().header("User-Agent", "okhttp/4.9.0").build()
+                val hostReferer = (activeBaseUrl ?: BASE_URLS.first()).trimEnd('/') + "/"
+                val probeReq = Request.Builder()
+                    .url(candidate1080)
+                    .head()
+                    .header("User-Agent", "okhttp/4.9.0")
+                    .header("Referer", hostReferer)
+                    .header("Accept", "*/*")
+                    .build()
                 val is1080Ok = httpClient.newCall(probeReq).execute().use { it.isSuccessful }
                 if (is1080Ok) {
                     fhd1080Url = candidate1080
@@ -1047,7 +1078,7 @@ object CastleNetworkClient {
         }
 
         // Subtitles
-        val subsArr = streamData.optJSONArray("subtitles")
+        val subsArr = resolvedStreamData.optJSONArray("subtitles")
         if (subsArr != null) {
             for (i in 0 until subsArr.length()) {
                 val s = subsArr.optJSONObject(i) ?: continue

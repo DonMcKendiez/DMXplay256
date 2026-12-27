@@ -834,11 +834,15 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     inAppDownloads = inAppDownloads + activeItem
                 }
 
+                var currentUrl = streamUrl
+                var currentCookies = cookies
+                var hasTriedFailover = false
                 var completed = false
                 var lastUiUpdateMs = 0L
                 var headerProfile = 0
                 var transientAttempts = 0
                 val maxTransientAttempts = 5
+                var disableRangeResume = false
 
                 while (!completed && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
                     while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
@@ -848,17 +852,17 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
                     val headers = com.example.data.network.HlsDownloadHelper.buildHeaders(
                         com.example.data.network.StreamReliabilityHelper.buildStreamRequestHeaders(
-                            streamUrl = streamUrl,
-                            rawCookie = cookies,
+                            streamUrl = currentUrl,
+                            rawCookie = currentCookies,
                             isAniFam = isAniFamHint,
                             isCastle = isCastleHint,
                             fallbackAttempt = headerProfile
                         )
                     )
 
-                    val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                    val existingBytes = if (!disableRangeResume && partFile.exists()) partFile.length() else 0L
                     val reqBuilder = okhttp3.Request.Builder()
-                        .url(streamUrl)
+                        .url(currentUrl)
                         .headers(headers)
                     if (existingBytes > 0L) {
                         reqBuilder.header("Range", "bytes=$existingBytes-")
@@ -870,14 +874,40 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
                     try {
                         client.newCall(reqBuilder.build()).execute().use { resp ->
-                            if (resp.code == 416 && existingBytes > 0L) {
-                                completed = true
+                            if ((resp.code == 416 || resp.code == 400) && existingBytes > 0L) {
+                                // Stale or mismatched .part offset — reset and retry cleanly from byte 0
+                                partFile.delete()
+                                disableRangeResume = true
+                                shouldRetry = true
                                 return@use
                             }
-                            if (resp.code in listOf(401, 403, 404) && headerProfile < 2) {
+                            if (resp.code in listOf(401, 403, 404, 410, 429) && headerProfile < 3) {
                                 headerProfile++
                                 shouldRetry = true
                                 return@use
+                            }
+                            if (resp.code in listOf(401, 403, 404, 410) && !hasTriedFailover) {
+                                hasTriedFailover = true
+                                val fb = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                                    subjectTitle = subject.name,
+                                    isTvShow = subject.isTvShow,
+                                    season = 1,
+                                    episode = 1,
+                                    excludeCastle = isCastleHint
+                                )
+                                val fbStream = fb?.streamList?.firstOrNull {
+                                    com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url) &&
+                                        !it.url.contains(".m3u8", ignoreCase = true)
+                                }
+                                if (fbStream != null) {
+                                    partFile.delete()
+                                    currentUrl = fbStream.url
+                                    currentCookies = fbStream.cookie.orEmpty()
+                                    headerProfile = 0
+                                    disableRangeResume = true
+                                    shouldRetry = true
+                                    return@use
+                                }
                             }
                             if (!resp.isSuccessful) {
                                 throw Exception("HTTP ${resp.code} downloading video")
@@ -885,6 +915,11 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
                             val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
                             if (contentType.contains("text/html") || contentType.contains("application/json") || contentType.contains("text/xml") || contentType.contains("text/plain")) {
+                                if (headerProfile < 3) {
+                                    headerProfile++
+                                    shouldRetry = true
+                                    return@use
+                                }
                                 throw Exception("Server returned non-video response ($contentType)")
                             }
 
@@ -997,12 +1032,22 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: Exception) {
                 android.util.Log.e("DownloadsViewModel", "Direct MP4 download failed for $safeTitle", e)
                 // Preserve .part file on network/transient failures so AutoResumeDownloadManager resumes from last byte!
+                val msg = e.message.orEmpty()
+                val isNetworkFailure = e is java.io.IOException ||
+                    msg.contains("timeout", true) ||
+                    msg.contains("unable to resolve", true) ||
+                    msg.contains("reset", true)
                 inAppTaskIds[downloadId]?.let { tid ->
-                    com.example.downloads.AutoResumeDownloadManager.markVideoFailed(context, tid, e.message ?: "Interrupted")
+                    com.example.downloads.AutoResumeDownloadManager.markVideoFailed(context, tid, msg.ifBlank { "Download interrupted" })
                 }
                 withContext(Dispatchers.Main) {
                     inAppDownloads = inAppDownloads.filter { it.id != downloadId }
-                    safeToast(context, "Download paused — will auto-resume when connected")
+                    safeToast(
+                        context,
+                        if (isNetworkFailure) "Download paused — will auto-resume when connected"
+                        else "Download failed: ${msg.ifBlank { "Stream unavailable" }}",
+                        Toast.LENGTH_LONG
+                    )
                 }
             } finally {
                 inAppDownloadJobs.remove(downloadId)
@@ -1069,14 +1114,64 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     inAppDownloads = inAppDownloads + activeItem
                 }
 
-                val (m3u8Content, effectivePlaylistUrl, workingProfile) =
+                var activeM3u8Url = m3u8Url
+                var activeCookies = cookies
+                var activeIsCastle = isCastleHint
+                val (m3u8Content, effectivePlaylistUrl, workingProfile) = try {
                     com.example.data.network.HlsDownloadHelper.fetchTextWithHeaderRotation(
                         client = client,
-                        url = m3u8Url,
-                        rawCookie = cookies,
+                        url = activeM3u8Url,
+                        rawCookie = activeCookies,
                         isAniFam = isAniFamStream,
-                        isCastle = isCastleHint
+                        isCastle = activeIsCastle
                     )
+                } catch (primaryErr: Exception) {
+                    if (!activeIsCastle && subject.name.isNotBlank()) {
+                        val epMatch = Regex("""_S(\d+)E(\d+)""", RegexOption.IGNORE_CASE).find(safeTitle)
+                        val seasonNum = epMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                        val epNum = epMatch?.groupValues?.get(2)?.toIntOrNull() ?: 1
+                        val failover = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                            subjectTitle = subject.name,
+                            isTvShow = subject.isTvShow || epMatch != null,
+                            season = seasonNum,
+                            episode = epNum,
+                            excludeCastle = false
+                        )
+                        val fbStream = failover?.streamList?.firstOrNull { isUsableStreamUrl(it.url) }
+                        if (fbStream != null && fbStream.url != activeM3u8Url) {
+                            if (!fbStream.url.contains(".m3u8", ignoreCase = true) && !fbStream.url.contains("/hls/", ignoreCase = true)) {
+                                withContext(Dispatchers.Main) {
+                                    inAppDownloads = inAppDownloads.filter { it.id != downloadId }
+                                }
+                                startDownload(
+                                    context = context,
+                                    subject = subject,
+                                    safeTitle = safeTitle,
+                                    streamUrl = fbStream.url,
+                                    cookies = fbStream.cookie ?: "",
+                                    subtitles = failover.subTitleList.ifEmpty { subtitles },
+                                    isAniFam = false,
+                                    targetQuality = targetQuality
+                                )
+                                return@launch
+                            }
+                            activeM3u8Url = fbStream.url
+                            activeCookies = fbStream.cookie ?: ""
+                            activeIsCastle = true
+                            com.example.data.network.HlsDownloadHelper.fetchTextWithHeaderRotation(
+                                client = client,
+                                url = activeM3u8Url,
+                                rawCookie = activeCookies,
+                                isAniFam = false,
+                                isCastle = true
+                            )
+                        } else {
+                            throw primaryErr
+                        }
+                    } else {
+                        throw primaryErr
+                    }
+                }
 
                 var mediaUrl = effectivePlaylistUrl
                 var mediaContent = m3u8Content
@@ -1092,9 +1187,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                         val (vContent, vUrl, vProfile) = com.example.data.network.HlsDownloadHelper.fetchTextWithHeaderRotation(
                             client = client,
                             url = mediaUrl,
-                            rawCookie = cookies,
-                            isAniFam = isAniFamStream,
-                            isCastle = isCastleHint,
+                            rawCookie = activeCookies,
+                            isAniFam = if (activeIsCastle) false else isAniFamStream,
+                            isCastle = activeIsCastle,
                             preferredAttempt = activeProfile
                         )
                         mediaContent = vContent
@@ -1118,9 +1213,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                 val segHeaders = com.example.data.network.HlsDownloadHelper.buildHeaders(
                     com.example.data.network.StreamReliabilityHelper.buildStreamRequestHeaders(
                         streamUrl = mediaUrl,
-                        rawCookie = cookies,
-                        isAniFam = isAniFamStream,
-                        isCastle = isCastleHint,
+                        rawCookie = activeCookies,
+                        isAniFam = if (activeIsCastle) false else isAniFamStream,
+                        isCastle = activeIsCastle,
                         fallbackAttempt = activeProfile
                     )
                 )
@@ -1272,9 +1367,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                         val (audioContent, audioUrl, _) = com.example.data.network.HlsDownloadHelper.fetchTextWithHeaderRotation(
                             client = client,
                             url = separateAudioPlaylistUrl,
-                            rawCookie = cookies,
-                            isAniFam = isAniFamStream,
-                            isCastle = isCastleHint,
+                            rawCookie = activeCookies,
+                            isAniFam = if (activeIsCastle) false else isAniFamStream,
+                            isCastle = activeIsCastle,
                             preferredAttempt = activeProfile
                         )
                         val parsedAudio = com.example.data.network.HlsDownloadHelper.parseMediaPlaylist(audioContent, audioUrl)
@@ -1283,9 +1378,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                             val audioHeaders = com.example.data.network.HlsDownloadHelper.buildHeaders(
                                 com.example.data.network.StreamReliabilityHelper.buildStreamRequestHeaders(
                                     streamUrl = audioUrl,
-                                    rawCookie = cookies,
-                                    isAniFam = isAniFamStream,
-                                    isCastle = isCastleHint,
+                                    rawCookie = activeCookies,
+                                    isAniFam = if (activeIsCastle) false else isAniFamStream,
+                                    isCastle = activeIsCastle,
                                     fallbackAttempt = activeProfile
                                 )
                             )

@@ -55,3 +55,20 @@
 
 # Protect SecurityGuard from being stripped
 -keep class com.example.util.SecurityGuard { *; }
+
+# 10. Firebase Auth, Credential Manager, Google ID & App Check / reCAPTCHA
+-keep class androidx.credentials.** { *; }
+-keep interface androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class com.google.firebase.auth.** { *; }
+-keep public class com.google.firebase.appcheck.** { *; }
+-keep public class com.google.android.gms.recaptcha.** { *; }
+-keep class com.google.android.gms.internal.recaptcha.** { *; }
+-dontwarn com.google.android.gms.internal.recaptcha.**
+-keepclassmembers class * extends com.google.firebase.appcheck.AppCheckProvider {
+    <init>(...);
+}
+-keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.gms.auth.** { *; }
+-dontwarn androidx.credentials.**
+

@@ -76,6 +76,7 @@ object NollywoodYouTubeService {
     val OFFICIAL_CHANNELS = listOf(
         NollywoodChannelConfig("uchenna", "Uchenna Mbunabo TV", "Uchenna Mbunabo TV full nollywood movie"),
         NollywoodChannelConfig("clinton", "Clinton Joshua TV", "Clinton Joshua TV full nollywood movie"),
+        NollywoodChannelConfig("uche_nancy", "Uche Nancy TV", "Uche Nancy TV full nollywood movie"),
         NollywoodChannelConfig("sunyrichy", "Sunny Richie TV", "SUNYRICHY NOLLYTV full nollywood movie"),
         NollywoodChannelConfig("sunyrichy2", "SunyRichy Movies 2", "SUNYRICHY NOLLYMOVIES2 full movie"),
         NollywoodChannelConfig("uchenna_classics", "Uchenna Classics", "Uchenna Mbunabo Classics nollywood movie")
@@ -132,7 +133,10 @@ object NollywoodYouTubeService {
             cachedGroups = grouped
             cachedAtMs = now
         }
-        filterGroups(grouped, channelFilterId)
+        filterGroups(grouped, channelFilterId).sortedByDescending { grp ->
+            val followBoost = if (com.example.firebase.SocialEngagementRepository.isChannelBoosted(grp.channelName)) 1000 else 0
+            followBoost + (if (grp.isSeries) 100 + grp.episodes.size else 1)
+        }
     }
 
     private fun filterGroups(groups: List<NollywoodSeriesGroup>, filterId: String?): List<NollywoodSeriesGroup> {
@@ -251,6 +255,13 @@ object NollywoodYouTubeService {
     }
 
     /**
+     * Fetches raw YouTube description immediately (no AI quota spent) for Raw-First display.
+     */
+    suspend fun fetchRawDescription(episode: NollywoodEpisodeItem): String = withContext(Dispatchers.IO) {
+        episode.description.ifBlank { fetchInnerTubeDescription(episode.videoId) }
+    }
+
+    /**
      * Generates (and caches) a spoiler-light Nollywood movie synopsis from the actual
      * YouTube video description and top viewer comments via UnifiedAiService.
      */
@@ -338,7 +349,7 @@ object NollywoodYouTubeService {
                         "client",
                         JSONObject()
                             .put("clientName", "WEB")
-                            .put("clientVersion", "2.20241120.00.00")
+                            .put("clientVersion", "2.20250301.00.00")
                             .put("hl", "en")
                     )
                 )

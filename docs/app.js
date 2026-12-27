@@ -986,6 +986,9 @@
   }
 
   function clearYouTubeEmbed() {
+    if (window.DMXYouTubePlayer && window.DMXYouTubePlayer.destroyActive) {
+      try { window.DMXYouTubePlayer.destroyActive(); } catch (_) {}
+    }
     var iframe = document.getElementById("yt-embed-iframe");
     if (iframe) {
       iframe.hidden = true;
@@ -1006,6 +1009,7 @@
     if (spinner) spinner.hidden = true;
     var iframe = document.getElementById("yt-embed-iframe");
     if (iframe) {
+      iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
       iframe.src = embedUrl;
       iframe.hidden = false;
     }
@@ -1084,14 +1088,18 @@
     window.onYouTubeIframeAPIReady = function () {
       var target = document.getElementById("yt-audio-bridge");
       if (!target || !window.YT || !window.YT.Player) return;
+      var origin = /^https?:/i.test(window.location.origin) ? window.location.origin : "https://dmxplay.site";
       state.ytAudioPlayer = new window.YT.Player("yt-audio-bridge", {
         height: "1",
         width: "1",
+        host: "https://www.youtube-nocookie.com",
         videoId: state.ytPendingVideoId || "",
-        playerVars: { autoplay: 1, controls: 0, playsinline: 1, modestbranding: 1, rel: 0 },
+        playerVars: { autoplay: 1, controls: 0, playsinline: 1, modestbranding: 1, rel: 0, enablejsapi: 1, origin: origin },
         events: {
-          onReady: function () {
+          onReady: function (ev) {
             state.ytAudioReady = true;
+            var ifr = ev && ev.target && ev.target.getIframe && ev.target.getIframe();
+            if (ifr) ifr.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
             if (state.ytPendingVideoId) {
               var id = state.ytPendingVideoId;
               state.ytPendingVideoId = "";
@@ -1143,6 +1151,12 @@
     if (!url) {
       if (spinner) spinner.hidden = true;
       showPlayerStatus("Live stream awaiting API Worker", "Deploy api.dmxplay.site (or set your Worker URL in Settings) to play MovieBox & Castle video streams.");
+      return;
+    }
+    var rawYtId = window.DMXCatalogAPI && window.DMXCatalogAPI.extractYouTubeId ? window.DMXCatalogAPI.extractYouTubeId(url) : "";
+    if (rawYtId) {
+      pauseAudioForVideo();
+      mountYouTubeEmbed(window.DMXCatalogAPI.buildYouTubeEmbedUrl(rawYtId));
       return;
     }
     pauseAudioForVideo();

@@ -125,6 +125,7 @@ object YouTubeAudioBridge {
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <meta name="referrer" content="strict-origin-when-cross-origin">
           <style>
             html, body { margin: 0; padding: 0; background: #000; width: 200px; height: 200px; overflow: hidden; }
           </style>
@@ -162,7 +163,8 @@ object YouTubeAudioBridge {
                   playsinline: 1,
                   rel: 0,
                   modestbranding: 1,
-                  enablejsapi: 1
+                  enablejsapi: 1,
+                  origin: 'https://dmxplay.site'
                 },
                 events: {
                   onReady: function() {

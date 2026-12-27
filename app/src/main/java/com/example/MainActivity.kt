@@ -129,6 +129,9 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+            com.example.firebase.configureAppCheck(this, intent)
+        }
         viewModel.handleNotificationIntent(intent)
     }
 
