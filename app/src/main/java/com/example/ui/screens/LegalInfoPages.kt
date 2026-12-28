@@ -37,7 +37,8 @@ enum class LegalDocType(val title: String, val subtitle: String, val icon: Image
     TERMS("Terms & Conditions", "Usage rules, accounts & subscriptions", Icons.Filled.Gavel),
     PRIVACY("Privacy Policy", "Data handling, security & cloud sync", Icons.Filled.PrivacyTip),
     SUPPORT("Help & Support", "Contact us, website & official channels", Icons.Filled.SupportAgent),
-    DMCA("DMCA & Content Disclaimer", "Copyright notice & third-party streams", Icons.Filled.Policy)
+    DMCA("DMCA & Content Disclaimer", "Copyright notice & third-party streams", Icons.Filled.Policy),
+    LICENSE("Open-Source License", "GNU Affero General Public License v3.0", Icons.Filled.Policy)
 }
 
 private data class LegalSection(val heading: String, val body: String)
@@ -186,6 +187,16 @@ fun LegalDocumentDialog(
                         LegalDocType.PRIVACY -> privacySections()
                         LegalDocType.SUPPORT -> supportFaqSections()
                         LegalDocType.DMCA -> dmcaSections()
+                        LegalDocType.LICENSE -> licenseSections()
+                    }
+
+                    if (docType == LegalDocType.LICENSE) {
+                        OutlinedButton(
+                            onClick = { openExternalUrl("https://github.com/DonMcKendiez/DMXplay256/blob/main/LICENSE") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("View GNU AGPL-3.0-only license", color = CyanAccent)
+                        }
                     }
 
                     sections.forEach { sec ->
@@ -364,6 +375,21 @@ private fun termsSections(): List<LegalSection> = listOf(
         "5. Updates & Termination",
         "KendiesData Technologies Inc. may update features, pricing, or these terms at any time. Continued use after updates constitutes acceptance of the revised terms."
     )
+
+    private fun licenseSections(): List<LegalSection> = listOf(
+        LegalSection(
+            "DMXplay",
+            "Copyright (C) 2026 DMXplay. This program is free software: you may redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 only."
+        ),
+        LegalSection(
+            "No warranty",
+            "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the license text for the complete terms."
+        ),
+        LegalSection(
+            "Corresponding source",
+            "The corresponding source code and a copy of the license are available from the DMXplay256 repository. Adult Mode also uses the separately licensed unofficial-api-for-xvideos package; attribution and its license are listed in service/THIRD_PARTY_NOTICES.md."
+        )
+    )
 )
 
 private fun privacySections(): List<LegalSection> = listOf(
@@ -386,6 +412,10 @@ private fun privacySections(): List<LegalSection> = listOf(
     LegalSection(
         "5. Your Choices",
         "You may sign out anytime from the Settings User Dashboard or contact $SUPPORT_ADMIN_EMAIL to request account or data deletion."
+    ),
+    LegalSection(
+        "6. Adult Mode",
+        "Adult Mode searches and playback requests are sent to the self-hosted service configured by the device owner. User-requested downloads are streamed directly into the device's encrypted Incognito Vault and are not uploaded to DMXplay cloud storage or saved in public Downloads or Gallery folders."
     )
 )
 

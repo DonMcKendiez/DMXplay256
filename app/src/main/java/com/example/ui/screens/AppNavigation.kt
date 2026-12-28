@@ -1128,7 +1128,14 @@ fun AppUpdateDialog(
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun MainContent(viewModel: MovieViewModel) {
-    var activeTab by remember { mutableStateOf("home") } // home, search, watchlist, history, account, chats
+    val context = LocalContext.current
+    val navPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
+    var isAdultModeEnabled by remember { mutableStateOf(navPrefs.adultModeEnabled) }
+    var isKidModeActive by remember { mutableStateOf(navPrefs.isKidMode) }
+    val isVaultUnlocked by com.example.vault.IncognitoVaultManager.isUnlocked.collectAsStateWithLifecycle()
+    var activeTab by remember {
+        mutableStateOf(if (isAdultModeEnabled && !isKidModeActive) "adult_mode" else "home")
+    } // home, search, adult_mode, watchlist, history, account, chats
     var pendingChatRoomId by remember { mutableStateOf<String?>(null) }
     var unreadChatAlerts by remember { mutableIntStateOf(0) }
     var liveChatBannerAlert by remember { mutableStateOf<com.example.firebase.ChatAlertDoc?>(null) }
@@ -1137,9 +1144,16 @@ fun MainContent(viewModel: MovieViewModel) {
     val isForceUpdateActive = updateInfo?.isForceUpdate == true
     var forceUpdateAllowDownloadsOnly by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
     val chatAuthUser by remember { com.google.firebase.auth.FirebaseAuth.getInstance().authStateFlow() }
         .collectAsStateWithLifecycle(initialValue = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser)
+
+    LaunchedEffect(isKidModeActive, isAdultModeEnabled) {
+        if (isKidModeActive && isAdultModeEnabled) {
+            navPrefs.adultModeEnabled = false
+            isAdultModeEnabled = false
+            if (activeTab == "adult_mode") activeTab = "home"
+        }
+    }
 
     LaunchedEffect(chatAuthUser?.uid) {
         val uid = chatAuthUser?.uid
@@ -1243,13 +1257,18 @@ fun MainContent(viewModel: MovieViewModel) {
         activeTab = "settings"
     }
 
+    BackHandler(enabled = activeTab == "adult_mode") {
+        activeTab = if (isAdultModeEnabled) "home" else "incognito_vault"
+    }
+
     BackHandler(
         enabled = activeTab != "home" &&
             activeTab != "manage_categories" &&
             activeTab != "history" &&
             activeTab != "inbox" &&
             activeTab != "watchlist" &&
-            activeTab != "download"
+            activeTab != "download" &&
+            activeTab != "adult_mode"
     ) {
         activeTab = "home"
     }
@@ -1278,9 +1297,18 @@ fun MainContent(viewModel: MovieViewModel) {
         }
     }
 
-    val navPrefs = remember(context) { com.example.data.preferences.PreferencesManager(context) }
     var showFloatingAiButton by remember { mutableStateOf(navPrefs.showFloatingAiButton) }
-    var isKidModeActive by remember { mutableStateOf(navPrefs.isKidMode) }
+
+    val setAdultModeEnabled: (Boolean) -> Unit = { enabled ->
+        isAdultModeEnabled = enabled && !isKidModeActive
+        navPrefs.adultModeEnabled = isAdultModeEnabled
+        if (isAdultModeEnabled) {
+            activeTab = "adult_mode"
+        } else if (activeTab == "adult_mode") {
+            if (viewModel.isMusic) viewModel.switchProvider(navPrefs.lastVideoProvider)
+            activeTab = "home"
+        }
+    }
 
     val musicViewModel: com.example.ui.viewmodel.MusicViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     var showGlobalMusicFullPlayer by remember { mutableStateOf(false) }
@@ -1333,7 +1361,7 @@ fun MainContent(viewModel: MovieViewModel) {
     }
 
     LaunchedEffect(viewModel.activeProvider) {
-        if (viewModel.activeProvider == com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC) {
+        if (viewModel.activeProvider == com.example.data.preferences.PreferencesManager.PROVIDER_MUSIC && !isAdultModeEnabled) {
             activeTab = "music"
         } else if (viewModel.activeProvider.isNotBlank()) {
             navPrefs.lastVideoProvider = viewModel.activeProvider
@@ -1344,7 +1372,9 @@ fun MainContent(viewModel: MovieViewModel) {
         activeTab = "music"
     }
     val handleTabSelection: (String) -> Unit = { tabId ->
-        if (tabId == "music") {
+        if (tabId == "adult_mode") {
+            if (!isKidModeActive) activeTab = tabId
+        } else if (tabId == "music") {
             activeTab = "music"
         } else {
             if ((tabId == "home" || tabId == "search" || tabId == "livetv") && viewModel.isMusic) {
@@ -1366,7 +1396,8 @@ fun MainContent(viewModel: MovieViewModel) {
             activeTab != "ai" &&
             activeTab != "inbox" &&
             activeTab != "chats" &&
-            activeTab != "incognito_vault"
+            activeTab != "incognito_vault" &&
+            !(activeTab == "adult_mode" && !isVaultUnlocked)
 
         Row(modifier = Modifier.fillMaxSize()) {
             // PrimeVision-inspired dark-sapphire sidebar for tablets & wide displays
@@ -1374,6 +1405,8 @@ fun MainContent(viewModel: MovieViewModel) {
                 TabletSidebarRail(
                     activeTab = activeTab,
                     isForceUpdateActive = isForceUpdateActive,
+                    isAdultModeEnabled = isAdultModeEnabled,
+                    isKidModeActive = isKidModeActive,
                     unreadChatAlerts = unreadChatAlerts,
                     historyItems = historyItems,
                     onSelectTab = handleTabSelection,
@@ -1572,7 +1605,10 @@ fun MainContent(viewModel: MovieViewModel) {
                             onNavigateToAiKey = { activeTab = "ai_key_billing" },
                             onNavigateToDownloader = { activeTab = "yt_downloader" },
                             onNavigateToIncognitoVault = { activeTab = "incognito_vault" },
-                            onKidModeChanged = { enabled -> isKidModeActive = enabled },
+                            onKidModeChanged = { enabled ->
+                                isKidModeActive = enabled
+                                if (enabled) setAdultModeEnabled(false)
+                            },
                             showFloatingAiButton = showFloatingAiButton,
                             onToggleFloatingAiButton = { enabled ->
                                 showFloatingAiButton = enabled
@@ -1580,8 +1616,29 @@ fun MainContent(viewModel: MovieViewModel) {
                             }
                         )
                         "incognito_vault" -> IncognitoVaultScreen(
-                            onBack = { activeTab = "settings" }
+                            onBack = { activeTab = "settings" },
+                            isKidModeActive = isKidModeActive,
+                            onOpenAdultMode = {
+                                if (!isKidModeActive) activeTab = "adult_mode"
+                            }
                         )
+                        "adult_mode" -> if (isVaultUnlocked) {
+                            AdultVideosScreen(
+                                isKidModeActive = isKidModeActive,
+                                isAdultModeEnabled = isAdultModeEnabled,
+                                onEnableAdultMode = { setAdultModeEnabled(true) },
+                                onDisableAdultMode = { setAdultModeEnabled(false) },
+                                onBack = {
+                                    activeTab = if (isAdultModeEnabled) "home" else "incognito_vault"
+                                }
+                            )
+                        } else {
+                            IncognitoVaultScreen(
+                                onBack = { activeTab = "home" },
+                                isKidModeActive = isKidModeActive,
+                                onOpenAdultMode = { activeTab = "adult_mode" }
+                            )
+                        }
                         "manage_categories" -> ManageCategoriesScreen(
                             viewModel,
                             onBack = { activeTab = "settings" }
@@ -1664,6 +1721,8 @@ fun MainContent(viewModel: MovieViewModel) {
                             FloatingPillBottomBar(
                                 activeTab = activeTab,
                                 isForceUpdateActive = isForceUpdateActive,
+                                isAdultModeEnabled = isAdultModeEnabled,
+                                isKidModeActive = isKidModeActive,
                                 unreadChatAlerts = unreadChatAlerts,
                                 onSelectTab = handleTabSelection
                             )
@@ -2257,24 +2316,33 @@ private fun DraggableFloatingAiButton(
 private fun FloatingPillBottomBar(
     activeTab: String,
     isForceUpdateActive: Boolean,
+    isAdultModeEnabled: Boolean,
+    isKidModeActive: Boolean,
     unreadChatAlerts: Int = 0,
     onSelectTab: (String) -> Unit
 ) {
-    val items = remember(isForceUpdateActive) {
+    val items = remember(isForceUpdateActive, isAdultModeEnabled, isKidModeActive) {
         if (isForceUpdateActive) {
             listOf(
                 NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download")
             )
         } else {
-            listOf(
-                NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-                NavTabItem("search", "Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-                NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
-                NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
-                NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
-                NavTabItem("yt_downloader", "Download", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
-                NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
-            )
+            buildList {
+                if (isAdultModeEnabled && !isKidModeActive) {
+                    add(NavTabItem("adult_mode", "Adult", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_adult_mode"))
+                }
+                addAll(
+                    listOf(
+                        NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+                        NavTabItem("search", "Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+                        NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
+                        NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
+                        NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
+                        NavTabItem("yt_downloader", "Download", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
+                        NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+                    )
+                )
+            }
         }
     }
 
@@ -2343,28 +2411,37 @@ private fun FloatingPillBottomBar(
 private fun TabletSidebarRail(
     activeTab: String,
     isForceUpdateActive: Boolean,
+    isAdultModeEnabled: Boolean,
+    isKidModeActive: Boolean,
     unreadChatAlerts: Int = 0,
     historyItems: List<HistoryEntity>,
     onSelectTab: (String) -> Unit,
     onResumeItem: (HistoryEntity) -> Unit
 ) {
-    val items = remember(isForceUpdateActive) {
+    val items = remember(isForceUpdateActive, isAdultModeEnabled, isKidModeActive) {
         if (isForceUpdateActive) {
             listOf(
                 NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download")
             )
         } else {
-            listOf(
-                NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-                NavTabItem("search", "Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-                NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
-                NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
-                NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
-                NavTabItem("yt_downloader", "Downloader", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
-                NavTabItem("ai_key_billing", "AI Key & Billing", Icons.Filled.Key, Icons.Outlined.Key, "nav_ai_key_billing"),
-                NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
-                NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
-            )
+            buildList {
+                if (isAdultModeEnabled && !isKidModeActive) {
+                    add(NavTabItem("adult_mode", "Adult Mode", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_adult_mode"))
+                }
+                addAll(
+                    listOf(
+                        NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+                        NavTabItem("search", "Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+                        NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
+                        NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
+                        NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
+                        NavTabItem("yt_downloader", "Downloader", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
+                        NavTabItem("ai_key_billing", "AI Key & Billing", Icons.Filled.Key, Icons.Outlined.Key, "nav_ai_key_billing"),
+                        NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
+                        NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+                    )
+                )
+            }
         }
     }
     val recentWatching = remember(historyItems) {

@@ -176,33 +176,45 @@ object IncognitoVaultManager {
         uri: Uri,
         title: String
     ): Result<VaultVideoItem> = withContext(Dispatchers.IO) {
-        runCatching {
-            check(_isUnlocked.value) { "Unlock Incognito Mode first." }
-            val id = UUID.randomUUID().toString()
-            val fileName = "v_${id.take(12)}.dmxv"
-            val outFile = File(vaultDir(context), fileName)
+        val input = context.contentResolver.openInputStream(uri)
+            ?: return@withContext Result.failure(IOException("Could not open selected video."))
+        importVideoStream(context, input, title)
+    }
 
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-            val iv = cipher.iv
+    suspend fun importVideoStream(
+        context: Context,
+        inputStream: java.io.InputStream,
+        title: String
+    ): Result<VaultVideoItem> = withContext(Dispatchers.IO) {
+        var outFile: File? = null
+        try {
+            inputStream.use { input ->
+                check(_isUnlocked.value) { "Unlock Incognito Mode first." }
+                val id = UUID.randomUUID().toString()
+                val fileName = "v_${id.take(12)}.dmxv"
+                val targetFile = File(vaultDir(context), fileName)
+                outFile = targetFile
 
-            var bytesWritten = 0L
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(outFile).use { fos ->
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+                val iv = cipher.iv
+
+                var bytesWritten = 0L
+                FileOutputStream(targetFile).use { fos ->
                     fos.write(MAGIC)
                     fos.write(FORMAT_VERSION.toInt())
                     fos.write(iv)
                     CipherOutputStream(fos, cipher).use { cos ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
-                            val r = input.read(buf)
-                            if (r <= 0) break
-                            cos.write(buf, 0, r)
-                            bytesWritten += r
+                            val count = input.read(buf)
+                            if (count < 0) break
+                            cos.write(buf, 0, count)
+                            bytesWritten += count
                         }
                     }
                 }
-            } ?: throw IOException("Could not open selected video.")
+            }
 
             val item = VaultVideoItem(
                 id = id,
@@ -214,7 +226,11 @@ object IncognitoVaultManager {
             val updated = listOf(item) + _items.value
             saveIndex(context, updated)
             _items.value = updated
-            item
+            Result.success(item)
+            }
+        } catch (e: Exception) {
+            outFile?.delete()
+            Result.failure(e)
         }
     }
 

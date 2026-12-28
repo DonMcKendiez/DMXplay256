@@ -54,6 +54,7 @@ class PreferencesManager(context: Context) {
         const val KEY_LAST_WHATSAPP_PROMPT_TS = "last_whatsapp_prompt_timestamp"
         const val DEFAULT_FREE_MAX_QUALITY = "460p"
         const val KEY_SHOW_FLOATING_AI_BUTTON = "show_floating_ai_button"
+        const val KEY_ADULT_MODE_ENABLED = "adult_mode_enabled"
         const val KEY_FLOATING_AI_X = "floating_ai_x"
         const val KEY_FLOATING_AI_Y = "floating_ai_y"
         const val KEY_LAST_VIDEO_PROVIDER = "last_video_provider"
@@ -62,6 +63,10 @@ class PreferencesManager(context: Context) {
     var showFloatingAiButton: Boolean
         get() = prefs.getBoolean(KEY_SHOW_FLOATING_AI_BUTTON, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_FLOATING_AI_BUTTON, value).apply()
+
+    var adultModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ADULT_MODE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_ADULT_MODE_ENABLED, value).apply()
 
     var floatingAiX: Float
         get() = prefs.getFloat(KEY_FLOATING_AI_X, 0.94f).coerceIn(0f, 1f)

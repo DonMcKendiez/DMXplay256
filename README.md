@@ -17,6 +17,7 @@ DMXplay is an Android media streaming application built with Kotlin, Jetpack Com
   - AI-curated music playlists and track suggestions
 - **Adaptive Video Player**: Opens with sensor-driven auto-rotation (`SCREEN_ORIENTATION_FULL_SENSOR`), immersive landscape controls, subtitle switching, audio tracks, playback speed controls, Chromecast casting, and offline playback.
 - **Offline Downloads**: Queue movies and episodes with selectable quality levels and manage downloaded files offline.
+- **Private Adult Mode (18+)**: Once enabled, Adult Mode becomes the default launch destination and stays available in the main navigation. It requires an unlocked Incognito Vault and age confirmation; users can return to the existing movie, series, music, and live TV sections or turn Adult Mode off. Downloads are streamed directly into the vault's AES-256-GCM encrypted storage; Kid Mode blocks entry.
 - **Private Accounts & Cloud Sync**: Watch history, favorites, playlists, reward passes, and payment records are isolated per user. Google Sign-In via Credential Manager unlocks encrypted Firestore cloud sync.
 - **Encrypted Support Inbox & WhatsApp Business**:
   - Send support messages or title requests directly to WhatsApp Business (`+256 707 756 855`).
@@ -54,6 +55,7 @@ Enable **Settings -> Pages -> Deploy from a branch (`main` / `/docs`)** in GitHu
 - **Local Cache**: Room (`moviebox_database` v3) with migrations `1 -> 2` and `2 -> 3`, scoped by `ownerUserId`.
 - **Networking**: OkHttp + Retrofit with optional DoH (`AppDohDns`) and centralized v4.x MovieBox headers (`MovieBoxClientConfig`).
 - **Media**: AndroidX Media3 ExoPlayer with PiP, background playback, and subtitle support.
+- **Adult Mode**: Optional self-hosted Python service in [`service/`](service/) wraps the AGPL-3.0-only XVideos client; configure its HTTPS URL as `XVIDEOS_API_URL` in the untracked `.env` before building.
 - **Background Updates**: WorkManager (`RecommendationAndUpdateWorker`) checking `DonMcKendiez/DMXplay256/main/version.json` with semantic version comparison.
 
 ## Building
@@ -66,6 +68,10 @@ Enable **Settings -> Pages -> Deploy from a branch (`main` / `/docs`)** in GitHu
 ./gradlew assembleDebug
 ```
 
+The 1.0.0 release uses Android `versionCode` 15 to remain upgrade-compatible with the existing listing. To enable Adult Mode, deploy the service in [`service/README.md`](service/README.md), configure `XVIDEOS_API_URL` and the same `XVIDEOS_API_TOKEN` in `.env`, then rebuild. Adult Mode is unavailable when these values are not configured. Downloads are encrypted directly into the existing private vault and do not enter public Downloads or Gallery folders.
+
+Debug APKs are built by the Android debug workflow and attached to version releases. To install a downloaded debug APK with Android Platform Tools and USB debugging enabled, run `adb install -r app-debug.apk`. Debug APKs are for testing, not Play Store distribution.
+
 ## License
 
-Licensed under the MIT License. See [LICENSE](LICENSE) for details.
+Licensed under the GNU Affero General Public License v3.0 only. See [`LICENSE`](LICENSE) and [`service/THIRD_PARTY_NOTICES.md`](service/THIRD_PARTY_NOTICES.md) for details.

@@ -19,8 +19,8 @@ android {
     applicationId = "com.dmxplay.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 14
-    versionName = "4.9"
+    versionCode = 15
+    versionName = "1.0.0"
 
     // Resolve Start.io App ID from untracked .env or process environment (never hardcoded)
     val envProps = Properties()
@@ -33,6 +33,14 @@ android {
       ?: "").trim()
     val safeStartAppId = if (rawStartAppId.equals("NOT_CONFIGURED", ignoreCase = true)) "" else rawStartAppId
     manifestPlaceholders["STARTAPP_APP_ID"] = safeStartAppId
+    val xvideosApiUrl = (envProps.getProperty("XVIDEOS_API_URL")
+      ?: System.getenv("XVIDEOS_API_URL")
+      ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "XVIDEOS_API_URL", "\"$xvideosApiUrl\"")
+    val xvideosApiToken = (envProps.getProperty("XVIDEOS_API_TOKEN")
+      ?: System.getenv("XVIDEOS_API_TOKEN")
+      ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "XVIDEOS_API_TOKEN", "\"$xvideosApiToken\"")
   }
 
   val keystorePropertiesFile = rootProject.file("key.properties")

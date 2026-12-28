@@ -306,7 +306,9 @@ fun IncognitoPinDialog(
 
 @Composable
 fun IncognitoVaultScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenAdultMode: () -> Unit = {},
+    isKidModeActive: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -441,6 +443,20 @@ fun IncognitoVaultScreen(
                     Icon(Icons.Filled.EnhancedEncryption, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Import Private Video (Zero-Permission Picker)", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (!isKidModeActive) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onOpenAdultMode,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFFF472B6).copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("vault_adult_mode_button")
+                ) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFFF472B6))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Browse Adult Mode (18+)", color = Color(0xFFFBCFE8), fontWeight = FontWeight.Bold)
                 }
             }
 

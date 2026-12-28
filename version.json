@@ -1,7 +1,7 @@
 {
-  "versionName": "4.9",
-  "versionCode": 14,
+  "versionName": "1.0.0",
+  "versionCode": 15,
   "forceUpdate": false,
-  "changelog": "• Add Music provider\n• Fix MovieBox playback, Ranking & All sections\n• Add external download path & multi-quality download picker\n• Improve download pause/resume & cancel\n• Add PikaShow as OTT and move MX Player\n• Improve Watch Page, episode navigation, More details & subtitles\n• Improve Next button & search suggestions\n• Add 18+ filter & improve Live TV",
+  "changelog": "• Introduce Adult Mode as an optional default experience behind the encrypted Incognito Vault\n• Add XVideos search, playback, and private encrypted downloads\n• Require an 18+ confirmation and keep Adult Mode unavailable in Kid Mode\n• Preserve existing movie, series, music, and live TV sections",
   "downloadUrl": "https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay.apk"
 }

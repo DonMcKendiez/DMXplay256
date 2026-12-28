@@ -794,6 +794,14 @@ fun SettingsOfficialDataCard(
                     subtitle = "Copyright notice & official brand info",
                     onClick = { onOpenLegalDoc(LegalDocType.DMCA) }
                 )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(horizontal = 16.dp))
+                OfficialDataRow(
+                    icon = Icons.Filled.Policy,
+                    tint = CyanAccent,
+                    title = "Open-Source License",
+                    subtitle = "GNU Affero General Public License v3.0",
+                    onClick = { onOpenLegalDoc(LegalDocType.LICENSE) }
+                )
             }
         }
     }
