@@ -180,11 +180,12 @@ object AuthDiagnostics {
 }
 
 fun resolveWebClientId(context: Context): Pair<String, Boolean> {
-    val fromRes = try {
-        context.getString(R.string.default_web_client_id).trim()
-    } catch (_: Exception) {
-        ""
-    }
+    val resourceId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    val fromRes = if (resourceId == 0) "" else context.getString(resourceId).trim()
     return fromRes to fromRes.isNotBlank()
 }
 

@@ -188,18 +188,18 @@ object IncognitoVaultManager {
     ): Result<VaultVideoItem> = withContext(Dispatchers.IO) {
         var outFile: File? = null
         try {
-            inputStream.use { input ->
-                check(_isUnlocked.value) { "Unlock Incognito Mode first." }
-                val id = UUID.randomUUID().toString()
-                val fileName = "v_${id.take(12)}.dmxv"
-                val targetFile = File(vaultDir(context), fileName)
-                outFile = targetFile
+            check(_isUnlocked.value) { "Unlock Incognito Mode first." }
+            val id = UUID.randomUUID().toString()
+            val fileName = "v_${id.take(12)}.dmxv"
+            val targetFile = File(vaultDir(context), fileName)
+            outFile = targetFile
+            var bytesWritten = 0L
 
+            inputStream.use { input ->
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
                 val iv = cipher.iv
 
-                var bytesWritten = 0L
                 FileOutputStream(targetFile).use { fos ->
                     fos.write(MAGIC)
                     fos.write(FORMAT_VERSION.toInt())
@@ -227,7 +227,6 @@ object IncognitoVaultManager {
             saveIndex(context, updated)
             _items.value = updated
             Result.success(item)
-            }
         } catch (e: Exception) {
             outFile?.delete()
             Result.failure(e)
