@@ -70,7 +70,7 @@ Enable **Settings -> Pages -> Deploy from a branch (`main` / `/docs`)** in GitHu
 
 The 1.0.0 release uses Android `versionCode` 15 to remain upgrade-compatible with the existing listing. To enable Adult Mode, deploy the service in [`service/README.md`](service/README.md), configure `XVIDEOS_API_URL` and the same `XVIDEOS_API_TOKEN` in `.env`, then rebuild. Adult Mode is unavailable when these values are not configured. Downloads are encrypted directly into the existing private vault and do not enter public Downloads or Gallery folders.
 
-Debug APKs are built by the Android debug workflow and attached to version releases. To install a downloaded debug APK with Android Platform Tools and USB debugging enabled, run `adb install -r app-debug.apk`. Debug APKs are for testing, not Play Store distribution.
+Debug APKs are built by the Android debug workflow and uploaded as workflow artifacts; the first release also includes its tested APK. To install a downloaded debug APK with Android Platform Tools and USB debugging enabled, run `adb install -r app-debug.apk`. Debug APKs are for testing, not Play Store distribution.
 
 ## License
 
