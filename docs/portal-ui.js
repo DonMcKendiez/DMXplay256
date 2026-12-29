@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var APK_URL = "https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk";
+  var APK_URL = "https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/app-debug.apk";
   var API = window.DMXPortalApi;
   var currentHls = null;
 

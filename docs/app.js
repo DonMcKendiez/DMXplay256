@@ -3,7 +3,7 @@
 
   var REPO = "DonMcKendiez/DMXplay256";
   var VERSION_URL = "https://cdn.jsdelivr.net/gh/" + REPO + "@main/version.json?t=" + Date.now();
-  var APK_DIRECT_URL = "https://github.com/" + REPO + "/releases/latest/download/DMXplay-latest.apk";
+  var APK_DIRECT_URL = "https://github.com/" + REPO + "/releases/latest/download/app-debug.apk";
   var PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.dmxplay.app";
   // Flip PLAY_STORE_LIVE to true once com.dmxplay.app is live on Google Play Console
   var PLAY_STORE_LIVE = false;
@@ -107,7 +107,7 @@
         if (dlLabel) dlLabel.textContent = "Download DMXplay v" + ver + " APK";
         if (sideLabel) sideLabel.textContent = "Get App v" + ver;
         if (bannerLabel) bannerLabel.textContent = "Download v" + ver + " APK";
-        if (notifText) notifText.textContent = "DMXplay v" + ver + " • DMXplay-latest.apk";
+        if (notifText) notifText.textContent = "DMXplay v" + ver + " • app-debug.apk";
       })
       .catch(function () {});
   }
@@ -477,7 +477,7 @@
     if (/^subscription$/i.test(target)) {
       openModal("upgrade-modal");
     } else if (/^download_apk$/i.test(target)) {
-      window.open("https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk", "_blank", "noopener,noreferrer");
+      window.open(APK_DIRECT_URL, "_blank", "noopener,noreferrer");
     } else if (/^live_tv$/i.test(target)) {
       state.filter = "iptv";
       switchView("home");
