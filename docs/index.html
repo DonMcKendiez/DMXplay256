@@ -10,23 +10,28 @@
   <link rel="apple-touch-icon" href="./assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./portal.css">
 </head>
 <body data-page="home">
   <div id="page-content" hidden>
-    <section class="dmx-hero">
-      <img id="hero-bg" class="dmx-hero-bg" src="./assets/favicon.png" alt="">
-      <div class="dmx-hero-scrim"></div>
+    <section class="dmx-hero" id="dmx-hero" aria-label="Featured spotlight">
+      <div class="dmx-hero-backdrop" aria-hidden="true"><img id="hero-bg" alt=""></div>
+      <div class="dmx-hero-scrim" aria-hidden="true"></div>
       <div class="dmx-hero-body">
-        <span class="dmx-eyebrow" id="hero-source">Connecting Live Catalog...</span>
+        <span class="dmx-hero-chip" id="hero-source"><span class="dmx-live-dot" aria-hidden="true"></span><span id="hero-source-text">Loading live catalog</span></span>
         <h1 id="hero-title">DMXplay Entertainment Portal</h1>
+        <div class="dmx-hero-meta" id="hero-meta"></div>
         <p id="hero-desc">Movies, series, official Nollywood releases, YouTube Music with synced lyrics, and live global television — all in one sleek obsidian-blue hub.</p>
         <div class="dmx-hero-actions">
-          <button type="button" class="btn btn-primary btn-lg" id="hero-play-btn">Watch Spotlight</button>
+          <button type="button" class="btn btn-primary btn-lg" id="hero-play-btn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Watch Spotlight</button>
           <a class="btn btn-glass btn-lg" href="./movies.html">Browse Movies</a>
-          <a class="btn btn-glass btn-lg" href="./downloads.html">Get Android App</a>
+          <a class="btn btn-ghost btn-lg" href="./downloads.html">Get Android App</a>
         </div>
+        <div class="dmx-hero-dots" id="hero-dots" aria-label="Spotlight titles"></div>
+      </div>
+      <div class="dmx-hero-poster" id="hero-poster" hidden>
+        <img id="hero-poster-img" alt="">
       </div>
     </section>
 

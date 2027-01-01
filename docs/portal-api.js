@@ -19,15 +19,46 @@
     recentSearch: "dmx_recent_search_v2"
   };
 
-  var CURATED_NOLLYWOOD = [
-    { id: "yt_m0y8y5lN3V8", videoId: "m0y8y5lN3V8", title: "Latest Nollywood Blockbuster Drama", channel: "Nollywood Official", duration: "1:52:10", views: "1.4M views", year: "2025", genre: "Drama", rating: "4.7", poster: "https://i.ytimg.com/vi/m0y8y5lN3V8/hqdefault.jpg", type: "nollywood", source: "YouTube" },
-    { id: "yt_0lC0v4P7Z6c", videoId: "0lC0v4P7Z6c", title: "Love in Lagos — Full Movie", channel: "RuthKadiri247", duration: "1:44:22", views: "2.1M views", year: "2025", genre: "Romance", rating: "4.8", poster: "https://i.ytimg.com/vi/0lC0v4P7Z6c/hqdefault.jpg", type: "nollywood", source: "YouTube" },
-    { id: "yt_8J9kL2mN4pQ", videoId: "8J9kL2mN4pQ", title: "Royal Heir — African Epic", channel: "Maurice Sam TV", duration: "2:08:15", views: "980K views", year: "2025", genre: "Royal Drama", rating: "4.6", poster: "https://i.ytimg.com/vi/8J9kL2mN4pQ/hqdefault.jpg", type: "nollywood", source: "YouTube" }
+  // Verified full-length Nollywood releases on official YouTube channels (fallback when the Worker is offline)
+  var NOLLYWOOD_VIDEOS = [
+    { videoId: "xmgZBiyGriQ", title: "DUBAI LORD — Kanayo O. Kanayo, Sylvester Madu", channel: "ZPL Nolly TV", duration: "1:40:34", tag: "latest" },
+    { videoId: "VKbpLvM7fIE", title: "BETTER THAN YOU — ChaCha Eke, Deza The Great", channel: "RuthKadiri247", duration: "2:14:27", tag: "latest" },
+    { videoId: "2srDeu-HQxo", title: "A CHILD CALLED STAY — Bimbo Ademoye, John Ekanem", channel: "Bimbo Ademoye TV", duration: "2:32:55", tag: "latest" },
+    { videoId: "RVneraVhqKE", title: "BEFORE I MARRY YOU — Ruth Kadiri, Stephen Odimgbe", channel: "S.O Nolly TV", duration: "2:32:15", tag: "romance" },
+    { videoId: "DQTthAKnbiQ", title: "SWEET DIJA — Maurice Sam, Ruth Kadiri", channel: "Maurice Sam TV", duration: "2:17:09", tag: "romance" },
+    { videoId: "Ick5fRsN260", title: "The Two Royal Princess At War — African Epic", channel: "KODI TV", duration: "1:50:46", tag: "royal" },
+    { videoId: "HLSpRC2MY_w", title: "THE CROWN OF POWERS — Ugezu J. Ugezu", channel: "EPICGROUND TV", duration: "5:09:52", tag: "royal" },
+    { videoId: "2ooOxMYFugI", title: "PACKAGED TROUBLE — Sonia Uche | Nollywood Comedy", channel: "TOPNOLLY TV", duration: "1:40:17", tag: "comedy" },
+    { videoId: "ZuKbGxlehYQ", title: "EDO NO BE LAGOS — Uzor Arukwe, Stephen Odimgbe", channel: "MOVIES STAGE", duration: "1:47:40", tag: "comedy" },
+    { videoId: "bYhfrmdTJ20", title: "The Primaries — Nkem Owoh, Kamo State", channel: "ONLY GOOD FILMS TV", duration: "2:17:48", tag: "comedy" },
+    { videoId: "iqkTIkKM8wI", title: "EXPLOSION RELOADED — Kenneth Okonkwo | Action Thriller", channel: "TECO BENSON TV", duration: "4:02:54", tag: "thriller" },
+    { videoId: "W6x_Kxxbd6E", title: "DRUG CARTEL — Kanayo O. Kanayo, Sylvester Madu", channel: "NOLLYWOOD PREMIUM MOVIES TV", duration: "3:03:33", tag: "thriller" }
   ];
 
-  // Fallback IMDb seed queries when neither Worker nor TMDB key is reachable
-  var IMDB_MOVIE_SEEDS = ["dune", "oppenheimer", "interstellar", "avengers", "batman", "spider man", "gladiator", "inception"];
-  var IMDB_SERIES_SEEDS = ["stranger things", "last of us", "breaking bad", "game of thrones", "squid game", "the boys"];
+  var NOLLYWOOD_TAGS = {
+    "latest": "latest, new, 2025, 2026",
+    "romance": "romance, ruth kadiri, love, marry, wedding",
+    "royal": "royal, epic, king, crown, throne, princess, african",
+    "comedy": "comedy, funny, laugh",
+    "thriller": "thriller, action, cartel, crime"
+  };
+
+  function nollywoodItem(v) {
+    return {
+      id: "yt_" + v.videoId,
+      videoId: v.videoId,
+      title: v.title,
+      channel: v.channel,
+      duration: v.duration,
+      year: "2026",
+      genre: v.tag,
+      poster: "https://i.ytimg.com/vi/" + v.videoId + "/hqdefault.jpg",
+      type: "nollywood",
+      source: "YouTube"
+    };
+  }
+
+  var CURATED_NOLLYWOOD = NOLLYWOOD_VIDEOS.map(nollywoodItem);
 
   var CURATED_MUSIC_SEEDS = [
     { id: "music_kJQP7kiw5Fk", videoId: "kJQP7kiw5Fk", title: "Despacito", artist: "Luis Fonsi ft. Daddy Yankee", duration: "4:41", poster: "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg", genre: "Pop", source: "YouTube Music" },
@@ -128,13 +159,6 @@
   async function workerGet(pathAndQuery, timeoutMs) {
     var base = getWorkerUrl();
     return fetchJsonWithTimeout(base + pathAndQuery, { headers: { Accept: "application/json" } }, timeoutMs || 6000);
-  }
-
-  function upgradeImdbPoster(url) {
-    if (!url) return "";
-    return String(url)
-      .replace(/^http:\/\//i, "https://")
-      .replace(/\._V1_.*?\.(jpg|jpeg|png)$/i, "._V1_UX720_.$1");
   }
 
   function normalizeMovieBoxItem(raw) {
@@ -241,72 +265,103 @@
     }
   }
 
-  // ---- Tier 3: Direct IMDb JSONP (always works from GitHub Pages) ----
-  function imdbJsonp(query) {
-    return new Promise(function (resolve) {
-      var clean = String(query || "").trim().toLowerCase();
-      if (!clean) return resolve([]);
-      var chMatch = clean.match(/[a-z0-9]/);
-      if (!chMatch) return resolve([]);
-      var safeQ = clean.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-      if (!safeQ) return resolve([]);
-      var cbName = "imdb$" + safeQ;
-      var prev = window[cbName];
-      var script = document.createElement("script");
-      var done = false;
-      var timer = setTimeout(function () { finish([]); }, 4800);
+  // ---- Tier 3: Bundled DMXplay catalog + CORS-friendly public APIs ----
+  var catalogPromise = null;
 
-      function finish(list) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        try { delete script.onerror; script.remove(); } catch (_) {}
-        if (prev !== undefined) window[cbName] = prev;
-        else { try { delete window[cbName]; } catch (_) {} }
-        resolve(list);
-      }
+  function loadCatalog() {
+    if (!catalogPromise) {
+      catalogPromise = fetchJsonWithTimeout("./data/catalog.json", {}, 8000)
+        .then(function (data) { return data && typeof data === "object" ? data : { movies: [], series: [] }; })
+        .catch(function () { return { movies: [], series: [] }; });
+    }
+    return catalogPromise;
+  }
 
-      window[cbName] = function (data) {
-        var out = ((data && data.d) || []).filter(function (row) {
-          return row && row.id && row.l && row.i && row.i.imageUrl;
-        }).map(function (row) {
-          var isSeries = /tv|series|mini/i.test(String(row.qid || row.q || ""));
-          return {
-            id: "imdb_" + row.id,
-            imdbId: row.id,
-            title: row.l,
-            year: String(row.y || "2025"),
-            rating: row.rank ? (Math.max(6.8, Math.min(9.2, 9.2 - Math.log10(row.rank + 1) * 0.45))).toFixed(1) : "7.8",
-            genre: String(row.q || (isSeries ? "TV Series" : "Movie")),
-            description: row.s ? "Starring " + row.s + "." : "Explore details and trailers on DMXplay.",
-            poster: upgradeImdbPoster(row.i.imageUrl),
-            backdrop: upgradeImdbPoster(row.i.imageUrl),
-            type: isSeries ? "series" : "movie",
-            source: "IMDb"
-          };
-        });
-        finish(out);
-      };
-      script.async = true;
-      script.onerror = function () { finish([]); };
-      script.src = "https://v2.sg.media-imdb.com/suggestion/" + chMatch[0] + "/" + encodeURIComponent(safeQ) + ".json";
-      document.head.appendChild(script);
+  // The catalog ships canonical genre names; the pages send TMDB genre IDs.
+  var GENRE_IDS = {
+    "28": ["Action"], "12": ["Adventure"], "16": ["Animation"], "35": ["Comedy"], "80": ["Crime"],
+    "99": ["Documentary"], "18": ["Drama"], "10751": ["Family"], "14": ["Fantasy"], "36": ["History"],
+    "27": ["Horror"], "9648": ["Mystery"], "10749": ["Romance"], "878": ["Sci-Fi"], "53": ["Thriller"],
+    "10752": ["War"], "10759": ["Action", "Adventure"], "10762": ["Kids"], "10764": ["Reality"],
+    "10765": ["Sci-Fi", "Fantasy"]
+  };
+
+  var MOOD_GENRES = {
+    "feel good": ["Comedy", "Family", "Romance"],
+    "mind bending": ["Sci-Fi", "Mystery", "Thriller"],
+    "epic": ["Adventure", "Fantasy", "Action"],
+    "heartwarming": ["Drama", "Family", "Romance"],
+    "adrenaline": ["Action", "Thriller"]
+  };
+
+  function catalogItem(raw) {
+    return Object.assign({}, raw, {
+      genre: (raw.genres || []).join(", "),
+      year: raw.year ? String(raw.year) : "",
+      source: raw.source || "DMXplay Catalog"
     });
   }
 
-  async function fetchImdbCatalog(seeds, wantType) {
-    var results = await Promise.all(seeds.map(imdbJsonp));
-    var out = [];
-    var seen = new Set();
-    results.forEach(function (arr) {
-      arr.forEach(function (item) {
-        if (seen.has(item.id)) return;
-        if (wantType && item.type !== wantType) return;
-        seen.add(item.id);
-        out.push(item);
-      });
+  function filterCatalog(items, genreId, opts) {
+    var options = opts || {};
+    var wantedGenres = genreId ? (GENRE_IDS[String(genreId)] || []) : [];
+    var decade = options.decade ? parseInt(options.decade, 10) : null;
+    var region = String(options.region || "").toUpperCase();
+    var mood = String(options.mood || "").toLowerCase();
+    var moodGenres = [];
+    Object.keys(MOOD_GENRES).forEach(function (k) {
+      if (mood.indexOf(k) !== -1) moodGenres = moodGenres.concat(MOOD_GENRES[k]);
     });
-    return out;
+    var moodWords = mood.split(/\s+/).filter(function (w) { return w.length > 3; });
+    var hasMoodRule = moodGenres.length > 0 || moodWords.length > 0;
+
+    return items.filter(function (it) {
+      var genres = it.genres || [];
+      if (wantedGenres.length && !genres.some(function (g) { return wantedGenres.indexOf(g) !== -1; })) return false;
+      if (decade !== null && !Number.isNaN(decade)) {
+        var y = parseInt(it.year, 10);
+        if (!y || y < decade || y > decade + 9) return false;
+      }
+      if (region && it.region !== region) return false;
+      if (mood && hasMoodRule) {
+        if (moodGenres.length && genres.some(function (g) { return moodGenres.indexOf(g) !== -1; })) return true;
+        var hay = [it.title, it.genre || "", it.description || "", it.cast || ""].join(" ").toLowerCase();
+        return moodWords.some(function (w) { return hay.indexOf(w) !== -1; });
+      }
+      return true;
+    });
+  }
+
+  async function getCatalogFallback(kind, genreId, opts) {
+    var data = await loadCatalog();
+    var list = kind === "series" ? (data.series || []) : (data.movies || []);
+    return filterCatalog(list, genreId, opts).map(catalogItem);
+  }
+
+  function stripHtml(html) {
+    return String(html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  async function tvMazeSearch(query) {
+    var data = await fetchJsonWithTimeout("https://api.tvmaze.com/search/shows?q=" + encodeURIComponent(query), {}, 6000);
+    return (data || []).slice(0, 12).map(function (row) {
+      var s = row && row.show;
+      if (!s || !s.name) return null;
+      var img = (s.image && (s.image.original || s.image.medium)) || "";
+      return {
+        id: "tvmaze_" + s.id,
+        title: s.name,
+        year: (s.premiered || "").slice(0, 4),
+        rating: s.rating && s.rating.average ? Number(s.rating.average).toFixed(1) : "",
+        genre: (s.genres || []).join(", "),
+        genres: s.genres || [],
+        description: stripHtml(s.summary) || "Series available on DMXplay.",
+        poster: img,
+        backdrop: img,
+        type: "series",
+        source: "TVMaze"
+      };
+    }).filter(Boolean);
   }
 
   // ---- Unified Movies & Series ----
@@ -402,22 +457,9 @@
         }
       } catch (_) {}
     }
-    // 3. Direct IMDb fallback (always works)
-    if (options.mood || options.region || options.decade) {
-      var qParts = [];
-      if (options.mood) qParts.push(options.mood);
-      if (options.region === "NG") qParts.push("nollywood");
-      else if (options.region === "KR") qParts.push("korean");
-      else if (options.region === "IN") qParts.push("bollywood");
-      else if (options.region === "JP") qParts.push("anime");
-      else if (options.region === "GB") qParts.push("british");
-      if (options.decade) qParts.push(String(options.decade).slice(0, 3) + "0");
-      var custom = await imdbJsonp(qParts.join(" ").trim() || "popular");
-      if (custom.length > 0) return { items: custom, source: "IMDb Public Catalog" };
-    }
-    var seeds = kind === "series" ? IMDB_SERIES_SEEDS : kind === "movie" ? IMDB_MOVIE_SEEDS : IMDB_MOVIE_SEEDS.slice(0, 4).concat(IMDB_SERIES_SEEDS.slice(0, 4));
-    var imdbItems = await fetchImdbCatalog(seeds, kind === "all" ? null : kind);
-    return { items: imdbItems, source: "IMDb Public Catalog" };
+    // 3. Bundled DMXplay catalog (filtered client-side, always available offline)
+    var fallbackItems = await getCatalogFallback(kind, genreId, options);
+    return { items: fallbackItems, source: "DMXplay Catalog" };
   }
 
   async function searchMoviesAndSeries(query) {
@@ -444,7 +486,16 @@
       } catch (_) {}
     }
     if (merged.length < 10) {
-      pushAll(await imdbJsonp(q));
+      var catalog = await loadCatalog();
+      var ql = q.toLowerCase();
+      var local = [].concat(catalog.movies || [], catalog.series || []).filter(function (it) {
+        var hay = [it.title, (it.genres || []).join(" "), it.genre || "", it.cast || "", it.description || ""].join(" ").toLowerCase();
+        return hay.indexOf(ql) !== -1;
+      }).slice(0, 12).map(catalogItem);
+      pushAll(local);
+    }
+    if (merged.length < 10) {
+      try { pushAll(await tvMazeSearch(q)); } catch (_) {}
     }
     return merged;
   }
@@ -453,6 +504,9 @@
     if (!item) return { kind: "none" };
     if (item.streamUrl && /\.m3u8|mp4/i.test(item.streamUrl)) {
       return { kind: /\.m3u8/i.test(item.streamUrl) ? "hls" : "mp4", url: item.streamUrl };
+    }
+    if (item.previewUrl && /^https:\/\//i.test(item.previewUrl)) {
+      return { kind: "audio", url: item.previewUrl };
     }
     if (item.videoId && /^[a-zA-Z0-9_-]{11}$/.test(item.videoId)) {
       return { kind: "youtube", videoId: item.videoId };
@@ -491,7 +545,14 @@
         };
       }
     } catch (_) {}
-    return { items: CURATED_NOLLYWOOD, source: "Curated Nollywood" };
+    var q = String(query || "").toLowerCase();
+    var matched = NOLLYWOOD_VIDEOS.filter(function (v) {
+      if (!q) return true;
+      var keys = (NOLLYWOOD_TAGS[v.tag] || "").split(", ");
+      return keys.some(function (k) { return k && q.indexOf(k) !== -1; });
+    });
+    if (!matched.length) matched = NOLLYWOOD_VIDEOS;
+    return { items: matched.map(nollywoodItem), source: "Curated Nollywood" };
   }
 
   // ---- Music & Synced Lyrics ----
@@ -520,8 +581,45 @@
         };
       }
     } catch (_) {}
-    var filtered = q ? CURATED_MUSIC_SEEDS.filter(function (m) {
-      return (m.title + " " + m.artist + " " + m.genre).toLowerCase().includes(q.toLowerCase());
+
+    // Live iTunes search gives real tracks + 30s previews for any artist or genre query
+    if (q) {
+      try {
+        var country = (getRegion() || "US").toUpperCase();
+        var itunes = await fetchJsonWithTimeout(
+          "https://itunes.apple.com/search?term=" + encodeURIComponent(q) + "&media=music&entity=song&limit=24&country=" + encodeURIComponent(country),
+          {}, 6500
+        );
+        var tracks = (itunes && itunes.results) || [];
+        if (tracks.length > 0) {
+          return {
+            items: tracks.map(function (t) {
+              var ms = Number(t.trackTimeMillis) || 0;
+              var mm = Math.floor(ms / 60000);
+              var ss = Math.floor((ms % 60000) / 1000);
+              return {
+                id: "itunes_" + t.trackId,
+                title: t.trackName,
+                artist: t.artistName,
+                album: t.collectionName || "",
+                duration: ms ? mm + ":" + (ss < 10 ? "0" : "") + ss : "Track",
+                genre: t.primaryGenreName || "Music",
+                poster: String(t.artworkUrl100 || "").replace("100x100bb", "600x600bb"),
+                previewUrl: t.previewUrl || "",
+                type: "music",
+                source: "iTunes"
+              };
+            }),
+            source: "iTunes Music"
+          };
+        }
+      } catch (_) {}
+    }
+
+    var tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+    var filtered = tokens.length ? CURATED_MUSIC_SEEDS.filter(function (m) {
+      var hay = (m.title + " " + m.artist + " " + m.genre).toLowerCase();
+      return tokens.some(function (t) { return hay.indexOf(t) !== -1; });
     }) : CURATED_MUSIC_SEEDS;
     return { items: filtered.length ? filtered : CURATED_MUSIC_SEEDS, source: "Featured Tracks" };
   }
@@ -653,31 +751,46 @@
   // ---- Diagnostics for Settings Page ----
   async function probeAllApis() {
     var out = {
-      worker: { label: "Media API Worker", url: getWorkerUrl(), ok: false, detail: "Checking..." },
-      tmdb: { label: "TMDB API v3 (Optional)", ok: false, detail: getTmdbKey() ? "Checking..." : "Not configured" },
-      imdb: { label: "IMDb Suggestion API", ok: false, detail: "Checking..." },
-      iptv: { label: "IPTV-Org Live Feeds", ok: false, detail: "Checking..." },
-      lrclib: { label: "LRCLIB Synced Lyrics", ok: false, detail: "Checking..." }
+      worker: { label: "Media API Worker", url: getWorkerUrl(), ok: false, detail: "Checking...", status: "CHECKING" },
+      tmdb: { label: "TMDB API v3 (Optional)", ok: false, detail: getTmdbKey() ? "Checking..." : "Not configured", status: "OPTIONAL" },
+      catalog: { label: "DMXplay Catalog (Bundled)", ok: false, detail: "Checking...", status: "CHECKING" },
+      tvmaze: { label: "TVMaze Series API", ok: false, detail: "Checking...", status: "CHECKING" },
+      itunes: { label: "iTunes Music API", ok: false, detail: "Checking...", status: "CHECKING" },
+      iptv: { label: "IPTV-Org Live Feeds", ok: false, detail: "Checking...", status: "CHECKING" },
+      lrclib: { label: "LRCLIB Synced Lyrics", ok: false, detail: "Checking...", status: "CHECKING" }
     };
 
     var tasks = [
       workerGet("/health", 4500).then(function (d) {
         out.worker.ok = Boolean(d && d.ok);
         out.worker.detail = d && d.region ? "Online (" + d.region + ")" : "Online";
-      }).catch(function () { out.worker.ok = false; out.worker.detail = "Offline / unreachable — using fallbacks"; }),
-      getTmdbKey()
-        ? tmdbGet("configuration").then(function () { out.tmdb.ok = true; out.tmdb.detail = "Connected"; }).catch(function () { out.tmdb.ok = false; out.tmdb.detail = "Invalid key or blocked"; })
-        : Promise.resolve(),
-      imdbJsonp("dune").then(function (r) {
-        out.imdb.ok = r.length > 0;
-        out.imdb.detail = r.length > 0 ? "Online (" + r.length + " sample titles)" : "No response";
+        out.worker.status = out.worker.ok ? "ONLINE" : "OFFLINE";
+      }).catch(function () {
+        out.worker.ok = false;
+        out.worker.detail = "Offline — Movies, Series, Music & Live TV use live public fallbacks";
+        out.worker.status = "OFFLINE";
       }),
+      getTmdbKey()
+        ? tmdbGet("configuration").then(function () { out.tmdb.ok = true; out.tmdb.detail = "Connected"; out.tmdb.status = "ONLINE"; }).catch(function () { out.tmdb.ok = false; out.tmdb.detail = "Invalid key or blocked"; out.tmdb.status = "OFFLINE"; })
+        : Promise.resolve(),
+      loadCatalog().then(function (data) {
+        var count = (data.movies || []).length + (data.series || []).length;
+        out.catalog.ok = count > 0;
+        out.catalog.detail = count > 0 ? count + " titles ready instantly (" + (data.movies || []).length + " movies, " + (data.series || []).length + " series)" : "Catalog file not found";
+        out.catalog.status = out.catalog.ok ? "BUNDLED" : "OFFLINE";
+      }),
+      fetchJsonWithTimeout("https://api.tvmaze.com/shows/1", {}, 5000)
+        .then(function (d) { out.tvmaze.ok = Boolean(d && d.name); out.tvmaze.detail = out.tvmaze.ok ? "Online (sample: " + d.name + ")" : "No response"; out.tvmaze.status = out.tvmaze.ok ? "ONLINE" : "OFFLINE"; })
+        .catch(function () { out.tvmaze.ok = false; out.tvmaze.detail = "Unreachable"; out.tvmaze.status = "FALLBACK"; }),
+      fetchJsonWithTimeout("https://itunes.apple.com/search?term=afrobeats&media=music&entity=song&limit=1", {}, 5000)
+        .then(function (d) { out.itunes.ok = Boolean(d && d.resultCount > 0); out.itunes.detail = out.itunes.ok ? "Online (sample: " + d.results[0].trackName + ")" : "No response"; out.itunes.status = out.itunes.ok ? "ONLINE" : "OFFLINE"; })
+        .catch(function () { out.itunes.ok = false; out.itunes.detail = "Unreachable"; out.itunes.status = "FALLBACK"; }),
       fetch("https://iptv-org.github.io/iptv/categories/news.m3u", { method: "HEAD" })
-        .then(function (r) { out.iptv.ok = r.ok; out.iptv.detail = r.ok ? "Online" : "HTTP " + r.status; })
-        .catch(function () { out.iptv.ok = false; out.iptv.detail = "Unreachable"; }),
+        .then(function (r) { out.iptv.ok = r.ok; out.iptv.detail = r.ok ? "Online" : "HTTP " + r.status; out.iptv.status = r.ok ? "ONLINE" : "OFFLINE"; })
+        .catch(function () { out.iptv.ok = false; out.iptv.detail = "Unreachable"; out.iptv.status = "FALLBACK"; }),
       fetchJsonWithTimeout("https://lrclib.net/api/search?q=bohemian+rhapsody", { headers: { "Lrclib-Client": "DMXplay Web/5.0 (https://dmxplay.site)" } }, 4500)
-        .then(function (r) { out.lrclib.ok = Array.isArray(r) && r.length > 0; out.lrclib.detail = out.lrclib.ok ? "Online" : "Empty"; })
-        .catch(function () { out.lrclib.ok = false; out.lrclib.detail = "Unreachable"; })
+        .then(function (r) { out.lrclib.ok = Array.isArray(r) && r.length > 0; out.lrclib.detail = out.lrclib.ok ? "Online" : "Empty"; out.lrclib.status = out.lrclib.ok ? "ONLINE" : "OFFLINE"; })
+        .catch(function () { out.lrclib.ok = false; out.lrclib.detail = "Unreachable"; out.lrclib.status = "FALLBACK"; })
     ];
 
     await Promise.all(tasks);

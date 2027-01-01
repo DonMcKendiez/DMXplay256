@@ -8,13 +8,14 @@
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./portal.css">
 </head>
 <body data-page="live-tv">
   <div id="page-content" hidden>
     <div class="dmx-page-head">
       <div>
+        <span class="dmx-eyebrow">Broadcast Now</span>
         <h1>Live TV</h1>
         <p id="tv-now-title">Select a live channel below to start streaming via IPTV-Org.</p>
       </div>
@@ -34,8 +35,11 @@
     </div>
 
     <div class="dmx-stage" id="tv-stage">
-      <div style="text-align:center;color:var(--muted);padding:24px;">
-        <strong style="color:#fff;display:block;margin-bottom:6px;">Ready to watch Live TV</strong>
+      <div class="dmx-stage-idle">
+        <span class="dmx-stage-idle-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><circle cx="12" cy="14" r="2"/><path d="M16 3l-4 4-4-4"/></svg>
+        </span>
+        <strong>Ready to watch Live TV</strong>
         Pick any channel card below to launch its live HLS broadcast right here.
       </div>
     </div>

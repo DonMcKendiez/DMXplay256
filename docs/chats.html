@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./portal.css">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -16,6 +16,7 @@
   <div id="page-content" hidden>
     <div class="dmx-page-head">
       <div>
+        <span class="dmx-eyebrow">Community</span>
         <h1>Community Chats</h1>
         <p>Live rooms, direct messages, encrypted groups, and @mentions synced with the DMXplay Android app.</p>
       </div>
@@ -24,8 +25,107 @@
         <a class="btn btn-primary btn-sm" href="./account.html">Account</a>
       </div>
     </div>
-    <div id="chats-root" class="dmx-panel" style="min-height:420px;">
-      <p style="color:var(--muted);">Loading live DMXplay Chats... Sign in on the <a href="./account.html" style="color:var(--cyan-soft);">Account</a> page if prompted.</p>
+
+    <div id="web-chats-signed-out" class="dmx-panel" style="max-width:540px;">
+      <h2 style="margin:0 0 8px;">Sign in to join the conversation</h2>
+      <p style="color:var(--muted);font-size:0.9rem;margin:0 0 18px;line-height:1.6;">
+        Community rooms, direct messages and mention alerts are end-to-end encrypted and synced with your DMXplay account. Sign in to unlock them.
+      </p>
+      <a class="btn btn-primary" href="./account.html" id="web-chats-signin-btn">Sign In to DMXplay</a>
+    </div>
+
+    <div id="web-chats-shell" class="chats-shell glass-panel" hidden>
+      <aside class="chats-sidebar">
+        <div class="chats-head">
+          <div>
+            <h2>Chats</h2>
+            <span id="web-chat-handle" style="font-size:0.72rem;color:var(--muted);">Encrypted Rooms &amp; DMs</span>
+          </div>
+          <div class="chats-head-actions">
+            <button type="button" class="circle-btn" id="web-chat-new-group-btn" aria-label="New group or public room" title="New group">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button type="button" class="circle-btn" id="web-chat-new-dm-btn" aria-label="New direct message" title="New DM">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="chat-filter-row" aria-label="Chat filters">
+          <button type="button" class="chat-filter-pill active" data-chat-filter="ALL">All</button>
+          <button type="button" class="chat-filter-pill" data-chat-filter="DM">Direct</button>
+          <button type="button" class="chat-filter-pill" data-chat-filter="GROUP">Groups</button>
+          <button type="button" class="chat-filter-pill" data-chat-filter="PUBLIC">Public</button>
+          <button type="button" class="chat-filter-pill" data-chat-filter="ALERTS">Alerts</button>
+        </div>
+
+        <div class="chats-alerts-tools">
+          <button type="button" class="btn-link" id="web-chat-mark-read-btn">Mark all read</button>
+          <button type="button" class="btn-link" id="web-chat-notif-perm-btn">Enable alerts</button>
+        </div>
+
+        <div class="chats-room-list" id="web-chat-list"></div>
+      </aside>
+
+      <section class="chats-thread">
+        <div class="chats-thread-empty" id="web-chat-thread-empty">
+          <div class="chat-room-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </div>
+          <h3 style="margin:0;">Pick a room to start chatting</h3>
+          <p style="color:var(--muted);font-size:0.86rem;margin:0;max-width:340px;">
+            Create a public lounge, an invite-only group, or a private DM. Every message is encrypted on your device.
+          </p>
+        </div>
+
+        <div class="chats-thread-active" id="web-chat-thread-active" hidden>
+          <div class="chats-thread-head">
+            <div>
+              <h3 id="web-chat-room-title">Room</h3>
+              <span id="web-chat-room-sub" style="font-size:0.72rem;color:var(--muted);"></span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-glass btn-sm" id="web-chat-add-member-btn" hidden>Add member</button>
+              <button type="button" class="btn btn-glass btn-sm" id="web-chat-delete-room-btn" hidden>Delete room</button>
+            </div>
+          </div>
+
+          <div class="chat-unlock-bar" id="web-chat-unlock-bar" hidden>
+            <span>This room is passphrase locked.</span>
+            <input type="password" id="web-chat-unlock-input" placeholder="Enter room passphrase" aria-label="Room passphrase">
+            <button type="button" class="btn btn-primary btn-sm" id="web-chat-unlock-btn">Unlock</button>
+          </div>
+
+          <div class="chat-messages" id="web-chat-messages" aria-live="polite"></div>
+
+          <div class="mention-tray" id="web-chat-mention-tray" hidden></div>
+
+          <div class="chat-sticker-row" id="web-chat-sticker-row" hidden></div>
+
+          <div class="chat-reply-bar" id="web-chat-reply-bar" hidden>
+            <span id="web-chat-reply-text"></span>
+            <button type="button" class="btn-link" id="web-chat-reply-cancel">Cancel</button>
+          </div>
+
+          <div class="chat-composer">
+            <button type="button" class="circle-btn" id="web-chat-at-btn" aria-label="Mention a user or title" title="Mention">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>
+            </button>
+            <button type="button" class="circle-btn" id="web-chat-sticker-btn" aria-label="Send a sticker" title="Stickers">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+            </button>
+            <button type="button" class="circle-btn" id="web-chat-photo-btn" aria-label="Send an encrypted photo" title="Photo">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            </button>
+            <button type="button" class="circle-btn" id="web-chat-link-btn" aria-label="Share a media link" title="Share link">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07L13 19.07"/></svg>
+            </button>
+            <input type="text" id="web-chat-input" placeholder="Write an encrypted message..." aria-label="Message" maxlength="2000" autocomplete="off">
+            <button type="button" class="btn btn-primary btn-sm" id="web-chat-send-btn">Send</button>
+            <input type="file" id="web-chat-photo-input" accept="image/*" hidden>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
