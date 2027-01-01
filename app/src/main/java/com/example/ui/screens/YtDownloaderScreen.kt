@@ -204,6 +204,7 @@ private fun FormatOptionGrid(
 fun YtDownloaderScreen(
     onOpenOfflineDownloads: () -> Unit = {},
     onPlayOfflineVideo: (File) -> Unit = {},
+    onPlayVideo: ((YouTubeSearchResult) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     embedded: Boolean = false
 ) {
@@ -211,7 +212,6 @@ fun YtDownloaderScreen(
     val focusManager = LocalFocusManager.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { PreferencesManager(context) }
 
     var activeSection by remember { mutableIntStateOf(0) } // 0 = Discover, 1 = Transfers
     var searchText by remember { mutableStateOf("") }
@@ -221,8 +221,6 @@ fun YtDownloaderScreen(
     var isLoading by remember { mutableStateOf(false) }
     var detectedClipUrl by remember { mutableStateOf<String?>(null) }
     var selectedForDownload by remember { mutableStateOf<YouTubeSearchResult?>(null) }
-    var showEndpointsDialog by remember { mutableStateOf(false) }
-    var endpointsTick by remember { mutableIntStateOf(0) }
 
     val downloads by SmartDownloadManager.downloads.collectAsState()
     val activeCount = remember(downloads) {
@@ -230,11 +228,9 @@ fun YtDownloaderScreen(
             it.status == SmartDownloadStatus.QUEUED ||
                 it.status == SmartDownloadStatus.RESOLVING ||
                 it.status == SmartDownloadStatus.DOWNLOADING ||
-                it.status == SmartDownloadStatus.RETRYING
+                it.status == SmartDownloadStatus.RETRYING ||
+                it.status == SmartDownloadStatus.WAITING_NETWORK
         }
-    }
-    val hasExtractor = remember(endpointsTick) {
-        YouTubeMediaExtractor.hasAnyExtractorConfigured(context)
     }
 
     if (onBack != null) {
@@ -265,8 +261,9 @@ fun YtDownloaderScreen(
         }
     }
 
-    // Detect YouTube link on clipboard once on entry
+    // Hydrate persisted downloads and detect YouTube link on clipboard once on entry
     LaunchedEffect(Unit) {
+        SmartDownloadManager.ensureInitialized(context)
         val clip = clipboard.getText()?.text?.trim().orEmpty()
         if (clip.isNotBlank() && YouTubeMediaExtractor.isYouTubeUrl(clip)) {
             detectedClipUrl = clip
@@ -303,22 +300,24 @@ fun YtDownloaderScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = if (hasExtractor) "Cobalt + yt-dlp Ready" else "Configure API Endpoints",
-                        color = if (hasExtractor) CyanAccent else AccentAmber,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    IconButton(
-                        onClick = { showEndpointsDialog = true },
-                        modifier = Modifier.testTag("downloader_endpoints_button")
-                    ) {
-                        Icon(Icons.Filled.Tune, "Downloader API Settings", tint = CyanAccent)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "Auto Engine Ready",
+                            color = CyanAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
+                    Text(
+                        text = "Tap any item to watch video",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
                 }
             } else {
                 // Header
@@ -356,17 +355,11 @@ fun YtDownloaderScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = if (hasExtractor) "Cobalt + yt-dlp Ready" else "Configure API Endpoints",
-                            color = if (hasExtractor) CyanAccent else AccentAmber,
+                            text = "Auto Engine Ready",
+                            color = CyanAccent,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
                         )
-                    }
-                    IconButton(
-                        onClick = { showEndpointsDialog = true },
-                        modifier = Modifier.testTag("downloader_endpoints_button")
-                    ) {
-                        Icon(Icons.Filled.Tune, "Downloader API Settings", tint = CyanAccent)
                     }
                     IconButton(onClick = onOpenOfflineDownloads) {
                         Icon(Icons.Filled.FolderOpen, "Offline Library", tint = TextPrimary)
@@ -553,36 +546,7 @@ fun YtDownloaderScreen(
                         }
                     }
 
-                    // Endpoint Notice if neither Cobalt nor yt-dlp configured yet
-                    if (!hasExtractor) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = SapphireElevated.copy(alpha = 0.9f),
-                                border = BorderStroke(1.dp, AccentAmber.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showEndpointsDialog = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.CloudSync, null, tint = AccentAmber, modifier = Modifier.size(22.dp))
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Connect Cobalt / yt-dlp API", color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            "Tap to enter your self-hosted cobalt-youtube or yt-dlp API URL for instant MP3 & MP4 downloads.",
-                                            color = TextSecondary,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                    Icon(Icons.Filled.ChevronRight, null, tint = AccentAmber)
-                                }
-                            }
-                        }
-                    }
+                    // Background auto-engine requires zero user configuration.
 
                     // Snaptube-style category chips
                     item {
@@ -635,26 +599,11 @@ fun YtDownloaderScreen(
                             DownloaderResultCard(
                                 item = item,
                                 onPlay = {
-                                    MusicPlayerController.playTrack(
-                                        context = context,
-                                        track = MusicTrack(
-                                            id = item.videoId,
-                                            source = MusicSource.YTMUSIC,
-                                            title = item.title,
-                                            artist = item.channel,
-                                            artworkUrl = item.thumbnailUrl
-                                        ),
-                                        queueList = listOf(
-                                            MusicTrack(
-                                                id = item.videoId,
-                                                source = MusicSource.YTMUSIC,
-                                                title = item.title,
-                                                artist = item.channel,
-                                                artworkUrl = item.thumbnailUrl
-                                            )
-                                        ),
-                                        fromLabel = "DMX Downloader"
-                                    )
+                                    if (onPlayVideo != null) {
+                                        onPlayVideo(item)
+                                    } else {
+                                        Toast.makeText(context, "Opening video…", Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 onDownload = { selectedForDownload = item }
                             )
@@ -690,7 +639,7 @@ fun YtDownloaderScreen(
                             DownloadQueueCard(
                                 item = dl,
                                 onRetry = { SmartDownloadManager.retryDownload(context, dl.id) },
-                                onDelete = { SmartDownloadManager.removeDownload(dl.id, deleteFile = true) },
+                                onDelete = { SmartDownloadManager.removeDownload(context, dl.id, deleteFile = true) },
                                 onOpen = {
                                     val file = File(dl.outputPath)
                                     if (!file.exists()) {
@@ -706,7 +655,7 @@ fun YtDownloaderScreen(
                                         )
                                         MusicPlayerController.playTrack(context, tr, listOf(tr), "Offline Downloads")
                                     } else {
-                                        com.example.ads.StartIoAdManager.showInterstitialIfReady(
+                                        com.example.ads.AdMobManager.showInterstitialIfReady(
                                             context = context,
                                             isPremium = com.example.data.preferences.PreferencesManager(context).isPremiumUnlocked(),
                                             reason = "open_downloaded_video"
@@ -728,8 +677,7 @@ fun YtDownloaderScreen(
                                             context.startActivity(Intent.createChooser(intent, "Share ${dl.title}"))
                                         }
                                     }
-                                },
-                                onConfigure = { showEndpointsDialog = true }
+                                }
                             )
                         }
                     }
@@ -760,97 +708,6 @@ fun YtDownloaderScreen(
         )
     }
 
-    if (showEndpointsDialog) {
-        var cobaltText by remember { mutableStateOf(prefs.customCobaltApiUrl) }
-        var ytdlpText by remember { mutableStateOf(prefs.customYtdlpApiUrl) }
-        var isTesting by remember { mutableStateOf(false) }
-        var testStatus by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { showEndpointsDialog = false },
-            containerColor = SapphireElevated,
-            title = {
-                Text("Downloader API Endpoints", color = TextPrimary, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Connect your self-hosted DonMcKendiez/cobalt-youtube (primary) and youtube-downloader-ytdlp-api (fallback) URLs.",
-                        color = TextSecondary,
-                        fontSize = 12.5.sp
-                    )
-                    OutlinedTextField(
-                        value = cobaltText,
-                        onValueChange = { cobaltText = it; testStatus = null },
-                        label = { Text("Cobalt API URL (Primary)") },
-                        placeholder = { Text("https://cobalt.yourdomain.com") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = ytdlpText,
-                        onValueChange = { ytdlpText = it; testStatus = null },
-                        label = { Text("yt-dlp API URL (Fallback)") },
-                        placeholder = { Text("https://ytdlp.yourdomain.com") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(
-                        enabled = !isTesting && (cobaltText.isNotBlank() || ytdlpText.isNotBlank()),
-                        onClick = {
-                            scope.launch {
-                                isTesting = true
-                                val parts = mutableListOf<String>()
-                                if (cobaltText.isNotBlank()) {
-                                    val (_, msg) = YouTubeMediaExtractor.testExtractorEndpoint(cobaltText)
-                                    parts.add("Cobalt: $msg")
-                                }
-                                if (ytdlpText.isNotBlank()) {
-                                    val (_, msg) = YouTubeMediaExtractor.testExtractorEndpoint(ytdlpText)
-                                    parts.add("yt-dlp: $msg")
-                                }
-                                testStatus = parts.joinToString("\n")
-                                isTesting = false
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) {
-                        if (isTesting) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CyanAccent)
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(if (isTesting) "Testing…" else "Test Connection", color = CyanAccent)
-                    }
-                    if (!testStatus.isNullOrBlank()) {
-                        Text(
-                            text = testStatus ?: "",
-                            color = TextPrimary,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        prefs.customCobaltApiUrl = cobaltText
-                        prefs.customYtdlpApiUrl = ytdlpText
-                        endpointsTick++
-                        showEndpointsDialog = false
-                        Toast.makeText(context, "Downloader endpoints saved", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEndpointsDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -865,7 +722,8 @@ private fun DownloaderResultCard(
         border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.7f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onDownload)
+            .clickable(onClick = onPlay)
+            .testTag("downloader_result_card_${item.videoId}")
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -959,13 +817,12 @@ private fun DownloadQueueCard(
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
-    onShare: () -> Unit,
-    onConfigure: () -> Unit
+    onShare: () -> Unit
 ) {
     val accent = when (item.status) {
         SmartDownloadStatus.COMPLETED -> Color(0xFF10B981)
         SmartDownloadStatus.FAILED -> Color(0xFFEF4444)
-        SmartDownloadStatus.CONFIG_REQUIRED -> AccentAmber
+        SmartDownloadStatus.WAITING_NETWORK, SmartDownloadStatus.RETRYING -> AccentAmber
         else -> CyanAccent
     }
     Surface(
@@ -1009,7 +866,7 @@ private fun DownloadQueueCard(
             if (item.status == SmartDownloadStatus.DOWNLOADING || item.status == SmartDownloadStatus.RESOLVING || item.status == SmartDownloadStatus.RETRYING) {
                 LinearProgressIndicator(
                     progress = { (item.progress / 100f).coerceIn(0.02f, 1f) },
-                    color = CyanAccent,
+                    color = accent,
                     trackColor = SapphireElevated,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1018,8 +875,8 @@ private fun DownloadQueueCard(
                 )
                 Text(
                     text = when (item.status) {
-                        SmartDownloadStatus.RESOLVING -> "Resolving via Cobalt / yt-dlp…"
-                        SmartDownloadStatus.RETRYING -> item.errorMessage.ifBlank { "Retrying download…" }
+                        SmartDownloadStatus.RESOLVING -> "Finding best stream…"
+                        SmartDownloadStatus.RETRYING -> item.errorMessage.ifBlank { "Auto-retrying (${item.retryAttempt}/${item.maxRetries})…" }
                         else -> "${item.progress}% • ${formatBytes(item.downloadedBytes)}" +
                             if (item.totalBytes > 0L) " / ${formatBytes(item.totalBytes)}" else ""
                     },
@@ -1049,22 +906,14 @@ private fun DownloadQueueCard(
                             Text("Share", fontSize = 12.5.sp)
                         }
                     }
-                    SmartDownloadStatus.CONFIG_REQUIRED -> {
-                        Button(
-                            onClick = onConfigure,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentAmber),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("Set API URL", color = ObsidianDark, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
-                    }
-                    SmartDownloadStatus.FAILED -> {
+                    SmartDownloadStatus.FAILED, SmartDownloadStatus.WAITING_NETWORK -> {
                         Button(
                             onClick = onRetry,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("yt_download_retry_${item.id}")
                         ) {
                             Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))

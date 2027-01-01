@@ -518,7 +518,7 @@ fun SupportUnlockDialog(
                         androidx.compose.material3.Button(
                             onClick = {
                                 if (activity != null) {
-                                    com.example.ads.ExoClickManager.showRewardedAd(
+                                    com.example.ads.AdMobManager.showRewardedAd(
                                         activity = activity,
                                         onRewardEarned = {
                                             viewModel.recordRewardAdCompleted { newCount, unlocked ->
@@ -597,7 +597,7 @@ fun PreRollAdOverlay(
 
     LaunchedEffect(Unit) {
         if (activity != null) {
-            com.example.ads.ExoClickManager.showInterstitialAd(
+            com.example.ads.AdMobManager.showInterstitialAd(
                 activity = activity,
                 onFinished = onCompleted,
                 onUnavailable = { useFallbackCountdown = true }
@@ -709,7 +709,7 @@ fun DownloadQualityPickerSheet(
 
     LaunchedEffect(isPaidPremium) {
         if (!isPaidPremium) {
-            com.example.ads.ExoClickManager.preloadRewarded(context)
+            com.example.ads.AdMobManager.preloadRewarded(context)
         }
     }
 
@@ -993,7 +993,7 @@ fun DownloadQualityPickerSheet(
                         }
                         isLaunchingAd = true
                         adStatusMessage = null
-                        com.example.ads.ExoClickManager.showRewardedAd(
+                        com.example.ads.AdMobManager.showRewardedAd(
                             activity = activity,
                             onRewardEarned = {
                                 isLaunchingAd = false

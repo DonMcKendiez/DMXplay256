@@ -177,8 +177,51 @@ object MusicPlayerController {
 
             override fun onError(code: Int) {
                 if (!usingYouTubeEmbed) return
-                _isBuffering.value = false
                 val track = _currentTrack.value ?: return
+                if (code in listOf(2, 5, 101, 150, 153) && YouTubeAudioBridge.switchHostAndReload()) {
+                    _isBuffering.value = true
+                    _errorMessage.value = null
+                    return
+                }
+                val ctx = appContext
+                if (ctx != null && isLikelyYouTubeId(track.id)) {
+                    _isBuffering.value = true
+                    scope.launch {
+                        val resolved = com.example.data.network.YouTubeMediaExtractor.resolveMediaStream(
+                            context = ctx,
+                            videoOrUrl = track.id,
+                            format = com.example.data.network.DownloadFormatKind.M4A_BEST
+                        )
+                        if (resolved is com.example.data.network.MediaResolveResult.Success &&
+                            _currentTrack.value?.id == track.id
+                        ) {
+                            usingYouTubeEmbed = false
+                            YouTubeAudioBridge.stop()
+                            val player = ensurePlayer(ctx)
+                            val meta = MediaMetadata.Builder()
+                                .setTitle(track.title)
+                                .setArtist(track.artist)
+                                .setAlbumTitle(track.album.ifBlank { _playingFromLabel.value })
+                                .build()
+                            val item = MediaItem.Builder()
+                                .setUri(resolved.stream.directUrl)
+                                .setMediaId("${track.source.id}_${track.id}")
+                                .setMediaMetadata(meta)
+                                .build()
+                            player.setMediaItem(item)
+                            player.prepare()
+                            player.playWhenReady = true
+                            _errorMessage.value = null
+                        } else {
+                            _isBuffering.value = false
+                            _isPlaying.value = false
+                            _errorMessage.value = "YouTube Music could not play \"${track.title}\" (error $code)."
+                        }
+                    }
+                    return
+                }
+                _isBuffering.value = false
+                _isPlaying.value = false
                 _errorMessage.value = "YouTube Music could not play \"${track.title}\" (error $code)."
             }
         }
@@ -302,8 +345,8 @@ object MusicPlayerController {
             pausedByVideo = false
             _wasPausedForVideoNotice.value = false
             if (usingYouTubeEmbed) {
+                _isBuffering.value = true
                 YouTubeAudioBridge.play()
-                _isPlaying.value = true
             } else {
                 exoPlayer?.play()
             }
@@ -363,6 +406,7 @@ object MusicPlayerController {
         _durationMs.value = track.durationSec * 1000L
         _errorMessage.value = null
         _isBuffering.value = true
+        YouTubeAudioBridge.resetHostPreference()
 
         resolveJob?.cancel()
         resolveJob = scope.launch {

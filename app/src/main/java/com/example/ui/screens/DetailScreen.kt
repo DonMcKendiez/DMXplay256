@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.ads.ExoClickBannerView
+import com.example.ads.AdMobBannerView
 import com.example.data.model.CastMember
 import com.example.data.model.Episode
 import com.example.ui.components.DownloadQualityPickerSheet
@@ -972,9 +972,9 @@ fun DetailScreen(viewModel: MovieViewModel) {
                 }
             }
 
-            // 7. Existing ExoClick Inline Banner Slot (strictly replacing former AdMob slot)
+            // 7. Google AdMob Inline Banner Slot
             item {
-                ExoClickBannerView(
+                AdMobBannerView(
                     isPremium = viewModel.isPaidPremium,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )

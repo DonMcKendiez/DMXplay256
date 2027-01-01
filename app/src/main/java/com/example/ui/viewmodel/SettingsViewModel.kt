@@ -94,7 +94,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     val res = userDataRepository.recordVerifiedPayment(
                         userId = activeUserId,
                         planId = plan.id,
-                        method = PaymentMethod.GOOGLE_PLAY,
+                        method = PaymentMethod.GOOGLE_PAY,
                         referenceCode = ref,
                         statusLabel = "play_billing_verified"
                     )
@@ -238,26 +238,28 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             return
         }
         if (activity == null) {
-            onDone(false, "Unable to launch Google Play Billing right now.")
+            onDone(false, "Unable to launch Google Pay checkout right now.")
             return
         }
         val manager = playBillingManager
         if (manager == null) {
-            onDone(false, "Google Play Billing is still initializing.")
+            onDone(false, "Google Pay billing is still initializing.")
             return
         }
         isProcessingPayment = true
-        paymentStatusMessage = "Opening Google Play checkout for ${plan.name}..."
+        paymentStatusMessage = "Opening Google Pay checkout for ${plan.name}..."
         manager.launchPurchase(activity, plan)
-        onDone(true, "Connecting to Google Play...")
+        onDone(true, "Connecting to Google Pay...")
     }
 
-    fun startMobileMoneyPayment(
+    fun startJjumaCheckout(
         planId: String,
         method: PaymentMethod,
-        phoneNumber: String,
-        onStatus: (String) -> Unit,
-        onDone: (Boolean, Boolean, String) -> Unit // (ok, isUnconfigured, message)
+        customerName: String,
+        customerEmail: String,
+        customerPhone: String,
+        onCheckoutReady: (transactionId: String, paymentUrl: String) -> Unit,
+        onDone: (ok: Boolean, isUnconfigured: Boolean, message: String) -> Unit
     ) {
         val plan = SubscriptionPlans.findById(planId)
         if (plan == null) {
@@ -265,59 +267,82 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             return
         }
         isProcessingPayment = true
+        paymentStatusMessage = "Creating ${method.label} checkout for ${plan.name}..."
         viewModelScope.launch {
-            val result = when (method) {
-                PaymentMethod.MTN_MOMO -> com.example.payments.MtnMoMoClient.requestToPay(
-                    rawPhone = phoneNumber,
-                    amountUgx = plan.priceUgx,
-                    productTitle = plan.name,
-                    onStatus = { status -> viewModelScope.launch(Dispatchers.Main) { onStatus(status) } }
-                )
-                PaymentMethod.AIRTEL_MONEY -> com.example.payments.AirtelMoneyClient.requestPayment(
-                    rawPhone = phoneNumber,
-                    amountUgx = plan.priceUgx,
-                    productTitle = plan.name,
-                    onStatus = { status -> viewModelScope.launch(Dispatchers.Main) { onStatus(status) } }
-                )
-                PaymentMethod.GOOGLE_PLAY -> com.example.payments.MobileMoneyResult.Failure("Use Google Play checkout button.")
-            }
-
+            val result = com.example.payments.JjumaPaymentClient.createCheckout(
+                planId = plan.id,
+                paymentMethodId = method.id,
+                customerName = customerName,
+                customerEmail = customerEmail,
+                customerPhone = customerPhone
+            )
+            isProcessingPayment = false
             when (result) {
-                is com.example.payments.MobileMoneyResult.Success -> {
-                    withContext(Dispatchers.IO) {
-                        userDataRepository.recordVerifiedPayment(
-                            userId = activeUserId,
-                            planId = plan.id,
-                            method = method,
-                            referenceCode = result.referenceId,
-                            statusLabel = result.statusLabel
-                        )
-                    }
-                    isProcessingPayment = false
-                    refreshEntitlementState()
-                    paymentStatusMessage = "${plan.name} unlocked! Ref: ${result.referenceId.take(12)}"
+                is com.example.payments.JjumaCheckoutResult.Ready -> {
+                    paymentStatusMessage = "Complete checkout in your browser, then tap Verify Status."
+                    onCheckoutReady(result.transactionId, result.paymentUrl)
                     onDone(true, false, paymentStatusMessage!!)
                 }
-                is com.example.payments.MobileMoneyResult.Pending -> {
+                is com.example.payments.JjumaCheckoutResult.Unconfigured -> {
+                    paymentStatusMessage = result.message
+                    onDone(false, true, result.message)
+                }
+                is com.example.payments.JjumaCheckoutResult.Failure -> {
+                    paymentStatusMessage = result.message
+                    onDone(false, false, result.message)
+                }
+            }
+        }
+    }
+
+    fun verifyJjumaCheckout(
+        planId: String,
+        method: PaymentMethod,
+        transactionId: String,
+        onDone: (paid: Boolean, isUnconfigured: Boolean, message: String) -> Unit
+    ) {
+        val plan = SubscriptionPlans.findById(planId)
+        if (plan == null) {
+            onDone(false, false, "Unknown plan selected.")
+            return
+        }
+        isProcessingPayment = true
+        paymentStatusMessage = "Verifying ${method.label} payment..."
+        viewModelScope.launch {
+            val result = com.example.payments.JjumaPaymentClient.verifyTransaction(
+                transactionId = transactionId,
+                planId = plan.id,
+                isGooglePay = method == PaymentMethod.GOOGLE_PAY
+            )
+            when (result) {
+                is com.example.payments.JjumaVerifyResult.Paid -> {
                     withContext(Dispatchers.IO) {
                         userDataRepository.recordVerifiedPayment(
                             userId = activeUserId,
                             planId = plan.id,
                             method = method,
-                            referenceCode = result.referenceId,
-                            statusLabel = "sandbox_pending"
+                            referenceCode = result.transactionId,
+                            statusLabel = "confirmed"
                         )
                     }
                     isProcessingPayment = false
                     refreshEntitlementState()
-                    onDone(true, false, result.message)
+                    paymentStatusMessage = "${plan.name} unlocked! Ref: ${result.transactionId.take(12)}"
+                    onDone(true, false, paymentStatusMessage!!)
                 }
-                is com.example.payments.MobileMoneyResult.Unconfigured -> {
+                is com.example.payments.JjumaVerifyResult.Pending -> {
                     isProcessingPayment = false
+                    paymentStatusMessage = result.message
+                    onDone(false, false, result.message)
+                }
+                is com.example.payments.JjumaVerifyResult.Unconfigured -> {
+                    isProcessingPayment = false
+                    paymentStatusMessage = result.message
                     onDone(false, true, result.message)
                 }
-                is com.example.payments.MobileMoneyResult.Failure -> {
+                is com.example.payments.JjumaVerifyResult.Failure -> {
                     isProcessingPayment = false
+                    paymentStatusMessage = result.message
                     onDone(false, false, result.message)
                 }
             }

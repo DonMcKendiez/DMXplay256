@@ -352,11 +352,15 @@ fun MusicTrackRow(
                     onClick = {
                         menuExpanded = false
                         val direct = track.streamUrl
-                        if (!direct.isNullOrBlank() && direct.startsWith("http")) {
+                        val isDirectNonYt = !direct.isNullOrBlank() &&
+                            direct.startsWith("http") &&
+                            track.source != com.example.data.model.MusicSource.YTMUSIC &&
+                            !com.example.data.network.YouTubeMediaExtractor.isYouTubeUrl(direct)
+                        if (isDirectNonYt) {
                             com.example.downloads.AutoResumeDownloadManager.enqueueAudioDownload(
                                 context = context,
                                 track = track,
-                                streamUrl = direct
+                                streamUrl = direct!!
                             )
                             android.widget.Toast.makeText(
                                 context,
@@ -374,7 +378,7 @@ fun MusicTrackRow(
                             )
                             android.widget.Toast.makeText(
                                 context,
-                                "Queued ${track.title} (MP3) via Cobalt / yt-dlp",
+                                "Queued ${track.title} (MP3) for offline download",
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -395,7 +399,7 @@ fun MusicTrackRow(
                         )
                         android.widget.Toast.makeText(
                             context,
-                            "Queued ${track.title} (720p MP4) via Cobalt / yt-dlp",
+                            "Queued ${track.title} (720p MP4) for offline download",
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }

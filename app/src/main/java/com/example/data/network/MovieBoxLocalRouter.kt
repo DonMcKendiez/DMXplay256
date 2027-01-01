@@ -1391,38 +1391,13 @@ class MovieBoxLocalRouter(private val context: Context) {
                         Pair(200, toJsonString(responseBody))
 
                     } catch (e: Exception) {
-                        Log.w("LocalMovieBoxServer", "Episodes fallback triggered: ${e.message}")
-
-                        val mappedSeasons = listOf(
-
-                            mapOf(
-
-                                "seasonNumber" to 1,
-
-                                "episodes" to listOf(
-
-                                    mapOf("episodeNumber" to "1", "title" to "Pilot", "id" to "${seriesId}_1_1"),
-
-                                    mapOf("episodeNumber" to "2", "title" to "The Beginning", "id" to "${seriesId}_1_2"),
-
-                                    mapOf("episodeNumber" to "3", "title" to "Into the Dark", "id" to "${seriesId}_1_3")
-
-                                )
-
-                            )
-
-                        )
-
+                        Log.w("LocalMovieBoxServer", "Episodes fetch failed for $seriesId: ${e.message}")
                         val responseBody = mapOf(
-
                             "code" to 0,
-
-                            "data" to mapOf("seasons" to mappedSeasons)
-
+                            "error" to (e.message ?: "Unable to load episodes"),
+                            "data" to mapOf("seasons" to emptyList<Map<String, Any?>>())
                         )
-
                         Pair(200, toJsonString(responseBody))
-
                     }
 
                 }
@@ -1505,7 +1480,7 @@ class MovieBoxLocalRouter(private val context: Context) {
 
                         if (!isMovie) {
                             val requestedSe = season.toIntOrNull() ?: 1
-                            if (requestedSe > 1) {
+                            if (requestedSe >= 1) {
                                 val seasonsInDetail = (detailData?.get("seasons") as? List<*>)?.filterIsInstance<Map<String, Any?>>() ?: emptyList()
                                 val targetSeasonObj = seasonsInDetail.find {
                                     val sNum = (it["se"] ?: it["season"] ?: it["seasonNumber"])?.toString()?.toIntOrNull()
@@ -1515,20 +1490,18 @@ class MovieBoxLocalRouter(private val context: Context) {
                             }
                         }
 
+                        if (!seasonSpecificSubjectId.isNullOrEmpty()) {
+                            finalSubjectId = seasonSpecificSubjectId
+                        }
+
                         if (resourceId != null) {
                             if (resourceId.startsWith("dub_")) {
                                 finalSubjectId = resourceId.substringAfter("dub_")
-
                             } else if (resourceId.startsWith("res_")) {
                                 finalResourceId = resourceId.substringAfter("res_")
-
                             } else {
                                 finalResourceId = resourceId
-
                             }
-
-                        } else if (!seasonSpecificSubjectId.isNullOrEmpty()) {
-                            finalSubjectId = seasonSpecificSubjectId
                         }
 
                         if (finalSubjectId != subjectId) {
@@ -1617,55 +1590,86 @@ class MovieBoxLocalRouter(private val context: Context) {
                                 val u = st["url"]?.toString() ?: ""
                                 u.isNotEmpty() && !isMovieBoxTrapUrl(u)
                             }) {
+                            val paramSets = mutableListOf<Map<String, String>>(params)
+                            if (params.containsKey("resourceId")) {
+                                paramSets.add(params.filterKeys { it != "resourceId" })
+                            }
+                            if (finalSubjectId != subjectId) {
+                                val origParams = params.toMutableMap().apply {
+                                    put("subjectId", subjectId)
+                                    remove("resourceId")
+                                }
+                                paramSets.add(origParams)
+                            }
                             val fallbackEndpoints = listOf(
                                 "/wefeed-tv-bff/subject/play-info/v2",
                                 "/wefeed-mobile-bff/subject-api/play-info",
                                 "/wefeed-mobile-bff/subject-api/resource",
                                 "/wefeed-h5-bff/web/subject/play"
                             )
-                            val fallbackFutures = fallbackEndpoints.map { fbEndpoint ->
-                                java.util.concurrent.CompletableFuture.supplyAsync({
+                            outer@ for (activeParams in paramSets) {
+                                if (activeParams !== params) {
                                     try {
-                                        val fbRaw = makeOfficialRequest("GET", fbEndpoint, params)
-                                        if (fbRaw.isBlank()) return@supplyAsync null
-                                        val fbMap = parseJsonToMap(fbRaw)
-                                        val fbData = fbMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
-                                        val fbStreams = (fbData["streamList"] as? List<Map<String, Any?>>
-                                            ?: fbData["streams"] as? List<Map<String, Any?>>
-                                            ?: fbData["list"] as? List<Map<String, Any?>>
-                                            ?: emptyList())
-                                        if (fbStreams.isNotEmpty()) {
-                                            listOf(fbEndpoint, fbRaw, fbMap, fbData, fbStreams)
-                                        } else null
-                                    } catch (_: Exception) {
-                                        null
-                                    }
-                                }, searchExecutor)
-                            }
-                            for (future in fallbackFutures) {
-                                val res = try {
-                                    future.get(7, java.util.concurrent.TimeUnit.SECONDS)
-                                } catch (_: Exception) { null } ?: continue
-                                @Suppress("UNCHECKED_CAST")
-                                val fbEndpoint = res[0] as String
-                                val fbRaw = res[1] as String
-                                @Suppress("UNCHECKED_CAST")
-                                val fbMap = res[2] as Map<String, Any?>
-                                @Suppress("UNCHECKED_CAST")
-                                val fbData = res[3] as Map<String, Any?>
-                                @Suppress("UNCHECKED_CAST")
-                                val fbStreams = res[4] as List<Map<String, Any?>>
-                                val hasReal = fbStreams.any { st ->
-                                    val u = st["url"]?.toString() ?: ""
-                                    u.isNotEmpty() && !isMovieBoxTrapUrl(u)
+                                        val retryRaw = makeOfficialRequest("GET", "/wefeed-mobile-bff/subject-api/play-info/v2", activeParams)
+                                        val retryMap = parseJsonToMap(retryRaw)
+                                        val retryData = retryMap["data"] as? Map<String, Any?> ?: emptyMap()
+                                        val retryStreams = (retryData["streamList"] as? List<Map<String, Any?>> ?: retryData["streams"] as? List<Map<String, Any?>> ?: emptyList())
+                                        if (retryStreams.any { st ->
+                                                val u = st["url"]?.toString() ?: ""
+                                                u.isNotEmpty() && !isMovieBoxTrapUrl(u)
+                                            }) {
+                                            rawResponse = retryRaw
+                                            responseMap = retryMap
+                                            data = retryData
+                                            streams = retryStreams.toMutableList()
+                                            break@outer
+                                        }
+                                    } catch (_: Exception) {}
                                 }
-                                if (hasReal || streams.isEmpty()) {
-                                    rawResponse = fbRaw
-                                    responseMap = fbMap
-                                    data = fbData
-                                    streams = fbStreams.toMutableList()
-                                    Log.i("LocalMovieBoxServer", "Resolved ${streams.size} streams via parallel fallback $fbEndpoint")
-                                    if (hasReal) break
+                                val fallbackFutures = fallbackEndpoints.map { fbEndpoint ->
+                                    java.util.concurrent.CompletableFuture.supplyAsync({
+                                        try {
+                                            val fbRaw = makeOfficialRequest("GET", fbEndpoint, activeParams)
+                                            if (fbRaw.isBlank()) return@supplyAsync null
+                                            val fbMap = parseJsonToMap(fbRaw)
+                                            val fbData = fbMap["data"] as? Map<String, Any?> ?: emptyMap<String, Any?>()
+                                            val fbStreams = (fbData["streamList"] as? List<Map<String, Any?>>
+                                                ?: fbData["streams"] as? List<Map<String, Any?>>
+                                                ?: fbData["list"] as? List<Map<String, Any?>>
+                                                ?: emptyList())
+                                            if (fbStreams.isNotEmpty()) {
+                                                listOf(fbEndpoint, fbRaw, fbMap, fbData, fbStreams)
+                                            } else null
+                                        } catch (_: Exception) {
+                                            null
+                                        }
+                                    }, searchExecutor)
+                                }
+                                for (future in fallbackFutures) {
+                                    val res = try {
+                                        future.get(6, java.util.concurrent.TimeUnit.SECONDS)
+                                    } catch (_: Exception) { null } ?: continue
+                                    @Suppress("UNCHECKED_CAST")
+                                    val fbEndpoint = res[0] as String
+                                    val fbRaw = res[1] as String
+                                    @Suppress("UNCHECKED_CAST")
+                                    val fbMap = res[2] as Map<String, Any?>
+                                    @Suppress("UNCHECKED_CAST")
+                                    val fbData = res[3] as Map<String, Any?>
+                                    @Suppress("UNCHECKED_CAST")
+                                    val fbStreams = res[4] as List<Map<String, Any?>>
+                                    val hasReal = fbStreams.any { st ->
+                                        val u = st["url"]?.toString() ?: ""
+                                        u.isNotEmpty() && !isMovieBoxTrapUrl(u)
+                                    }
+                                    if (hasReal || streams.isEmpty()) {
+                                        rawResponse = fbRaw
+                                        responseMap = fbMap
+                                        data = fbData
+                                        streams = fbStreams.toMutableList()
+                                        Log.i("LocalMovieBoxServer", "Resolved ${streams.size} streams via parallel fallback $fbEndpoint")
+                                        if (hasReal) break@outer
+                                    }
                                 }
                             }
                         }
@@ -1785,8 +1789,8 @@ class MovieBoxLocalRouter(private val context: Context) {
                                     if (!collectionId.isNullOrEmpty()) {
                                         val primaryPage = maxOf(1, minOf(totalPages, ((targetIndex - 1) / 50) + 1))
                                         val pagesToTry = mutableListOf(primaryPage)
-                                        for (p in listOf(primaryPage - 1, primaryPage + 1, primaryPage - 2, primaryPage + 2, primaryPage - 3, primaryPage + 3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)) {
-                                            if (p in 1..totalPages && !pagesToTry.contains(p)) {
+                                        for (p in listOf(primaryPage - 1, primaryPage + 1, primaryPage - 2, primaryPage + 2, 1, 2)) {
+                                            if (p in 1..totalPages && !pagesToTry.contains(p) && pagesToTry.size < 4) {
                                                 pagesToTry.add(p)
                                             }
                                         }

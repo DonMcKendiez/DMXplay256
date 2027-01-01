@@ -149,6 +149,187 @@ fun NollywoodHomeShelf(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        // Live YouTube search & suggestions attached to the Nollywood / YouTube hub
+        val hubScope = rememberCoroutineScope()
+        var hubQuery by remember { mutableStateOf("") }
+        var hubSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+        var hubSearchResults by remember { mutableStateOf<List<com.example.data.network.YouTubeSearchResult>>(emptyList()) }
+        var hubSearching by remember { mutableStateOf(false) }
+        var hubDownloadTarget by remember { mutableStateOf<com.example.data.network.YouTubeSearchResult?>(null) }
+
+        LaunchedEffect(hubQuery) {
+            val clean = hubQuery.trim()
+            if (clean.length < 2) {
+                hubSuggestions = emptyList()
+                if (clean.isBlank()) hubSearchResults = emptyList()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(260L)
+            hubSuggestions = com.example.data.network.YouTubeMediaExtractor.searchSuggestions(clean)
+        }
+
+        val runHubSearch: (String) -> Unit = { raw ->
+            val q = raw.trim()
+            if (q.isNotBlank()) {
+                hubSuggestions = emptyList()
+                hubScope.launch {
+                    hubSearching = true
+                    hubSearchResults = com.example.data.network.YouTubeMediaExtractor.searchYouTubeVideos("$q nollywood", limit = 12)
+                    hubSearching = false
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SapphireElevated.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    value = hubQuery,
+                    onValueChange = { hubQuery = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runHubSearch(hubQuery) }),
+                    decorationBox = { inner ->
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                            if (hubQuery.isEmpty()) {
+                                Text("Search YouTube & Nollywood…", color = TextSecondary, fontSize = 12.5.sp)
+                            }
+                            inner()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nollywood_youtube_search_input")
+                )
+                if (hubQuery.isNotBlank()) {
+                    IconButton(onClick = { hubQuery = ""; hubSuggestions = emptyList(); hubSearchResults = emptyList() }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
+        if (hubSuggestions.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianCard)
+            ) {
+                hubSuggestions.take(4).forEach { s ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                hubQuery = s
+                                runHubSearch(s)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Search, null, tint = CyanAccent, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(s, color = TextPrimary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        if (hubSearching) {
+            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = CyanAccent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
+        } else if (hubSearchResults.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(hubSearchResults, key = { it.videoId }) { yt ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianCard,
+                        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .width(210.dp)
+                            .clickable {
+                                onWatchEpisode(
+                                    NollywoodEpisodeItem(
+                                        videoId = yt.videoId,
+                                        rawTitle = yt.title,
+                                        partNumber = 1,
+                                        channelName = yt.channel.ifBlank { "YouTube" },
+                                        durationText = yt.durationText,
+                                        viewCountText = yt.viewCountText,
+                                        highResThumbnailUrl = com.example.data.network.YouTubeMediaExtractor.bestThumbnailUrl(yt.videoId),
+                                        fallbackThumbnailUrl = yt.thumbnailUrl
+                                    )
+                                )
+                            }
+                    ) {
+                        Column {
+                            Box(modifier = Modifier.fillMaxWidth().height(112.dp)) {
+                                AsyncImage(
+                                    model = yt.thumbnailUrl,
+                                    contentDescription = yt.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                IconButton(
+                                    onClick = { hubDownloadTarget = yt },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = Color.White)
+                                }
+                            }
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(yt.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(yt.channel, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        hubDownloadTarget?.let { target ->
+            MediaFormatPickerSheet(
+                title = target.title,
+                subtitle = target.channel.ifBlank { "YouTube" },
+                thumbnailUrl = target.thumbnailUrl,
+                onSelectFormat = { fmt ->
+                    SmartDownloadManager.enqueueDownload(
+                        context = context,
+                        videoId = target.videoId,
+                        title = target.title,
+                        subtitle = target.channel,
+                        sourceUrl = target.url,
+                        thumbnailUrl = target.thumbnailUrl,
+                        format = fmt
+                    )
+                    Toast.makeText(context, "Added ${fmt.label} to Downloads", Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { hubDownloadTarget = null }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         // All official provider filter chips (including Uche Nancy TV)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),

@@ -86,6 +86,7 @@ object AutoResumeDownloadManager {
             }
         }
         refreshOfflineMusic(appCtx)
+        SmartDownloadManager.ensureInitialized(appCtx)
 
         // Register ConnectivityManager network callback to auto-resume on reconnect
         try {
@@ -291,6 +292,8 @@ object AutoResumeDownloadManager {
                         cb.invoke(task)
                         resumedCount++
                     }
+                } else if (task.mediaType == DownloadMediaType.YOUTUBE) {
+                    SmartDownloadManager.resumePendingYouTubeDownloads(appCtx)
                 }
             }
             if (resumedCount > 0) {
@@ -306,7 +309,7 @@ object AutoResumeDownloadManager {
             try {
                 dao.updateStatus(task.taskId, DownloadTaskStatus.RUNNING, userPaused = false, errorMessage = "")
                 val partFile = task.partFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
-                val res = LocalMediaScanner.downloadAudioToDownloads(
+                var res = LocalMediaScanner.downloadAudioToDownloads(
                     context = appCtx,
                     title = task.title,
                     streamUrl = task.streamUrl,
@@ -321,6 +324,51 @@ object AutoResumeDownloadManager {
                             totalBytes = total,
                             status = DownloadTaskStatus.RUNNING
                         )
+                    }
+                }
+                // Automatic 5-attempt fallback through the unified YouTube multi-engine resolver
+                if (res.isFailure && isNetworkConnected(appCtx)) {
+                    val ytCandidate = task.streamUrl.takeIf { it.contains("youtube", true) || it.contains("youtu.be", true) }
+                        ?: task.taskId.removePrefix("audio_")
+                    if (ytCandidate.isNotBlank()) {
+                        for (attempt in 1..SmartDownloadManager.MAX_AUTO_RETRIES) {
+                            if (!isNetworkConnected(appCtx)) break
+                            dao.updateStatus(
+                                task.taskId,
+                                DownloadTaskStatus.RUNNING,
+                                userPaused = false,
+                                errorMessage = "Auto-retrying ($attempt/${SmartDownloadManager.MAX_AUTO_RETRIES})…"
+                            )
+                            val resolved = com.example.data.network.YouTubeMediaExtractor.resolveMediaStream(
+                                context = appCtx,
+                                videoOrUrl = ytCandidate,
+                                format = com.example.data.network.DownloadFormatKind.M4A_BEST,
+                                attemptIndex = attempt - 1
+                            )
+                            if (resolved is com.example.data.network.MediaResolveResult.Success) {
+                                res = LocalMediaScanner.downloadAudioToDownloads(
+                                    context = appCtx,
+                                    title = task.title,
+                                    streamUrl = resolved.stream.directUrl,
+                                    artist = task.artist.ifBlank { "DMXplay" },
+                                    album = task.album.ifBlank { "DMXplay Offline" },
+                                    partFileOverride = partFile
+                                ) { downloaded, total ->
+                                    scope.launch {
+                                        dao.updateProgress(
+                                            taskId = task.taskId,
+                                            downloadedBytes = downloaded,
+                                            totalBytes = total,
+                                            status = DownloadTaskStatus.RUNNING
+                                        )
+                                    }
+                                }
+                                if (res.isSuccess) break
+                            }
+                            if (attempt < SmartDownloadManager.MAX_AUTO_RETRIES) {
+                                kotlinx.coroutines.delay(2_000L * attempt)
+                            }
+                        }
                     }
                 }
                 res.onSuccess { savedPath ->

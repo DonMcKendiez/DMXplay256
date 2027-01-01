@@ -1,9 +1,11 @@
 package com.example.music
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -18,9 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Invisible background YouTube IFrame API controller wired directly to the
+ * Background YouTube IFrame API controller wired directly to the
  * existing DMXplay audio player UI. Plays the exact selected YouTube Music
- * videoId with zero cross-provider mismatch and full bidirectional transport sync.
+ * videoId with zero cross-provider mismatch, anti-throttling window visibility,
+ * and automatic dual-host failover (youtube-nocookie.com -> www.youtube.com).
  */
 object YouTubeAudioBridge {
     interface Listener {
@@ -35,6 +38,13 @@ object YouTubeAudioBridge {
     private var isPlayerReady = false
     private var pendingVideoId: String? = null
     private var pendingAutoPlay: Boolean = true
+    private var activeHostIndex: Int = 0
+    @Volatile
+    internal var keepAliveInBackground: Boolean = false
+    private val embedHosts = listOf(
+        "https://www.youtube-nocookie.com",
+        "https://www.youtube.com"
+    )
     var listener: Listener? = null
 
     private fun runJs(script: String) {
@@ -53,7 +63,33 @@ object YouTubeAudioBridge {
         if (webView === view) {
             webView = null
             isPlayerReady = false
+            keepAliveInBackground = false
         }
+    }
+
+    fun switchHostAndReload(): Boolean {
+        val nextIndex = activeHostIndex + 1
+        if (nextIndex >= embedHosts.size) return false
+        activeHostIndex = nextIndex
+        isPlayerReady = false
+        val targetView = webView ?: return false
+        val baseOrigin = if (activeHostIndex == 1) "https://www.youtube.com/" else "https://dmxplay.site/"
+        mainHandler.post {
+            try {
+                targetView.loadDataWithBaseURL(
+                    baseOrigin,
+                    buildBridgeHtml(embedHosts[activeHostIndex]),
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            } catch (_: Exception) {}
+        }
+        return true
+    }
+
+    fun resetHostPreference() {
+        activeHostIndex = 0
     }
 
     fun loadExactVideoId(videoId: String, autoPlay: Boolean = true) {
@@ -61,25 +97,25 @@ object YouTubeAudioBridge {
         if (cleanId.isBlank()) return
         pendingVideoId = cleanId
         pendingAutoPlay = autoPlay
+        keepAliveInBackground = autoPlay
         if (!isPlayerReady) return
         val safeId = cleanId.replace("'", "")
-        if (autoPlay) {
-            runJs("if(window.dmxYtLoad){window.dmxYtLoad('$safeId', true);}")
-        } else {
-            runJs("if(window.dmxYtLoad){window.dmxYtLoad('$safeId', false);}")
-        }
+        runJs("if(window.dmxYtLoad){window.dmxYtLoad('$safeId', ${if (autoPlay) "true" else "false"});}")
     }
 
     fun play() {
+        keepAliveInBackground = true
         runJs("if(window.dmxYtPlay){window.dmxYtPlay();}")
     }
 
     fun pause() {
+        keepAliveInBackground = false
         runJs("if(window.dmxYtPause){window.dmxYtPause();}")
     }
 
     fun stop() {
         pendingVideoId = null
+        keepAliveInBackground = false
         runJs("if(window.dmxYtStop){window.dmxYtStop();}")
     }
 
@@ -107,6 +143,8 @@ object YouTubeAudioBridge {
         val isPlaying = stateCode == 1
         val isBuffering = stateCode == 3
         val ended = stateCode == 0
+        if (isPlaying || isBuffering) keepAliveInBackground = true
+        else if (ended) keepAliveInBackground = false
         mainHandler.post { listener?.onStateChanged(isPlaying, isBuffering, ended) }
     }
 
@@ -120,7 +158,9 @@ object YouTubeAudioBridge {
         mainHandler.post { listener?.onError(code) }
     }
 
-    internal fun buildBridgeHtml(): String = """
+    internal fun buildBridgeHtml(host: String = embedHosts[0]): String {
+        val originUrl = if (host.contains("youtube-nocookie")) "https://dmxplay.site" else "https://www.youtube.com"
+        return """
         <!DOCTYPE html>
         <html>
         <head>
@@ -154,7 +194,7 @@ object YouTubeAudioBridge {
               ytPlayer = new YT.Player('dmx-yt-audio', {
                 height: '200',
                 width: '200',
-                host: 'https://www.youtube-nocookie.com',
+                host: '$host',
                 playerVars: {
                   autoplay: 1,
                   controls: 0,
@@ -164,7 +204,8 @@ object YouTubeAudioBridge {
                   rel: 0,
                   modestbranding: 1,
                   enablejsapi: 1,
-                  origin: 'https://dmxplay.site'
+                  origin: '$originUrl',
+                  widget_referrer: 'https://dmxplay.site/'
                 },
                 events: {
                   onReady: function() {
@@ -187,6 +228,13 @@ object YouTubeAudioBridge {
               try {
                 if (autoPlay) {
                   ytPlayer.loadVideoById({ videoId: videoId, startSeconds: 0 });
+                  setTimeout(function() {
+                    try {
+                      if (ytPlayer.getPlayerState && ytPlayer.getPlayerState() === -1) {
+                        ytPlayer.playVideo();
+                      }
+                    } catch (e) {}
+                  }, 1200);
                 } else {
                   ytPlayer.cueVideoById({ videoId: videoId, startSeconds: 0 });
                 }
@@ -211,7 +259,18 @@ object YouTubeAudioBridge {
           <script src="https://www.youtube.com/iframe_api"></script>
         </body>
         </html>
-    """.trimIndent()
+        """.trimIndent()
+    }
+}
+
+private class BackgroundSafeAudioWebView(context: Context) : WebView(context) {
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        if (visibility != View.GONE && YouTubeAudioBridge.keepAliveInBackground) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
 }
 
 private class YtBridgeJsInterface {
@@ -237,8 +296,9 @@ private class YtBridgeJsInterface {
 }
 
 /**
- * Mount once at the root of MovieBoxApp. Kept transparent and tiny inside the
- * composition tree so YouTube Music audio plays reliably behind the existing audio UI.
+ * Mount once at the root of MovieBoxApp. Keeps a non-zero-alpha, background-safe
+ * WebView inside the composition tree so YouTube Music audio plays reliably
+ * behind the existing audio UI without Chromium background throttling.
  */
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 @Composable
@@ -246,10 +306,10 @@ fun YouTubeAudioBridgeHost() {
     var createdWebView: WebView? = null
     AndroidView(
         modifier = Modifier
-            .size(1.dp)
-            .alpha(0f),
+            .size(2.dp)
+            .alpha(0.02f),
         factory = { ctx ->
-            WebView(ctx).apply {
+            BackgroundSafeAudioWebView(ctx).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true

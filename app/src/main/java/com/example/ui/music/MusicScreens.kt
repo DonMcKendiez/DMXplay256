@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -991,7 +992,35 @@ private fun MusicSearchTab(
     onAddToPlaylist: (MusicTrack) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf(viewModel.searchQuery) }
+    var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var ytExtraResults by remember { mutableStateOf<List<com.example.data.network.YouTubeSearchResult>>(emptyList()) }
+    var ytDownloadTarget by remember { mutableStateOf<com.example.data.network.YouTubeSearchResult?>(null) }
+
+    LaunchedEffect(input) {
+        val q = input.trim()
+        if (q.length < 2) {
+            ytSuggestions = emptyList()
+            if (q.isBlank()) ytExtraResults = emptyList()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(250L)
+        ytSuggestions = com.example.data.network.YouTubeMediaExtractor.searchSuggestions(q)
+    }
+
+    val runMusicSearch: (String) -> Unit = { raw ->
+        val q = raw.trim()
+        if (q.isNotBlank()) {
+            focusManager.clearFocus()
+            ytSuggestions = emptyList()
+            viewModel.performSearch(q)
+            scope.launch {
+                ytExtraResults = com.example.data.network.YouTubeMediaExtractor.searchYouTubeVideos("$q music", limit = 10)
+            }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1037,8 +1066,7 @@ private fun MusicSearchTab(
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        viewModel.performSearch(input)
+                        runMusicSearch(input)
                     }),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1047,6 +1075,8 @@ private fun MusicSearchTab(
                 IconButton(
                     onClick = {
                         input = ""
+                        ytSuggestions = emptyList()
+                        ytExtraResults = emptyList()
                         viewModel.performSearch("")
                     }
                 ) {
@@ -1060,7 +1090,102 @@ private fun MusicSearchTab(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        if (ytSuggestions.isNotEmpty() && !viewModel.isSearching) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, BorderGlow.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            ) {
+                ytSuggestions.take(5).forEach { s ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                input = s
+                                runMusicSearch(s)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Search, null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(s, color = TextPrimary, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        ytDownloadTarget?.let { target ->
+            com.example.ui.screens.MediaFormatPickerSheet(
+                title = target.title,
+                subtitle = target.channel.ifBlank { "YouTube Music" },
+                thumbnailUrl = target.thumbnailUrl,
+                onSelectFormat = { fmt ->
+                    com.example.downloads.SmartDownloadManager.enqueueDownload(
+                        context = context,
+                        videoId = target.videoId,
+                        title = target.title,
+                        subtitle = target.channel,
+                        sourceUrl = target.url,
+                        thumbnailUrl = target.thumbnailUrl,
+                        format = fmt
+                    )
+                    android.widget.Toast.makeText(context, "Added ${fmt.label} to Downloads", android.widget.Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { ytDownloadTarget = null }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        if (ytExtraResults.isNotEmpty() && !viewModel.isSearching && input.isNotBlank()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(ytExtraResults, key = { it.videoId }) { yt ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianCard,
+                        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .width(172.dp)
+                            .clickable {
+                                val tr = MusicTrack(
+                                    id = yt.videoId,
+                                    source = com.example.data.model.MusicSource.YTMUSIC,
+                                    title = yt.title,
+                                    artist = yt.channel,
+                                    artworkUrl = yt.thumbnailUrl
+                                )
+                                onPlayTrack(tr, listOf(tr))
+                            }
+                    ) {
+                        Column {
+                            Box(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+                                MusicArtwork(yt.thumbnailUrl, yt.title, Modifier.fillMaxSize(), 0)
+                                IconButton(
+                                    onClick = { ytDownloadTarget = yt },
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = Color.White)
+                                }
+                            }
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(yt.title, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(yt.channel, color = TextSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
 
         if (viewModel.isSearching) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

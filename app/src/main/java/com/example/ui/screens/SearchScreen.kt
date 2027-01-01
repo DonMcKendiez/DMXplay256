@@ -161,10 +161,42 @@ fun MovieGridItem(
 @Composable
 fun SearchScreen(viewModel: MovieViewModel) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val results by viewModel.searchResults.collectAsState()
     var searchInput by remember { mutableStateOf(viewModel.searchQuery) }
     var isSearchSubmitted by remember { mutableStateOf(false) }
+    var searchMode by remember { mutableIntStateOf(0) } // 0 = Catalog, 1 = YouTube
+    var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var ytResults by remember { mutableStateOf<List<com.example.data.network.YouTubeSearchResult>>(emptyList()) }
+    var ytLoading by remember { mutableStateOf(false) }
+    var ytDownloadTarget by remember { mutableStateOf<com.example.data.network.YouTubeSearchResult?>(null) }
     val searchListState = rememberLazyListState()
+
+    val runYouTubeSearch: (String) -> Unit = { q ->
+        val clean = q.trim()
+        if (clean.isNotBlank()) {
+            isSearchSubmitted = true
+            ytSuggestions = emptyList()
+            focusManager.clearFocus()
+            scope.launch {
+                ytLoading = true
+                ytResults = com.example.data.network.YouTubeMediaExtractor.searchYouTubeVideos(clean, limit = 20)
+                ytLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(searchInput, searchMode) {
+        if (searchMode != 1) return@LaunchedEffect
+        val q = searchInput.trim()
+        if (q.length < 2) {
+            ytSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(250L)
+        ytSuggestions = com.example.data.network.YouTubeMediaExtractor.searchSuggestions(q)
+    }
 
     LaunchedEffect(viewModel.customCountryIso) {
         viewModel.loadSearchSuggestions()
@@ -175,7 +207,7 @@ fun SearchScreen(viewModel: MovieViewModel) {
         derivedStateOf {
             val totalItems = searchListState.layoutInfo.totalItemsCount
             val lastVisible = searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            totalItems > 0 && lastVisible >= totalItems - 4
+            searchMode == 0 && totalItems > 0 && lastVisible >= totalItems - 4
         }
     }
     LaunchedEffect(shouldLoadMore.value) {
@@ -187,6 +219,8 @@ fun SearchScreen(viewModel: MovieViewModel) {
     BackHandler(enabled = searchInput.isNotEmpty()) {
         searchInput = ""
         isSearchSubmitted = false
+        ytResults = emptyList()
+        ytSuggestions = emptyList()
         viewModel.searchMovies("")
         focusManager.clearFocus()
     }
@@ -206,20 +240,37 @@ fun SearchScreen(viewModel: MovieViewModel) {
                 isSearchSubmitted = false
                 if (it.isBlank()) {
                     viewModel.searchMovies("")
-                } else {
+                    ytResults = emptyList()
+                    ytSuggestions = emptyList()
+                } else if (searchMode == 0) {
                     viewModel.loadSearchSuggestions(it)
                 }
             },
-            placeholder = { Text("Search IMDb movies, series & anime…", color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = {
+                Text(
+                    if (searchMode == 0) "Search IMDb movies, series & anime…" else "Search YouTube videos & music…",
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             leadingIcon = {
                 IconButton(onClick = {
                     if (searchInput.isNotBlank()) {
-                        isSearchSubmitted = true
-                        viewModel.searchMovies(searchInput, immediate = true)
-                        focusManager.clearFocus()
+                        if (searchMode == 1) {
+                            runYouTubeSearch(searchInput)
+                        } else {
+                            isSearchSubmitted = true
+                            viewModel.searchMovies(searchInput, immediate = true)
+                            focusManager.clearFocus()
+                        }
                     }
                 }) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search", tint = if (searchInput.isNotBlank()) CinematicRed else TextSecondary)
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = "Search",
+                        tint = if (searchInput.isNotBlank()) (if (searchMode == 1) CyanAccent else CinematicRed) else TextSecondary
+                    )
                 }
             },
             trailingIcon = {
@@ -227,6 +278,8 @@ fun SearchScreen(viewModel: MovieViewModel) {
                     IconButton(onClick = {
                         searchInput = ""
                         isSearchSubmitted = false
+                        ytResults = emptyList()
+                        ytSuggestions = emptyList()
                         viewModel.searchMovies("")
                     }) {
                         Icon(Icons.Filled.Close, contentDescription = "Clear", tint = TextSecondary)
@@ -237,9 +290,13 @@ fun SearchScreen(viewModel: MovieViewModel) {
             keyboardActions = KeyboardActions(
                 onSearch = {
                     if (searchInput.isNotBlank()) {
-                        isSearchSubmitted = true
-                        viewModel.searchMovies(searchInput, immediate = true)
-                        focusManager.clearFocus()
+                        if (searchMode == 1) {
+                            runYouTubeSearch(searchInput)
+                        } else {
+                            isSearchSubmitted = true
+                            viewModel.searchMovies(searchInput, immediate = true)
+                            focusManager.clearFocus()
+                        }
                     }
                 }
             ),
@@ -248,7 +305,7 @@ fun SearchScreen(viewModel: MovieViewModel) {
                 unfocusedTextColor = TextPrimary,
                 focusedContainerColor = ObsidianCard,
                 unfocusedContainerColor = ObsidianCard,
-                focusedBorderColor = CinematicRed,
+                focusedBorderColor = if (searchMode == 1) CyanAccent else CinematicRed,
                 unfocusedBorderColor = Color.Transparent
             ),
             shape = RoundedCornerShape(12.dp),
@@ -258,7 +315,186 @@ fun SearchScreen(viewModel: MovieViewModel) {
                 .testTag("search_text_input")
         )
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Catalog | YouTube segmented switcher
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ObsidianCard, RoundedCornerShape(50))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(0 to "Catalog", 1 to "YouTube").forEach { (idx, label) ->
+                val selected = searchMode == idx
+                Surface(
+                    onClick = {
+                        searchMode = idx
+                        if (searchInput.isNotBlank()) {
+                            if (idx == 1) runYouTubeSearch(searchInput)
+                            else {
+                                isSearchSubmitted = true
+                                viewModel.searchMovies(searchInput, immediate = true)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) (if (idx == 1) ElectricBlue else CinematicRed) else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(if (idx == 0) "search_tab_catalog" else "search_tab_youtube")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Text(
+                            text = label,
+                            color = if (selected) Color.White else TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
+
+        if (searchMode == 1) {
+            if (ytLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = CyanAccent)
+                }
+            } else if (!isSearchSubmitted || searchInput.isBlank()) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (ytSuggestions.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "YouTube Suggestions",
+                                color = CyanAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        items(ytSuggestions) { s ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(ObsidianCard, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        searchInput = s
+                                        runYouTubeSearch(s)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Search, null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(s, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else {
+                        item {
+                            Text(
+                                text = "Search YouTube videos, Nollywood movies, or music to watch and download offline.",
+                                color = TextSecondary,
+                                fontSize = 13.5.sp,
+                                modifier = Modifier.padding(vertical = 24.dp)
+                            )
+                        }
+                    }
+                }
+            } else if (ytResults.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No YouTube results for \"$searchInput\"", color = TextSecondary, fontSize = 14.sp)
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 120.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(ytResults, key = { it.videoId }) { yt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ObsidianCard, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    viewModel.openTrailerPlayer(
+                                        MovieSubject(
+                                            id = "yt_${yt.videoId}",
+                                            name = yt.title,
+                                            poster = yt.thumbnailUrl,
+                                            backdrop = yt.thumbnailUrl,
+                                            description = yt.channel,
+                                            isTvShow = false,
+                                            trailerUrl = yt.url
+                                        ),
+                                        yt.url
+                                    )
+                                }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = yt.thumbnailUrl,
+                                contentDescription = yt.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 112.dp, height = 66.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SapphireElevated)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(yt.title, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    listOf(yt.channel, yt.durationText).filter { it.isNotBlank() }.joinToString(" • "),
+                                    color = TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { ytDownloadTarget = yt },
+                                modifier = Modifier.testTag("search_yt_dl_${yt.videoId}")
+                            ) {
+                                Icon(Icons.Filled.Download, "Download ${yt.title}", tint = CyanAccent)
+                            }
+                        }
+                    }
+                }
+            }
+
+            ytDownloadTarget?.let { target ->
+                MediaFormatPickerSheet(
+                    title = target.title,
+                    subtitle = target.channel.ifBlank { "YouTube" },
+                    thumbnailUrl = target.thumbnailUrl,
+                    onSelectFormat = { fmt ->
+                        com.example.downloads.SmartDownloadManager.enqueueDownload(
+                            context = context,
+                            videoId = target.videoId,
+                            title = target.title,
+                            subtitle = target.channel,
+                            sourceUrl = target.url,
+                            thumbnailUrl = target.thumbnailUrl,
+                            format = fmt
+                        )
+                        android.widget.Toast.makeText(context, "Added ${fmt.label} to Downloads", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onDismiss = { ytDownloadTarget = null }
+                )
+            }
+            return@Column
+        }
 
         val suggestions by viewModel.searchSuggestions.collectAsState()
 

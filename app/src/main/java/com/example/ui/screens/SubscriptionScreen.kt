@@ -45,7 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ads.ExoClickManager
+import com.example.ads.AdMobManager
 import com.example.data.local.PaymentRecordEntity
 import com.example.data.repository.PaymentMethod
 import com.example.data.repository.RewardRedeemTier
@@ -104,8 +104,10 @@ fun SubscriptionScreen(
     }
 
     var selectedPlanId by remember { mutableStateOf(SubscriptionPlans.MONTHLY_ID) }
-    var selectedMethod by remember { mutableStateOf(PaymentMethod.MTN_MOMO) }
+    var selectedMethod by remember { mutableStateOf(PaymentMethod.JJUMA) }
     var phoneNumber by remember { mutableStateOf("") }
+    var checkoutEmail by remember { mutableStateOf("") }
+    var pendingTransactionId by remember { mutableStateOf<String?>(null) }
     var referenceCode by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showSandboxPreviewButton by remember { mutableStateOf(false) }
@@ -571,7 +573,7 @@ fun SubscriptionScreen(
                                     Toast.makeText(context, "Unable to open ad right now.", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
-                                ExoClickManager.showRewardedAd(
+                                AdMobManager.showRewardedAd(
                                     activity = act,
                                     onRewardEarned = {
                                         scope.launch {
@@ -871,42 +873,34 @@ fun SubscriptionScreen(
                             }
                         }
 
-                        if (selectedMethod == PaymentMethod.MTN_MOMO || selectedMethod == PaymentMethod.AIRTEL_MONEY) {
-                            val isConfigured = if (selectedMethod == PaymentMethod.MTN_MOMO) {
-                                com.example.payments.MtnMoMoClient.isConfigured
-                            } else {
-                                com.example.payments.AirtelMoneyClient.isConfigured
-                            }
+                        if (selectedMethod == PaymentMethod.JJUMA) {
                             OutlinedTextField(
                                 value = phoneNumber,
                                 onValueChange = { phoneNumber = it },
-                                label = {
-                                    Text(
-                                        if (selectedMethod == PaymentMethod.MTN_MOMO) {
-                                            "MTN Mobile Money Number (e.g. 077XXXXXXX)"
-                                        } else {
-                                            "Airtel Money Number (e.g. 070XXXXXXX)"
-                                        }
-                                    )
-                                },
+                                label = { Text("Phone Number (optional, e.g. +256700000000)") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("payment_phone_input")
                             )
+                            OutlinedTextField(
+                                value = checkoutEmail,
+                                onValueChange = { checkoutEmail = it },
+                                label = { Text("Receipt Email (optional)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("payment_email_input")
+                            )
                             Text(
-                                text = if (isConfigured) {
-                                    "${selectedMethod.label} API configured • Enter your phone number to receive an instant UGX approval prompt."
-                                } else {
-                                    "${selectedMethod.label} sandbox keys aren't configured in AI Studio Secrets yet. You can still test the unlock flow in sandbox preview mode."
-                                },
+                                text = "Secure hosted checkout via app.jjuma.com — supports mobile money, cards, bank, and USSD. Your payment is verified server-side.",
                                 color = TextSecondary,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp
                             )
                         } else {
                             Text(
-                                text = "Google Play Billing checkout handles subscriptions, lifetime access, and HD passes directly via your Google account.",
+                                text = "Pay securely with Google Pay via DMXplay's verified backend checkout.",
                                 color = TextSecondary,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp
@@ -921,25 +915,33 @@ fun SubscriptionScreen(
                                 statusMessage = null
                                 isError = false
                                 showSandboxPreviewButton = false
-                                if (selectedMethod == PaymentMethod.GOOGLE_PLAY) {
-                                    viewModel.launchGooglePlayPurchase(activity, selectedPlanId) { ok, msg ->
+                                viewModel.startJjumaCheckout(
+                                    planId = selectedPlanId,
+                                    method = selectedMethod,
+                                    customerName = localAccount?.displayName.orEmpty().ifBlank { "DMXplay Customer" },
+                                    customerEmail = checkoutEmail.ifBlank { localAccount?.email.orEmpty() },
+                                    customerPhone = phoneNumber,
+                                    onCheckoutReady = { txId, paymentUrl ->
+                                        pendingTransactionId = txId
+                                        runCatching {
+                                            val intent = android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(paymentUrl)
+                                            ).apply {
+                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(intent)
+                                        }.onFailure {
+                                            isError = true
+                                            statusMessage = "Could not open browser checkout automatically. URL: $paymentUrl"
+                                        }
+                                    },
+                                    onDone = { ok, unconfigured, msg ->
                                         isError = !ok
+                                        showSandboxPreviewButton = unconfigured
                                         statusMessage = msg
                                     }
-                                } else {
-                                    viewModel.startMobileMoneyPayment(
-                                        planId = selectedPlanId,
-                                        method = selectedMethod,
-                                        phoneNumber = phoneNumber,
-                                        onStatus = { status -> statusMessage = status },
-                                        onDone = { ok, unconfigured, msg ->
-                                            isError = !ok
-                                            showSandboxPreviewButton = unconfigured
-                                            statusMessage = msg
-                                            if (ok) phoneNumber = ""
-                                        }
-                                    )
-                                }
+                                )
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -957,6 +959,39 @@ fun SubscriptionScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
                             )
+                        }
+
+                        pendingTransactionId?.let { txId ->
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = {
+                                    viewModel.verifyJjumaCheckout(
+                                        planId = selectedPlanId,
+                                        method = selectedMethod,
+                                        transactionId = txId
+                                    ) { paid, unconfigured, msg ->
+                                        isError = !paid
+                                        showSandboxPreviewButton = unconfigured
+                                        statusMessage = msg
+                                        if (paid) {
+                                            pendingTransactionId = null
+                                            phoneNumber = ""
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("verify_jjuma_payment_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.75f))
+                            ) {
+                                Text(
+                                    text = "I've Paid — Verify Status (${txId.take(10)})",
+                                    color = CyanAccent,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         if (showSandboxPreviewButton) {

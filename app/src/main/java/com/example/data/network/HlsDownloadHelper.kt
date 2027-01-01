@@ -36,6 +36,13 @@ data class ParsedMediaPlaylist(
     val targetDurationSec: Double
 )
 
+data class SegmentFetchResult(
+    val bytes: ByteArray?,
+    val httpCode: Int = 0,
+    val throttled: Boolean = false,
+    val ioError: Boolean = false
+)
+
 object HlsDownloadHelper {
     private const val TAG = "HlsDownloadHelper"
     const val MIN_VALID_VIDEO_BYTES = 64L * 1024L
@@ -300,34 +307,62 @@ object HlsDownloadHelper {
         throw lastError ?: Exception("Failed to fetch playlist")
     }
 
-    fun fetchBytesWithRetry(
+    fun looksLikeMpegTs(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size < 377) return false
+        return bytes[0] == 0x47.toByte() && bytes[188] == 0x47.toByte() && bytes[376] == 0x47.toByte()
+    }
+
+    fun fetchBytesDetailed(
         client: OkHttpClient,
         url: String,
         headers: Headers,
         maxAttempts: Int = 3
-    ): ByteArray? {
+    ): SegmentFetchResult {
         val callClient = client.newBuilder()
-            .callTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(28, TimeUnit.SECONDS)
             .build()
         var attempt = 0
+        var lastCode = 0
+        var sawThrottle = false
+        var sawIoError = false
         while (attempt < maxAttempts) {
             attempt++
             try {
                 val req = Request.Builder().url(url).headers(headers).build()
                 callClient.newCall(req).execute().use { resp ->
+                    lastCode = resp.code
                     if (resp.isSuccessful) {
                         val bytes = resp.body?.bytes()
                         if (bytes != null && bytes.isNotEmpty() && !isLikelyHtmlOrError(bytes, resp.header("Content-Type"))) {
-                            return bytes
+                            return SegmentFetchResult(bytes = bytes, httpCode = resp.code, throttled = sawThrottle, ioError = sawIoError)
                         }
+                    } else if (resp.code == 429 || resp.code == 403 || resp.code == 503) {
+                        sawThrottle = true
+                        if (attempt < maxAttempts) {
+                            try { Thread.sleep(600L * attempt) } catch (_: InterruptedException) {
+                                return SegmentFetchResult(bytes = null, httpCode = lastCode, throttled = true, ioError = sawIoError)
+                            }
+                        }
+                    } else if (resp.code in listOf(404, 410)) {
+                        return SegmentFetchResult(bytes = null, httpCode = resp.code, throttled = sawThrottle, ioError = false)
                     }
                 }
             } catch (_: Exception) {
+                sawIoError = true
                 if (attempt < maxAttempts) {
-                    try { Thread.sleep(350L * attempt) } catch (_: InterruptedException) { return null }
+                    try { Thread.sleep(350L * attempt) } catch (_: InterruptedException) {
+                        return SegmentFetchResult(bytes = null, httpCode = lastCode, throttled = sawThrottle, ioError = true)
+                    }
                 }
             }
         }
-        return null
+        return SegmentFetchResult(bytes = null, httpCode = lastCode, throttled = sawThrottle, ioError = sawIoError)
     }
+
+    fun fetchBytesWithRetry(
+        client: OkHttpClient,
+        url: String,
+        headers: Headers,
+        maxAttempts: Int = 3
+    ): ByteArray? = fetchBytesDetailed(client, url, headers, maxAttempts).bytes
 }

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DMXplay Link Downloader</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070d1a;
+      --card: #0f1a30;
+      --border: rgba(96, 165, 250, 0.22);
+      --accent: #3b82f6;
+      --cyan: #22d3ee;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --danger: #f87171;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+    body { margin: 0; padding: 18px; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .sub { font-size: 12px; color: var(--cyan); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #081224;
+      color: var(--text);
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+      background: var(--accent);
+      color: white;
+    }
+    button.secondary { background: rgba(255,255,255,0.08); color: var(--text); }
+    button.small { padding: 6px 10px; font-size: 11px; }
+    .toggle { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .toggle input { width: auto; margin: 0; }
+    .queue-item {
+      background: #0a1428;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta { font-size: 11px; color: var(--muted); margin: 4px 0 6px; }
+    .bar { height: 6px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+    .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--cyan)); transition: width 0.2s; }
+    .err { color: var(--danger); font-size: 11px; margin-bottom: 6px; }
+    .ok { color: var(--ok); }
+    .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 26px 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Link Downloader</h1>
+      <div class="sub">Powered by DMXplay Cobalt v10 Engine</div>
+    </div>
+    <button class="secondary small" id="folderBtn">Open Folder</button>
+  </header>
+
+  <section class="card">
+    <input id="urlInput" type="url" placeholder="Paste YouTube or media link..." />
+    <div class="row">
+      <select id="formatSelect" style="margin-bottom:0">
+        <option value="mp4_1080">MP4 • 1080p Full HD</option>
+        <option value="mp4_720" selected>MP4 • 720p HD</option>
+        <option value="mp4_480">MP4 • 480p SD</option>
+        <option value="mp4_360">MP4 • 360p Data Saver</option>
+        <option value="mp3_320">MP3 • 320 kbps Audio</option>
+        <option value="mp3_192">MP3 • 192 kbps Audio</option>
+        <option value="mp3_128">MP3 • 128 kbps Audio</option>
+        <option value="m4a">M4A • Best Audio</option>
+      </select>
+      <button class="secondary" id="pasteBtn">Paste</button>
+      <button id="downloadBtn">Download</button>
+    </div>
+    <label class="toggle">
+      <input type="checkbox" id="clipWatch" checked />
+      Auto-detect copied YouTube/media links
+    </label>
+  </section>
+
+  <section class="card">
+    <div style="font-size:13px;font-weight:700;margin-bottom:10px">Queue (<span id="count">0</span>)</div>
+    <div id="queueList"></div>
+  </section>
+
+  <script>
+    const api = window.dmxDesktop;
+    const urlInput = document.getElementById("urlInput");
+    const formatSelect = document.getElementById("formatSelect");
+    const queueList = document.getElementById("queueList");
+    const countEl = document.getElementById("count");
+    const clipWatch = document.getElementById("clipWatch");
+
+    function formatBytes(n) {
+      if (!n) return "";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+      return (n / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+
+    function render(items) {
+      countEl.textContent = items.length;
+      if (!items.length) {
+        queueList.innerHTML = '<div class="empty">No downloads yet. Paste a link above or press Ctrl+D anytime.</div>';
+        return;
+      }
+      queueList.innerHTML = items.map((d) => {
+        const statusCls = d.status === "completed" ? "ok" : "";
+        const sizeLabel = d.totalBytes ? `${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}` : formatBytes(d.receivedBytes);
+        return `
+          <div class="queue-item">
+            <div class="title" title="${esc(d.title)}">${esc(d.title)}</div>
+            <div class="meta"><span class="${statusCls}">${esc(String(d.status || "").toUpperCase())}</span> • ${esc(String(d.format || "").toUpperCase())} • ${esc(d.engine || "Cobalt")} ${sizeLabel ? "• " + esc(sizeLabel) : ""}</div>
+            ${d.status === "downloading" || d.status === "completed" ? `<div class="bar"><div style="width:${Number(d.progress) || 0}%"></div></div>` : ""}
+            ${d.error ? `<div class="err">${esc(d.error)}</div>` : ""}
+            <div class="row">
+              ${d.status === "completed" && d.filePath ? `<button class="small" data-action="open" data-path="${esc(d.filePath)}">Open</button><button class="secondary small" data-action="reveal" data-path="${esc(d.filePath)}">Folder</button>` : ""}
+              ${d.status === "failed" ? `<button class="small" data-action="retry" data-id="${esc(d.id)}">Retry</button>` : ""}
+              <button class="secondary small" data-action="remove" data-id="${esc(d.id)}">Remove</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    queueList.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === "open") api.openFile(btn.dataset.path);
+      else if (action === "reveal") api.revealFile(btn.dataset.path);
+      else if (action === "retry") api.retryDownload(btn.dataset.id);
+      else if (action === "remove") api.removeDownload(btn.dataset.id);
+    });
+
+    document.getElementById("pasteBtn").addEventListener("click", async () => {
+      const text = await api.readClipboard();
+      if (text) urlInput.value = text;
+    });
+    document.getElementById("folderBtn").addEventListener("click", () => api.openDownloadsFolder());
+    document.getElementById("downloadBtn").addEventListener("click", async () => {
+      const url = urlInput.value.trim();
+      if (!url) return;
+      const res = await api.startDownload({ url, format: formatSelect.value });
+      if (res && res.ok) urlInput.value = "";
+    });
+    clipWatch.addEventListener("change", (e) => api.setClipboardWatch(e.target.checked));
+
+    api.getClipboardWatch().then((v) => { clipWatch.checked = Boolean(v); });
+    api.getDownloads().then(render);
+    api.onDownloadsUpdated(render);
+    api.onPrefillUrl((u) => { urlInput.value = u; });
+  </script>
+</body>
+</html>

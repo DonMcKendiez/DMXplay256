@@ -118,7 +118,7 @@ data class PaymentRecordEntity(
     val userId: String,
     val planId: String,
     val amountUgx: Int,
-    val method: String, // "mtn_momo", "airtel_money", "card"
+    val method: String, // "google_pay", "jjuma"
     val referenceCode: String,
     val status: String, // "activated_preview", "pending_verification", "confirmed"
     val createdAt: Long = System.currentTimeMillis()

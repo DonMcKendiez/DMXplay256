@@ -1715,7 +1715,7 @@ fun MainContent(viewModel: MovieViewModel) {
                                     modifier = Modifier.testTag("global_music_mini_player")
                                 )
                             }
-                            com.example.ads.StartIoBannerView(
+                            com.example.ads.AdMobBannerView(
                                 isPremium = viewModel.isPremiumUnlocked
                             )
                             FloatingPillBottomBar(

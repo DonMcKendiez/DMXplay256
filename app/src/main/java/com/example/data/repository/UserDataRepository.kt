@@ -25,9 +25,8 @@ data class SubscriptionPlan(
 )
 
 enum class PaymentMethod(val id: String, val label: String) {
-    GOOGLE_PLAY("google_play", "Google Play"),
-    MTN_MOMO("mtn_momo", "MTN MoMo"),
-    AIRTEL_MONEY("airtel_money", "Airtel Money")
+    GOOGLE_PAY("google_pay", "Google Pay"),
+    JJUMA("jjuma", "JJuma Pay")
 }
 
 object SubscriptionPlans {

@@ -246,6 +246,90 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        // Downloads & Offline Library Row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clickable { onNavigateToDownloads() }
+                                .padding(14.dp)
+                                .testTag("settings_downloads_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.DownloadForOffline,
+                                    contentDescription = "Downloads",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Downloads & Offline Library",
+                                        fontSize = 15.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${viewModel.downloadedFiles.size} saved offline • auto-resumes",
+                                        fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = "Open Downloads",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        HorizontalDivider(color = BorderGlow.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 14.dp))
+
+                        // Link Downloader Row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clickable { onNavigateToDownloader() }
+                                .padding(14.dp)
+                                .testTag("settings_link_downloader_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.AddLink,
+                                    contentDescription = "Link Downloader",
+                                    tint = ElectricBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Link Downloader (YouTube MP3/MP4)",
+                                        fontSize = 15.sp,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Paste link or search videos • Auto Engine Ready",
+                                        fontSize = 12.sp,
+                                        color = CyanAccent
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = "Open Link Downloader",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        HorizontalDivider(color = BorderGlow.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 14.dp))
+
                         // Manage Providers Row
                         Row(
                             modifier = Modifier
@@ -823,9 +907,9 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp)
                             )
 
-                            // Start.io Test Mode Toggle (safe ad testing without invalid traffic)
-                            var startIoTestMode by remember {
-                                mutableStateOf(com.example.ads.StartIoAdManager.isTestModeEnabled(context))
+                            // AdMob Test Mode Toggle (safe ad testing without invalid traffic)
+                            var adMobTestMode by remember {
+                                mutableStateOf(com.example.ads.AdMobManager.isTestModeEnabled(context))
                             }
                             Row(
                                 modifier = Modifier
@@ -836,28 +920,28 @@ fun SettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                     Text(
-                                        text = "Start.io Test Ads",
+                                        text = "AdMob Test Ads",
                                         fontSize = 15.sp,
                                         color = TextPrimary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = if (com.example.ads.StartIoAdManager.isConfigured()) {
-                                            "Prevents invalid traffic while testing native ads"
+                                        text = if (com.example.ads.AdMobManager.isConfigured()) {
+                                            "Prevents invalid traffic while testing AdMob ads"
                                         } else {
-                                            "Add STARTAPP_APP_ID in .env / Secrets panel to activate"
+                                            "Using Google test ads until AdMob IDs are added in Secrets"
                                         },
                                         fontSize = 11.5.sp,
                                         color = TextSecondary
                                     )
                                 }
                                 Switch(
-                                    checked = startIoTestMode,
+                                    checked = adMobTestMode,
                                     onCheckedChange = { enabled ->
-                                        startIoTestMode = enabled
-                                        com.example.ads.StartIoAdManager.setTestMode(context, enabled)
+                                        adMobTestMode = enabled
+                                        com.example.ads.AdMobManager.setTestMode(context, enabled)
                                     },
-                                    modifier = Modifier.testTag("toggle_startio_test_ads")
+                                    modifier = Modifier.testTag("toggle_admob_test_ads")
                                 )
                             }
 

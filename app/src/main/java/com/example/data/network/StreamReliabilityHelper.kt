@@ -54,7 +54,7 @@ object StreamReliabilityHelper {
             .dns(AppDohDns)
             .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES)))
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS)
             .writeTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -65,14 +65,20 @@ object StreamReliabilityHelper {
     val sharedDownloadOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(AppDohDns)
-            .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES)))
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(22, TimeUnit.SECONDS)
+            .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES)))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
             .build()
+    }
+
+    internal val openWatchdogExecutor: java.util.concurrent.ScheduledExecutorService by lazy {
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "dmx-open-watchdog").apply { isDaemon = true }
+        }
     }
 
     fun isTrapOrNoticeUrl(url: String?): Boolean {
@@ -453,12 +459,23 @@ private class OkHttpStreamDataSource(
             reqBuilder.header("Range", rangeBuilder.toString())
         }
 
+        val call = client.newCall(reqBuilder.build())
+        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watchdogFuture = StreamReliabilityHelper.openWatchdogExecutor.schedule({
+            timedOut.set(true)
+            try { call.cancel() } catch (_: Exception) {}
+        }, 16, TimeUnit.SECONDS)
         val resp = try {
-            client.newCall(reqBuilder.build()).execute()
+            call.execute()
         } catch (e: IOException) {
+            val wrapped = if (timedOut.get()) {
+                java.net.SocketTimeoutException("Timed out waiting for stream headers (16s)")
+            } else e
             throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e, dataSpec, HttpDataSource.HttpDataSourceException.TYPE_OPEN
+                wrapped, dataSpec, HttpDataSource.HttpDataSourceException.TYPE_OPEN
             )
+        } finally {
+            watchdogFuture.cancel(false)
         }
         this.response = resp
 

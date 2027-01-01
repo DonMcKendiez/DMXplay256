@@ -57,7 +57,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
-import com.example.ads.ExoClickBannerView
+import com.example.ads.AdMobBannerView
 import com.example.data.network.OttPlatform
 import com.example.data.network.TmdbOttService
 import com.example.data.model.CategorySection
@@ -1336,8 +1336,8 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
-            item(key = "home_exoclick_banner") {
-                ExoClickBannerView(
+            item(key = "home_admob_banner") {
+                AdMobBannerView(
                     isPremium = viewModel.isPaidPremium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )

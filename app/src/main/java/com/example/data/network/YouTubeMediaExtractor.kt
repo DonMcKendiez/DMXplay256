@@ -82,6 +82,30 @@ object YouTubeMediaExtractor {
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
+    private val cobaltFlavorCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val ytdlpSchemaCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, String>>>()
+
+    private const val DEFAULT_WORKER_URL = "https://api.dmxplay.site"
+
+    private val PIPED_INSTANCES = listOf(
+        "https://pipedapi.kavin.rocks",
+        "https://api.piped.yt",
+        "https://pipedapi.adminforge.de",
+        "https://api.piped.private.coffee"
+    )
+
+    private val DEFAULT_INVIDIOUS_INSTANCES = listOf(
+        "https://inv.nadeko.net",
+        "https://invidious.nerdvpn.de",
+        "https://invidious.privacyredirect.com",
+        "https://yt.artemislena.eu"
+    )
+
+    @Volatile
+    private var cachedInvidiousInstances: List<String> = emptyList()
+    @Volatile
+    private var invidiousCacheTimeMs: Long = 0L
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(AppDohDns)
@@ -92,38 +116,40 @@ object YouTubeMediaExtractor {
             .build()
     }
 
+    fun isValidApiBaseUrl(raw: String?): Boolean {
+        val clean = raw?.trim()?.trimEnd('/').orEmpty()
+        if (clean.isBlank() || clean.equals("NOT_CONFIGURED", ignoreCase = true)) return false
+        val lower = clean.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        val blockedHosts = listOf("github.com", "githubusercontent.com", "gitlab.com", "youtube.com", "youtu.be")
+        return blockedHosts.none { lower.contains("://$it") || lower.contains("://www.$it") }
+    }
+
+    fun isMediaContentType(contentType: String?): Boolean {
+        val ct = contentType?.lowercase().orEmpty()
+        if (ct.isBlank()) return true // Some CDNs omit Content-Type on binary streams
+        if (ct.contains("text/html") || ct.contains("application/json") || ct.contains("text/xml") || ct.contains("application/xml") || ct.contains("text/plain")) {
+            return false
+        }
+        return true
+    }
+
     fun getCobaltBaseUrl(context: Context): String {
         val custom = PreferencesManager(context).customCobaltApiUrl
-        if (custom.startsWith("http://", true) || custom.startsWith("https://", true)) {
-            return custom.trimEnd('/')
-        }
+        if (isValidApiBaseUrl(custom)) return custom.trimEnd('/')
         val fromBuild = runCatching { BuildConfig.COBALT_API_URL.trim() }.getOrDefault("")
-        return if (
-            fromBuild.isNotBlank() &&
-            !fromBuild.equals("NOT_CONFIGURED", ignoreCase = true) &&
-            (fromBuild.startsWith("http://", true) || fromBuild.startsWith("https://", true))
-        ) {
-            fromBuild.trimEnd('/')
-        } else ""
+        return if (isValidApiBaseUrl(fromBuild)) fromBuild.trimEnd('/') else ""
     }
 
     fun getYtdlpBaseUrl(context: Context): String {
         val custom = PreferencesManager(context).customYtdlpApiUrl
-        if (custom.startsWith("http://", true) || custom.startsWith("https://", true)) {
-            return custom.trimEnd('/')
-        }
+        if (isValidApiBaseUrl(custom)) return custom.trimEnd('/')
         val fromBuild = runCatching { BuildConfig.YTDLP_API_URL.trim() }.getOrDefault("")
-        return if (
-            fromBuild.isNotBlank() &&
-            !fromBuild.equals("NOT_CONFIGURED", ignoreCase = true) &&
-            (fromBuild.startsWith("http://", true) || fromBuild.startsWith("https://", true))
-        ) {
-            fromBuild.trimEnd('/')
-        } else ""
+        return if (isValidApiBaseUrl(fromBuild)) fromBuild.trimEnd('/') else ""
     }
 
-    fun hasAnyExtractorConfigured(context: Context): Boolean =
-        getCobaltBaseUrl(context).isNotBlank() || getYtdlpBaseUrl(context).isNotBlank()
+    /** Built-in Worker + InnerTube + Piped + Invidious engines are always ready with zero user setup. */
+    fun hasAnyExtractorConfigured(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = true
 
     fun extractVideoId(input: String): String? {
         val trimmed = input.trim()
@@ -144,124 +170,248 @@ object YouTubeMediaExtractor {
     fun fallbackThumbnailUrl(videoId: String): String =
         "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
-    suspend fun testExtractorEndpoint(rawUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        val clean = rawUrl.trim().trimEnd('/')
-        if (!clean.startsWith("http://", true) && !clean.startsWith("https://", true)) {
-            return@withContext false to "Enter a valid http:// or https:// URL."
-        }
-        return@withContext try {
-            val req = Request.Builder()
-                .url(clean)
-                .header("Accept", "application/json,*/*")
-                .header("User-Agent", "DMXplay/4.9 (Android)")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.code in 200..405) {
-                    true to "Reachable (HTTP ${resp.code})"
-                } else {
-                    false to "Server responded HTTP ${resp.code}"
-                }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            false to (e.message ?: "Connection failed")
-        }
-    }
-
     /**
-     * Resolves a direct downloadable audio/video stream URL using Cobalt first,
-     * falling back to yt-dlp API, and finally attempting a best-effort direct
-     * InnerTube progressive lookup so non-ciphered links can still download.
+     * Resolves a direct downloadable audio/video stream URL completely in the background.
+     * Passing increasing [attemptIndex] values rotates the starting engine & InnerTube
+     * client profile so automatic retries genuinely try fresh paths on every attempt.
      */
     suspend fun resolveMediaStream(
         context: Context,
         videoOrUrl: String,
-        format: DownloadFormatKind
+        format: DownloadFormatKind,
+        attemptIndex: Int = 0
     ): MediaResolveResult = withContext(Dispatchers.IO) {
         val cobaltUrl = getCobaltBaseUrl(context)
         val ytdlpUrl = getYtdlpBaseUrl(context)
 
-        val targetUrl = if (videoOrUrl.startsWith("http://", true) || videoOrUrl.startsWith("https://", true)) {
-            videoOrUrl.trim()
-        } else {
-            val id = extractVideoId(videoOrUrl) ?: videoOrUrl.trim()
-            "https://www.youtube.com/watch?v=$id"
+        val videoId = extractVideoId(videoOrUrl)
+        val targetUrl = when {
+            videoId != null -> "https://www.youtube.com/watch?v=$videoId"
+            videoOrUrl.startsWith("http://", true) || videoOrUrl.startsWith("https://", true) -> videoOrUrl.trim()
+            else -> "https://www.youtube.com/watch?v=${videoOrUrl.trim()}"
         }
 
-        var lastError = ""
+        val errors = mutableListOf<String>()
 
-        // 1. Primary: Cobalt API (v10/v11 JSON spec)
+        // Build ordered engine waterfall with built-in Cobalt v10 Edge API as default primary
+        val steps = mutableListOf<Pair<String, () -> Result<ResolvedMediaStream>>>()
         if (cobaltUrl.isNotBlank()) {
-            val cobaltRes = tryCobalt(cobaltUrl, targetUrl, format)
-            if (cobaltRes.isSuccess) {
-                return@withContext MediaResolveResult.Success(cobaltRes.getOrThrow())
-            }
-            lastError = cobaltRes.exceptionOrNull()?.message.orEmpty()
-            Log.w(TAG, "Cobalt primary extractor failed, trying yt-dlp fallback: $lastError")
+            steps += "Cobalt" to { tryCobalt(cobaltUrl, targetUrl, format) }
         }
-
-        // 2. Fallback: yt-dlp FastAPI adapter
+        // Built-in DMXplay Cloudflare Worker official imputnet/cobalt v10-spec API (default engine)
+        steps += "Cobalt Edge" to { tryWorkerResolver(targetUrl, videoId, format) }
         if (ytdlpUrl.isNotBlank()) {
-            val ytdlpRes = tryYtdlp(ytdlpUrl, targetUrl, format)
-            if (ytdlpRes.isSuccess) {
-                return@withContext MediaResolveResult.Success(ytdlpRes.getOrThrow())
-            }
-            val ytErr = ytdlpRes.exceptionOrNull()?.message.orEmpty()
-            lastError = if (lastError.isNotBlank()) "$lastError | yt-dlp: $ytErr" else ytErr
-            Log.w(TAG, "yt-dlp fallback failed: $ytErr")
+            steps += "yt-dlp" to { tryYtdlp(ytdlpUrl, targetUrl, format) }
         }
-
-        // 3. Best-effort no-key direct InnerTube progressive fallback (non-ciphered formats)
-        val videoId = extractVideoId(targetUrl)
         if (videoId != null) {
-            val directRes = tryInnerTubeProgressive(videoId, format)
-            if (directRes.isSuccess) {
-                return@withContext MediaResolveResult.Success(directRes.getOrThrow())
+            // Built-in direct InnerTube multi-client extractor (no API key needed)
+            steps += "Direct" to { tryInnerTubeProgressive(videoId, format, clientOffset = attemptIndex) }
+            // Public Piped API fallback pool
+            steps += "Piped" to { tryPipedInstances(videoId, format, instanceOffset = attemptIndex) }
+            // Public Invidious API fallback pool
+            steps += "Invidious" to { tryInvidiousInstances(videoId, format, instanceOffset = attemptIndex) }
+        }
+
+        val startOffset = if (steps.isNotEmpty() && attemptIndex > 0) attemptIndex % steps.size else 0
+        val rotatedSteps = steps.drop(startOffset) + steps.take(startOffset)
+
+        for ((label, runner) in rotatedSteps) {
+            val res = try {
+                runner()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Result.failure(e)
             }
-            val dErr = directRes.exceptionOrNull()?.message.orEmpty()
-            Log.w(TAG, "Direct InnerTube fallback unavailable: $dErr")
+            if (res.isSuccess) {
+                return@withContext MediaResolveResult.Success(res.getOrThrow())
+            }
+            val errMsg = res.exceptionOrNull()?.message.orEmpty().take(90)
+            if (errMsg.isNotBlank()) {
+                errors += "$label: $errMsg"
+                Log.w(TAG, "$label extractor failed (attempt=${attemptIndex + 1}): $errMsg")
+            }
         }
 
-        if (cobaltUrl.isBlank() && ytdlpUrl.isBlank()) {
-            return@withContext MediaResolveResult.NotConfigured(
-                "Add your Cobalt or yt-dlp API URL in Downloader Settings (API tune icon) for full MP3/1080p downloads."
-            )
-        }
-
-        MediaResolveResult.Failed(lastError.ifBlank { "Unable to extract stream from configured downloaders." })
+        val summary = errors.take(2).joinToString(" | ")
+            .ifBlank { "All built-in download engines are temporarily busy." }
+        MediaResolveResult.Failed(summary)
     }
+
+    private fun tryWorkerResolver(
+        targetUrl: String,
+        videoId: String?,
+        format: DownloadFormatKind
+    ): Result<ResolvedMediaStream> {
+        val shortClient = client.newBuilder().callTimeout(18, TimeUnit.SECONDS).build()
+        val payload = JSONObject().apply {
+            put("url", targetUrl)
+            if (!videoId.isNullOrBlank()) put("videoId", videoId)
+            put("downloadMode", if (format.isAudio) "audio" else "auto")
+            put("audioFormat", if (format == DownloadFormatKind.M4A_BEST) "best" else "mp3")
+            put("audioBitrate", format.audioBitrate)
+            put("videoQuality", format.videoQuality)
+            put("filenameStyle", "pretty")
+            put("youtubeVideoCodec", "h264")
+        }
+        val endpoints = listOf("$DEFAULT_WORKER_URL/api/cobalt", "$DEFAULT_WORKER_URL/api/yt/resolve")
+        var lastErr = "No stream URL"
+        for (endpoint in endpoints) {
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "DMXplay/4.9 (Android; Cobalt-v10)")
+                .post(payload.toString().toRequestBody(JSON_TYPE))
+                .build()
+            val outcome = runCatching {
+                shortClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        lastErr = "HTTP ${resp.code}"
+                        return@use null
+                    }
+                    val json = JSONObject(raw)
+                    val status = json.optString("status", "")
+                    if (status == "tunnel" || status == "redirect" || status == "stream" || json.optBoolean("ok", false)) {
+                        // Prefer directUrl for Android OkHttp speed when present, else tunnel url
+                        val rawUrl = json.optString("directUrl", "")
+                            .ifBlank { json.optString("url", "") }
+                            .ifBlank { json.optString("tunnelUrl", "") }
+                        val finalUrl = if (rawUrl.startsWith("/")) "$DEFAULT_WORKER_URL$rawUrl" else rawUrl
+                        if (finalUrl.startsWith("http")) {
+                            val ext = json.optString("extension", format.extension).ifBlank { format.extension }
+                            val mime = json.optString(
+                                "mimeType",
+                                if (format.isAudio) (if (ext == "m4a") "audio/mp4" else "audio/mpeg") else "video/mp4"
+                            )
+                            val title = json.optString("title", "")
+                                .ifBlank { json.optString("filename", "").substringBeforeLast('.') }
+                            return@use ResolvedMediaStream(
+                                directUrl = finalUrl,
+                                engineLabel = json.optString("engine", "Cobalt Edge").ifBlank { "Cobalt Edge" },
+                                fileName = title,
+                                extension = ext,
+                                mimeType = mime,
+                                userAgent = json.optString("userAgent").takeIf { it.isNotBlank() }
+                            )
+                        }
+                    } else if (status == "picker") {
+                        val pickerArr = json.optJSONArray("picker")
+                        val firstUrl = pickerArr?.optJSONObject(0)?.optString("url", "").orEmpty()
+                        if (firstUrl.startsWith("http")) {
+                            return@use ResolvedMediaStream(
+                                directUrl = firstUrl,
+                                engineLabel = "Cobalt Edge",
+                                fileName = json.optString("filename", "").substringBeforeLast('.'),
+                                extension = format.extension,
+                                mimeType = if (format.isAudio) "audio/mpeg" else "video/mp4"
+                            )
+                        }
+                    }
+                    lastErr = parseErrorDetail(raw).ifBlank { "No stream URL" }
+                    null
+                }
+            }.getOrElse { e ->
+                lastErr = e.message.orEmpty().ifBlank { "Network error" }
+                null
+            }
+            if (outcome != null) return Result.success(outcome)
+        }
+        return Result.failure(IllegalStateException(lastErr))
+    }
+
+    private data class InnerTubeClientProfile(
+        val name: String,
+        val version: String,
+        val userAgent: String,
+        val deviceMake: String? = null,
+        val deviceModel: String? = null,
+        val osName: String? = null,
+        val osVersion: String? = null
+    )
 
     private fun tryInnerTubeProgressive(
         videoId: String,
-        format: DownloadFormatKind
+        format: DownloadFormatKind,
+        clientOffset: Int = 0
     ): Result<ResolvedMediaStream> {
-        val clients = listOf(
-            Triple("ANDROID", "19.29.37", "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"),
-            Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"),
-            Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", DESKTOP_UA)
+        val baseClients = listOf(
+            InnerTubeClientProfile(
+                name = "ANDROID_VR",
+                version = "1.65.10",
+                userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                deviceMake = "Oculus",
+                deviceModel = "Quest 3",
+                osName = "Android",
+                osVersion = "12"
+            ),
+            InnerTubeClientProfile(
+                name = "IOS",
+                version = "20.11.6",
+                userAgent = "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)",
+                deviceMake = "Apple",
+                deviceModel = "iPhone16,2",
+                osName = "iOS",
+                osVersion = "18.2.0.22C152"
+            ),
+            InnerTubeClientProfile(
+                name = "ANDROID",
+                version = "19.29.37",
+                userAgent = "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip",
+                osName = "Android",
+                osVersion = "14"
+            ),
+            InnerTubeClientProfile(
+                name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+                version = "2.0",
+                userAgent = DESKTOP_UA
+            ),
+            InnerTubeClientProfile(
+                name = "MWEB",
+                version = "2.20260205.04.01",
+                userAgent = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+            ),
+            InnerTubeClientProfile(
+                name = "WEB_CREATOR",
+                version = "2.20260205.04.01",
+                userAgent = DESKTOP_UA
+            )
         )
+        val rot = if (clientOffset > 0) clientOffset % baseClients.size else 0
+        val clients = baseClients.drop(rot) + baseClients.take(rot)
         val targetH = format.videoQuality.toIntOrNull() ?: 720
-        for ((name, ver, ua) in clients) {
+        val shortClient = client.newBuilder().callTimeout(14, TimeUnit.SECONDS).build()
+
+        for (prof in clients) {
             try {
                 val clientObj = JSONObject()
-                    .put("clientName", name)
-                    .put("clientVersion", ver)
+                    .put("clientName", prof.name)
+                    .put("clientVersion", prof.version)
                     .put("hl", "en")
                     .put("gl", "US")
+                prof.deviceMake?.let { clientObj.put("deviceMake", it) }
+                prof.deviceModel?.let { clientObj.put("deviceModel", it) }
+                prof.osName?.let { clientObj.put("osName", it) }
+                prof.osVersion?.let { clientObj.put("osVersion", it) }
+
+                val ctx = JSONObject().put("client", clientObj)
+                if (prof.name == "TVHTML5_SIMPLY_EMBEDDED_PLAYER") {
+                    ctx.put("thirdParty", JSONObject().put("embedUrl", "https://www.youtube.com/"))
+                }
                 val payload = JSONObject()
-                    .put("context", JSONObject().put("client", clientObj))
+                    .put("context", ctx)
                     .put("videoId", videoId)
                     .put("contentCheckOk", true)
                     .put("racyCheckOk", true)
                 val req = Request.Builder()
                     .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                    .header("User-Agent", ua)
+                    .header("User-Agent", prof.userAgent)
                     .header("Content-Type", "application/json")
+                    .header("X-YouTube-Client-Version", prof.version)
                     .post(payload.toString().toRequestBody(JSON_TYPE))
                     .build()
-                client.newCall(req).execute().use { resp ->
+                shortClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val root = JSONObject(resp.body?.string().orEmpty())
                     val streamingData = root.optJSONObject("streamingData") ?: return@use
@@ -295,7 +445,7 @@ object YouTubeMediaExtractor {
                                     bestExt = if (mime.contains("webm")) "webm" else "m4a"
                                 }
                             }
-                        } else if (mime.startsWith("video/mp4") && f.has("audioQuality")) {
+                        } else if (mime.startsWith("video/mp4") && (f.has("audioQuality") || f.optString("mimeType", "").contains("mp4a"))) {
                             val fit = if (height in 1..targetH) height * 1000 else (10_000 - kotlin.math.abs(height - targetH))
                             if (fit > bestScore) {
                                 bestScore = fit
@@ -305,15 +455,16 @@ object YouTubeMediaExtractor {
                             }
                         }
                     }
+                    // Also allow adaptive video-less fallback only when progressive is unavailable? No, stick to muxed mp4 for playable video.
                     if (bestUrl != null) {
                         return Result.success(
                             ResolvedMediaStream(
                                 directUrl = bestUrl,
-                                engineLabel = "Direct",
+                                engineLabel = "Direct (${prof.name.lowercase()})",
                                 fileName = title,
                                 extension = bestExt,
                                 mimeType = bestMime,
-                                userAgent = ua
+                                userAgent = prof.userAgent
                             )
                         )
                     }
@@ -322,7 +473,246 @@ object YouTubeMediaExtractor {
                 throw ce
             } catch (_: Exception) {}
         }
-        return Result.failure(IllegalStateException("No unencrypted progressive YouTube stream available"))
+        return Result.failure(IllegalStateException("No direct playable stream returned"))
+    }
+
+    private fun tryPipedInstances(
+        videoId: String,
+        format: DownloadFormatKind,
+        instanceOffset: Int = 0
+    ): Result<ResolvedMediaStream> {
+        val rot = if (instanceOffset > 0) instanceOffset % PIPED_INSTANCES.size else 0
+        val pool = PIPED_INSTANCES.drop(rot) + PIPED_INSTANCES.take(rot)
+        val targetH = format.videoQuality.toIntOrNull() ?: 720
+        val shortClient = client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+        var lastErr = "Piped unavailable"
+        for (base in pool) {
+            try {
+                val req = Request.Builder()
+                    .url("$base/streams/$videoId")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .get()
+                    .build()
+                shortClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastErr = "HTTP ${resp.code}"
+                        return@use
+                    }
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val title = root.optString("title", "")
+                    if (format.isAudio) {
+                        val audioArr = root.optJSONArray("audioStreams") ?: return@use
+                        var bestUrl: String? = null
+                        var bestScore = -1
+                        var bestMime = "audio/mp4"
+                        var bestExt = "m4a"
+                        for (i in 0 until audioArr.length()) {
+                            val s = audioArr.optJSONObject(i) ?: continue
+                            val u = s.optString("url", "").takeIf { it.startsWith("http") } ?: continue
+                            val mime = s.optString("mimeType", "").lowercase()
+                            val br = s.optInt("bitrate", 0)
+                            val score = (if (mime.contains("mp4") || mime.contains("m4a")) 500_000 else 0) + br
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestUrl = u
+                                bestMime = mime.ifBlank { "audio/mp4" }
+                                bestExt = if (mime.contains("webm")) "webm" else "m4a"
+                            }
+                        }
+                        if (bestUrl != null) {
+                            return Result.success(
+                                ResolvedMediaStream(
+                                    directUrl = bestUrl,
+                                    engineLabel = "Piped",
+                                    fileName = title,
+                                    extension = bestExt,
+                                    mimeType = bestMime
+                                )
+                            )
+                        }
+                    } else {
+                        val videoArr = root.optJSONArray("videoStreams") ?: return@use
+                        var bestUrl: String? = null
+                        var bestScore = -1
+                        for (i in 0 until videoArr.length()) {
+                            val s = videoArr.optJSONObject(i) ?: continue
+                            if (s.optBoolean("videoOnly", false)) continue
+                            val u = s.optString("url", "").takeIf { it.startsWith("http") } ?: continue
+                            val mime = s.optString("mimeType", "").lowercase()
+                            val h = s.optInt("height", 0)
+                            val isMp4 = mime.contains("mp4") || s.optString("format", "").contains("MPEG_4", true)
+                            val score = (if (isMp4) 100_000 else 0) +
+                                (if (h in 1..targetH) h * 10 else (5_000 - kotlin.math.abs(h - targetH)))
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestUrl = u
+                            }
+                        }
+                        if (bestUrl != null) {
+                            return Result.success(
+                                ResolvedMediaStream(
+                                    directUrl = bestUrl,
+                                    engineLabel = "Piped",
+                                    fileName = title,
+                                    extension = "mp4",
+                                    mimeType = "video/mp4"
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastErr = e.message ?: "error"
+            }
+        }
+        return Result.failure(IllegalStateException(lastErr))
+    }
+
+    private fun getInvidiousPool(): List<String> {
+        val now = System.currentTimeMillis()
+        if (cachedInvidiousInstances.isNotEmpty() && now - invidiousCacheTimeMs < 30 * 60_000L) {
+            return cachedInvidiousInstances
+        }
+        val discovered = mutableListOf<String>()
+        try {
+            val probe = client.newBuilder().callTimeout(7, TimeUnit.SECONDS).build()
+            val req = Request.Builder()
+                .url("https://api.invidious.io/instances.json?sort_by=type,users")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            probe.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val arr = JSONArray(resp.body?.string().orEmpty())
+                    for (i in 0 until arr.length()) {
+                        if (discovered.size >= 6) break
+                        val pair = arr.optJSONArray(i) ?: continue
+                        val meta = pair.optJSONObject(1) ?: continue
+                        if (meta.optString("type") == "https" && meta.optBoolean("api", false)) {
+                            val uri = meta.optString("uri", "").trimEnd('/')
+                            if (uri.startsWith("https://")) discovered.add(uri)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        val merged = (discovered + DEFAULT_INVIDIOUS_INSTANCES).distinct()
+        cachedInvidiousInstances = merged
+        invidiousCacheTimeMs = now
+        return merged
+    }
+
+    private fun tryInvidiousInstances(
+        videoId: String,
+        format: DownloadFormatKind,
+        instanceOffset: Int = 0
+    ): Result<ResolvedMediaStream> {
+        val basePool = getInvidiousPool()
+        val rot = if (instanceOffset > 0 && basePool.isNotEmpty()) instanceOffset % basePool.size else 0
+        val pool = basePool.drop(rot) + basePool.take(rot)
+        val targetH = format.videoQuality.toIntOrNull() ?: 720
+        val shortClient = client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+        var lastErr = "Invidious unavailable"
+        for (base in pool.take(5)) {
+            try {
+                val req = Request.Builder()
+                    .url("$base/api/v1/videos/$videoId")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .get()
+                    .build()
+                shortClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastErr = "HTTP ${resp.code}"
+                        return@use
+                    }
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val title = root.optString("title", "")
+                    if (format.isAudio) {
+                        val adapt = root.optJSONArray("adaptiveFormats") ?: JSONArray()
+                        var bestUrl: String? = null
+                        var bestScore = -1
+                        var bestExt = "m4a"
+                        var bestMime = "audio/mp4"
+                        for (i in 0 until adapt.length()) {
+                            val f = adapt.optJSONObject(i) ?: continue
+                            val type = f.optString("type", "").lowercase()
+                            if (!type.startsWith("audio/")) continue
+                            val u = f.optString("url", "").takeIf { it.startsWith("http") } ?: continue
+                            val br = f.optString("bitrate", "0").toIntOrNull() ?: 0
+                            val score = (if (type.contains("mp4")) 500_000 else 0) + br
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestUrl = u
+                                bestMime = type.substringBefore(';')
+                                bestExt = if (type.contains("webm")) "webm" else "m4a"
+                            }
+                        }
+                        if (bestUrl != null) {
+                            return Result.success(
+                                ResolvedMediaStream(
+                                    directUrl = bestUrl,
+                                    engineLabel = "Invidious",
+                                    fileName = title,
+                                    extension = bestExt,
+                                    mimeType = bestMime
+                                )
+                            )
+                        }
+                    } else {
+                        val fmts = root.optJSONArray("formatStreams") ?: JSONArray()
+                        var bestUrl: String? = null
+                        var bestScore = -1
+                        for (i in 0 until fmts.length()) {
+                            val f = fmts.optJSONObject(i) ?: continue
+                            val type = f.optString("type", "").lowercase()
+                            if (!type.contains("mp4")) continue
+                            val u = f.optString("url", "").takeIf { it.startsWith("http") } ?: continue
+                            val qLabel = f.optString("qualityLabel", f.optString("resolution", "360"))
+                            val h = Regex("(\\d{3,4})").find(qLabel)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 360
+                            val score = if (h in 1..targetH) h * 10 else (5_000 - kotlin.math.abs(h - targetH))
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestUrl = u
+                            }
+                        }
+                        if (bestUrl != null) {
+                            return Result.success(
+                                ResolvedMediaStream(
+                                    directUrl = bestUrl,
+                                    engineLabel = "Invidious",
+                                    fileName = title,
+                                    extension = "mp4",
+                                    mimeType = "video/mp4"
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastErr = e.message ?: "error"
+            }
+        }
+        return Result.failure(IllegalStateException(lastErr))
+    }
+
+    private fun parseErrorDetail(rawBody: String): String {
+        if (rawBody.isBlank()) return ""
+        return try {
+            val obj = JSONObject(rawBody)
+            val errObj = obj.optJSONObject("error")
+            val code = errObj?.optString("code").orEmpty()
+            val ctx = errObj?.optJSONObject("context")?.toString().orEmpty()
+            val text = obj.optString("text").ifBlank { obj.optString("message") }.ifBlank { obj.optString("detail") }
+            listOf(code, text, ctx).filter { it.isNotBlank() }.joinToString(" ").take(140)
+        } catch (_: Exception) {
+            rawBody.replace(Regex("\\s+"), " ").trim().take(120)
+        }
     }
 
     private fun tryCobalt(
@@ -330,74 +720,198 @@ object YouTubeMediaExtractor {
         targetUrl: String,
         format: DownloadFormatKind
     ): Result<ResolvedMediaStream> {
-        return try {
-            val body = JSONObject().apply {
-                put("url", targetUrl)
-                put("downloadMode", if (format.isAudio) "audio" else "auto")
-                if (format.isAudio) {
-                    put("audioFormat", if (format == DownloadFormatKind.M4A_BEST) "m4a" else "mp3")
-                    put("audioBitrate", format.audioBitrate)
-                } else {
-                    put("videoQuality", format.videoQuality)
-                    put("filenameStyle", "pretty")
-                }
-            }
+        val defaultOrder = listOf("v10_minimal", "v10_full", "v7_json")
+        val cached = cobaltFlavorCache[baseUrl]
+        val attempts = if (cached != null) listOf(cached) + defaultOrder.filter { it != cached } else defaultOrder
+        var lastError = "Cobalt request failed"
 
+        for (flavor in attempts) {
+            try {
+                val isV7 = flavor == "v7_json"
+                val endpoint = if (isV7) "$baseUrl/api/json" else "$baseUrl/"
+                val cobaltAudioFmt = when {
+                    format == DownloadFormatKind.M4A_BEST -> "best"
+                    else -> "mp3"
+                }
+                val body = JSONObject().apply {
+                    put("url", targetUrl)
+                    when (flavor) {
+                        "v10_minimal" -> {
+                            put("downloadMode", if (format.isAudio) "audio" else "auto")
+                            if (format.isAudio) {
+                                put("audioFormat", cobaltAudioFmt)
+                            } else {
+                                put("videoQuality", format.videoQuality)
+                            }
+                        }
+                        "v10_full" -> {
+                            put("downloadMode", if (format.isAudio) "audio" else "auto")
+                            if (format.isAudio) {
+                                put("audioFormat", cobaltAudioFmt)
+                                put("audioBitrate", format.audioBitrate)
+                            } else {
+                                put("videoQuality", format.videoQuality)
+                                put("filenameStyle", "pretty")
+                            }
+                        }
+                        else -> { // v7_json
+                            put("vCodec", "h264")
+                            put("vQuality", format.videoQuality)
+                            put("aFormat", cobaltAudioFmt)
+                            put("isAudioOnly", format.isAudio)
+                            put("isTTFullAudio", true)
+                            put("dubLang", false)
+                        }
+                    }
+                }
+
+                val req = Request.Builder()
+                    .url(endpoint)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .post(body.toString().toRequestBody(JSON_TYPE))
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val detail = parseErrorDetail(raw)
+                        lastError = if (detail.isNotBlank()) "Cobalt HTTP ${resp.code} ($flavor): $detail"
+                        else "Cobalt HTTP ${resp.code} ($flavor)"
+                        Log.w(TAG, lastError)
+                        // Continue trying alternate schema on 400/404/405/415/422
+                        if (resp.code in listOf(400, 404, 405, 415, 422)) return@use
+                        return Result.failure(IllegalStateException(lastError))
+                    }
+                    val json = JSONObject(raw)
+                    val status = json.optString("status", "")
+                    when (status) {
+                        "tunnel", "redirect", "stream" -> {
+                            val rawUrl = json.optString("url", "")
+                            val url = if (rawUrl.startsWith("/")) "$baseUrl$rawUrl" else rawUrl
+                            if (url.startsWith("http")) {
+                                cobaltFlavorCache[baseUrl] = flavor
+                                return Result.success(
+                                    ResolvedMediaStream(
+                                        directUrl = url,
+                                        engineLabel = "Cobalt",
+                                        fileName = json.optString("filename", ""),
+                                        extension = format.extension,
+                                        mimeType = if (format.isAudio) "audio/${if (format.extension == "m4a") "mp4" else "mpeg"}" else "video/mp4"
+                                    )
+                                )
+                            } else {
+                                lastError = "Cobalt returned empty URL ($flavor)"
+                            }
+                        }
+                        "picker" -> {
+                            val pick = json.optJSONArray("picker")?.optJSONObject(0)
+                            val rawPick = pick?.optString("url", "").orEmpty().ifBlank { json.optString("audio", "") }
+                            val pickUrl = if (rawPick.startsWith("/")) "$baseUrl$rawPick" else rawPick
+                            if (pickUrl.startsWith("http")) {
+                                cobaltFlavorCache[baseUrl] = flavor
+                                return Result.success(
+                                    ResolvedMediaStream(
+                                        directUrl = pickUrl,
+                                        engineLabel = "Cobalt",
+                                        extension = format.extension,
+                                        mimeType = if (format.isAudio) "audio/mpeg" else "video/mp4"
+                                    )
+                                )
+                            } else {
+                                lastError = "Cobalt picker had no media URL"
+                            }
+                        }
+                        else -> {
+                            val detail = parseErrorDetail(raw).ifBlank { "status=$status" }
+                            lastError = "Cobalt error ($flavor): $detail"
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastError = "Cobalt ($flavor): ${e.message}"
+            }
+        }
+        return Result.failure(IllegalStateException(lastError))
+    }
+
+    private fun discoverYtdlpOpenApiRoutes(baseUrl: String): List<Pair<String, String>> {
+        ytdlpSchemaCache[baseUrl]?.let { return it }
+        val discovered = mutableListOf<Pair<String, String>>()
+        try {
+            val probeClient = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
             val req = Request.Builder()
-                .url("$baseUrl/")
+                .url("$baseUrl/openapi.json")
                 .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .header("User-Agent", "DMXplay/4.9 (Android)")
-                .post(body.toString().toRequestBody(JSON_TYPE))
+                .get()
                 .build()
-
-            client.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return Result.failure(IllegalStateException("Cobalt HTTP ${resp.code}"))
-                }
-                val json = JSONObject(raw)
-                val status = json.optString("status", "")
-                when (status) {
-                    "tunnel", "redirect", "stream" -> {
-                        val url = json.optString("url", "")
-                        if (url.startsWith("http")) {
-                            Result.success(
-                                ResolvedMediaStream(
-                                    directUrl = url,
-                                    engineLabel = "Cobalt",
-                                    fileName = json.optString("filename", ""),
-                                    extension = format.extension,
-                                    mimeType = if (format.isAudio) "audio/${if (format.extension == "m4a") "mp4" else "mpeg"}" else "video/mp4"
-                                )
-                            )
-                        } else Result.failure(IllegalStateException("Cobalt returned empty URL"))
-                    }
-                    "picker" -> {
-                        val pick = json.optJSONArray("picker")?.optJSONObject(0)
-                        val pickUrl = pick?.optString("url", "") ?: json.optString("audio", "")
-                        if (pickUrl.startsWith("http")) {
-                            Result.success(
-                                ResolvedMediaStream(
-                                    directUrl = pickUrl,
-                                    engineLabel = "Cobalt",
-                                    extension = format.extension,
-                                    mimeType = if (format.isAudio) "audio/mpeg" else "video/mp4"
-                                )
-                            )
-                        } else Result.failure(IllegalStateException("Cobalt picker had no media URL"))
-                    }
-                    else -> {
-                        val err = json.optJSONObject("error")?.optString("code", status)
-                            ?: json.optString("text", "status=$status")
-                        Result.failure(IllegalStateException("Cobalt error: $err"))
+            probeClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val paths = root.optJSONObject("paths") ?: return@use
+                val keywords = listOf("download", "audio", "video", "extract", "stream", "resolve", "yt", "media", "info", "url")
+                val keys = paths.keys()
+                while (keys.hasNext()) {
+                    val path = keys.next()
+                    if (path.contains("health", true) || path.contains("docs", true) || path.contains("openapi", true)) continue
+                    val lowerPath = path.lowercase()
+                    if (lowerPath == "/" || keywords.any { lowerPath.contains(it) }) {
+                        val spec = paths.optJSONObject(path) ?: continue
+                        if (spec.has("post")) discovered.add("POST" to path)
+                        if (spec.has("get")) discovered.add("GET" to path)
                     }
                 }
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (_: Exception) {}
+        val prioritized = discovered.sortedBy { (_, path) ->
+            when {
+                path.contains("download", true) -> 0
+                path.contains("extract", true) -> 1
+                path.contains("stream", true) || path.contains("resolve", true) -> 2
+                path.contains("audio", true) || path.contains("video", true) -> 3
+                else -> 4
+            }
+        }.distinct()
+        ytdlpSchemaCache[baseUrl] = prioritized
+        return prioritized
+    }
+
+    private fun buildYtdlpRequest(
+        baseUrl: String,
+        method: String,
+        path: String,
+        targetUrl: String,
+        encUrl: String,
+        format: DownloadFormatKind,
+        fmtParam: String,
+        qualityParam: String
+    ): Request {
+        val cleanPath = if (path.startsWith("/")) path else "/$path"
+        return if (method == "POST") {
+            Request.Builder()
+                .url("$baseUrl$cleanPath")
+                .header("Accept", "application/json,*/*")
+                .header("Content-Type", "application/json")
+                .post(
+                    JSONObject().apply {
+                        put("url", targetUrl)
+                        put("format", fmtParam)
+                        put("type", if (format.isAudio) "audio" else "video")
+                        put("quality", qualityParam)
+                        put("audio_only", format.isAudio)
+                    }.toString().toRequestBody(JSON_TYPE)
+                )
+                .build()
+        } else {
+            val sep = if (cleanPath.contains("?")) "&" else "?"
+            Request.Builder()
+                .url("$baseUrl$cleanPath${sep}url=$encUrl&format=$fmtParam&quality=$qualityParam&audio_only=${format.isAudio}&type=${if (format.isAudio) "audio" else "video"}")
+                .header("Accept", "application/json,*/*")
+                .get()
+                .build()
         }
     }
 
@@ -406,77 +920,47 @@ object YouTubeMediaExtractor {
         targetUrl: String,
         format: DownloadFormatKind
     ): Result<ResolvedMediaStream> {
-        // Probe common FastAPI yt-dlp wrapper endpoints used by youtube-downloader-ytdlp-api
         val encUrl = URLEncoder.encode(targetUrl, "UTF-8")
         val fmtParam = if (format.isAudio) format.extension else "mp4"
         val qualityParam = if (format.isAudio) format.audioBitrate else format.videoQuality
 
-        val candidates: List<Pair<String, Request>> = listOf(
-            "POST /download" to Request.Builder()
-                .url("$baseUrl/download")
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .post(
-                    JSONObject().apply {
-                        put("url", targetUrl)
-                        put("format", fmtParam)
-                        put("quality", qualityParam)
-                        put("audio_only", format.isAudio)
-                    }.toString().toRequestBody(JSON_TYPE)
-                )
-                .build(),
-            "POST /api/download" to Request.Builder()
-                .url("$baseUrl/api/download")
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .post(
-                    JSONObject().apply {
-                        put("url", targetUrl)
-                        put("type", if (format.isAudio) "audio" else "video")
-                        put("format", fmtParam)
-                        put("quality", qualityParam)
-                    }.toString().toRequestBody(JSON_TYPE)
-                )
-                .build(),
-            "GET /api/download" to Request.Builder()
-                .url("$baseUrl/api/download?url=$encUrl&format=$fmtParam&quality=$qualityParam&audio_only=${format.isAudio}")
-                .header("Accept", "application/json,*/*")
-                .get()
-                .build(),
-            "POST /extract" to Request.Builder()
-                .url("$baseUrl/extract")
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .post(
-                    JSONObject().apply {
-                        put("url", targetUrl)
-                        put("format", fmtParam)
-                        put("quality", qualityParam)
-                    }.toString().toRequestBody(JSON_TYPE)
-                )
-                .build(),
-            "GET /api/info" to Request.Builder()
-                .url("$baseUrl/api/info?url=$encUrl&format=$fmtParam&quality=$qualityParam")
-                .header("Accept", "application/json")
-                .get()
-                .build(),
-            "GET /info" to Request.Builder()
-                .url("$baseUrl/info?url=$encUrl")
-                .header("Accept", "application/json")
-                .get()
-                .build()
+        val discovered = discoverYtdlpOpenApiRoutes(baseUrl)
+        val staticFallbacks = listOf(
+            "POST" to "/download",
+            "POST" to "/api/download",
+            "GET" to "/api/download",
+            "GET" to "/download",
+            "POST" to "/extract",
+            "POST" to "/api/extract",
+            "GET" to "/extract",
+            "GET" to "/api/extract",
+            "GET" to if (format.isAudio) "/audio" else "/video",
+            "GET" to if (format.isAudio) "/api/audio" else "/api/video",
+            "POST" to if (format.isAudio) "/audio" else "/video",
+            "GET" to "/stream",
+            "GET" to "/api/stream",
+            "GET" to "/resolve",
+            "GET" to "/api/resolve",
+            "GET" to "/get-url",
+            "GET" to "/yt-dlp",
+            "GET" to "/api/info",
+            "GET" to "/info",
+            "POST" to "/"
         )
+        val routeQueue = (discovered + staticFallbacks).distinct()
 
         var lastErr = "No compatible yt-dlp response"
-        for ((label, req) in candidates) {
+        for ((method, path) in routeQueue) {
+            val label = "$method $path"
+            val req = buildYtdlpRequest(baseUrl, method, path, targetUrl, encUrl, format, fmtParam, qualityParam)
             try {
                 client.newCall(req).execute().use { resp ->
                     val contentType = resp.header("Content-Type").orEmpty()
                     if (!resp.isSuccessful) {
-                        lastErr = "$label HTTP ${resp.code}"
+                        val detail = if (resp.code == 422 || resp.code == 400) parseErrorDetail(resp.body?.string().orEmpty()) else ""
+                        lastErr = if (detail.isNotBlank()) "$label HTTP ${resp.code}: $detail" else "$label HTTP ${resp.code}"
                         return@use
                     }
-                    // If endpoint streams binary directly, use its URL directly
                     if (contentType.startsWith("audio/") || contentType.startsWith("video/") || contentType.contains("octet-stream")) {
                         return Result.success(
                             ResolvedMediaStream(
@@ -489,7 +973,8 @@ object YouTubeMediaExtractor {
                     }
                     val raw = resp.body?.string().orEmpty()
                     val json = JSONObject(raw)
-                    val direct = extractBestYtdlpUrl(json, format)
+                    val rawDirect = extractBestYtdlpUrl(json, format)
+                    val direct = if (rawDirect != null && rawDirect.startsWith("/")) "$baseUrl$rawDirect" else rawDirect
                     if (direct != null && direct.startsWith("http")) {
                         return Result.success(
                             ResolvedMediaStream(
@@ -514,7 +999,7 @@ object YouTubeMediaExtractor {
 
     private fun extractBestYtdlpUrl(json: JSONObject, format: DownloadFormatKind): String? {
         for (key in listOf("download_url", "downloadUrl", "audio_url", "video_url", "stream_url", "url")) {
-            val candidate = json.optString(key, "").takeIf { it.startsWith("http") }
+            val candidate = json.optString(key, "").takeIf { it.startsWith("http") || it.startsWith("/") }
             if (candidate != null) {
                 if (key == "audio_url" && format.isAudio) return candidate
                 if (key == "video_url" && !format.isAudio) return candidate

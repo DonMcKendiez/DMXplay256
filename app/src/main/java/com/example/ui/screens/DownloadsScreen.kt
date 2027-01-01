@@ -163,11 +163,7 @@ fun downloadVideo(
                             posterUrl.contains("media-amazon", ignoreCase = true) || posterUrl.contains("imdb", ignoreCase = true) -> "https://www.imdb.com/"
                             else -> "https://moviebox.ph/"
                         }
-                        val client = okhttp3.OkHttpClient.Builder()
-                            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                            .followRedirects(true)
-                            .build()
+                        val client = com.example.data.network.StreamReliabilityHelper.sharedDownloadOkHttpClient
                         val req = okhttp3.Request.Builder()
                             .url(posterUrl)
                             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
@@ -195,11 +191,7 @@ fun downloadVideo(
         // 2. Download all subtitles into epDir
         if (subtitles.isNotEmpty()) {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val client = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
-                    .followRedirects(true)
-                    .build()
+                val client = com.example.data.network.StreamReliabilityHelper.sharedDownloadOkHttpClient
 
                 val uniqueSubs = mutableListOf<com.example.data.model.SubtitleItem>()
                 val seenUrls = mutableSetOf<String>()
@@ -757,7 +749,7 @@ fun DownloadScreen(
                     add(java.io.File(context.filesDir, "DMXplay"))
                     add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Genga World"))
                 }.distinctBy { it.absolutePath }
-                val supportedVideoExts = setOf("mp4", "mkv", "webm")
+                val supportedVideoExts = setOf("mp4", "mkv", "webm", "ts")
                 val scanned = candidateDirs
                     .filter { it.exists() && it.isDirectory }
                     .flatMap { dir ->
@@ -874,6 +866,18 @@ fun DownloadScreen(
                     YtDownloaderScreen(
                         onOpenOfflineDownloads = { activeDownloadTab = 0 },
                         onPlayOfflineVideo = { file -> viewModel.playingDownloadedFile = file },
+                        onPlayVideo = { ytItem ->
+                            val subject = MovieSubject(
+                                id = "yt_${ytItem.videoId}",
+                                name = ytItem.title,
+                                poster = ytItem.thumbnailUrl,
+                                backdrop = ytItem.thumbnailUrl,
+                                description = ytItem.channel,
+                                isTvShow = false,
+                                trailerUrl = ytItem.url
+                            )
+                            viewModel.openTrailerPlayer(subject, ytItem.url)
+                        },
                         embedded = true
                     )
                 }
@@ -1128,14 +1132,24 @@ fun DownloadScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
+                                    val isFailed = active.status == android.app.DownloadManager.STATUS_FAILED
+                                    val isPaused = active.status == android.app.DownloadManager.STATUS_PAUSED
                                     LinearProgressIndicator(
                                         progress = { if (active.progress > 0) active.progress / 100f else 0f },
                                         modifier = Modifier.fillMaxWidth().height(4.dp),
-                                        color = CinematicRed,
+                                        color = when {
+                                            isFailed -> Color(0xFFEF4444)
+                                            isPaused -> Color(0xFFFBBF24)
+                                            else -> CinematicRed
+                                        },
                                         trackColor = ObsidianDark
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     val statusText = when (active.status) {
+                                        android.app.DownloadManager.STATUS_FAILED -> {
+                                            if (active.errorReason.isNotBlank()) "Failed · ${active.errorReason}"
+                                            else "Failed · Tap retry"
+                                        }
                                         android.app.DownloadManager.STATUS_PAUSED -> {
                                             if (active.reason == android.app.DownloadManager.PAUSED_WAITING_FOR_NETWORK ||
                                                 active.reason == android.app.DownloadManager.PAUSED_QUEUED_FOR_WIFI) {
@@ -1145,7 +1159,10 @@ fun DownloadScreen(
                                             }
                                         }
                                         android.app.DownloadManager.STATUS_PENDING -> "Pending..."
-                                        else -> "Downloading..."
+                                        else -> {
+                                            val connSuffix = if (active.activeConnections > 1) " · ${active.activeConnections}x" else ""
+                                            "Downloading...$connSuffix"
+                                        }
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1153,29 +1170,53 @@ fun DownloadScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${active.progress}% (${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.downloadedBytes)} / ${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.totalBytes)}) • $statusText",
-                                            color = if (active.status == android.app.DownloadManager.STATUS_PAUSED) Color(0xFFFBBF24) else TextSecondary,
-                                            fontSize = 11.sp
+                                            text = if (isFailed) {
+                                                statusText
+                                            } else {
+                                                "${active.progress}% (${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.downloadedBytes)} / ${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.totalBytes)}) • $statusText"
+                                            },
+                                            color = when {
+                                                isFailed -> Color(0xFFF87171)
+                                                isPaused -> Color(0xFFFBBF24)
+                                                else -> TextSecondary
+                                            },
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.width(8.dp))
 
-                                // Pause / Resume & Cancel Control Buttons
-                                val isPaused = active.status == android.app.DownloadManager.STATUS_PAUSED
+                                val isFailedBtn = active.status == android.app.DownloadManager.STATUS_FAILED
+                                val isPausedBtn = active.status == android.app.DownloadManager.STATUS_PAUSED
 
-                                IconButton(
-                                    onClick = {
-                                        toggleDownloadPauseResume(context, viewModel, active, isPaused)
+                                if (isFailedBtn) {
+                                    IconButton(
+                                        onClick = { viewModel.retryInAppDownload(context, active) },
+                                        modifier = Modifier.testTag("download_retry_button_${active.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = "Retry Download",
+                                            tint = CyanAccent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                        contentDescription = if (isPaused) "Resume" else "Pause",
-                                        tint = if (isPaused) Color(0xFF10B981) else Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            toggleDownloadPauseResume(context, viewModel, active, isPausedBtn)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPausedBtn) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                            contentDescription = if (isPausedBtn) "Resume" else "Pause",
+                                            tint = if (isPausedBtn) Color(0xFF10B981) else Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
 
                                 IconButton(
@@ -1185,7 +1226,7 @@ fun DownloadScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
-                                        contentDescription = "Cancel Download",
+                                        contentDescription = if (isFailedBtn) "Remove Failed Download" else "Cancel Download",
                                         tint = Color(0xFFEF4444),
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1298,7 +1339,7 @@ fun DownloadScreen(
                                     value = null
                                     return@produceState
                                 }
-                                val firstVid = filesForShow.firstOrNull { it.extension.lowercase() in listOf("mp4", "mkv", "webm", "avi") && it.exists() }
+                                val firstVid = filesForShow.firstOrNull { it.extension.lowercase() in listOf("mp4", "mkv", "webm", "ts", "avi") && it.exists() }
                                     ?: filesForShow.firstOrNull { it.exists() }
                                 if (firstVid != null) {
                                     withContext(kotlinx.coroutines.Dispatchers.IO) {

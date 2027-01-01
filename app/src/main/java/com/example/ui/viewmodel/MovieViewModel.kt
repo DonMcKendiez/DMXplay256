@@ -151,13 +151,23 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun signOutLocalAccount() = settingsViewModel.signOutLocalAccount()
     fun launchGooglePlayPurchase(activity: android.app.Activity?, planId: String, onDone: (Boolean, String) -> Unit) =
         settingsViewModel.launchGooglePlayPurchase(activity, planId, onDone)
-    fun startMobileMoneyPayment(
+    fun startJjumaCheckout(
         planId: String,
         method: com.example.data.repository.PaymentMethod,
-        phoneNumber: String,
-        onStatus: (String) -> Unit,
+        customerName: String,
+        customerEmail: String,
+        customerPhone: String,
+        onCheckoutReady: (String, String) -> Unit,
         onDone: (Boolean, Boolean, String) -> Unit
-    ) = settingsViewModel.startMobileMoneyPayment(planId, method, phoneNumber, onStatus, onDone)
+    ) = settingsViewModel.startJjumaCheckout(
+        planId, method, customerName, customerEmail, customerPhone, onCheckoutReady, onDone
+    )
+    fun verifyJjumaCheckout(
+        planId: String,
+        method: com.example.data.repository.PaymentMethod,
+        transactionId: String,
+        onDone: (Boolean, Boolean, String) -> Unit
+    ) = settingsViewModel.verifyJjumaCheckout(planId, method, transactionId, onDone)
     fun submitSubscriptionPlan(
         planId: String,
         method: com.example.data.repository.PaymentMethod,
@@ -1722,12 +1732,14 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 playbackProgressMs = resumePos
                 mediaDurationMs = existingProgress?.totalTime ?: 0L
 
-                var resolvedPlayInfo = repository.getPlayInfo(
-                    subject.id,
-                    episode.seasonNumber,
-                    episode.episodeNumber,
-                    resourceId = selectedResource?.resourceId
-                )
+                var resolvedPlayInfo = kotlinx.coroutines.withTimeoutOrNull(18_000L) {
+                    repository.getPlayInfo(
+                        subject.id,
+                        episode.seasonNumber,
+                        episode.episodeNumber,
+                        resourceId = selectedResource?.resourceId
+                    )
+                } ?: PlayInfo()
                 val usablePrimary = resolvedPlayInfo.streamList.filter {
                     com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url)
                 }
@@ -1962,6 +1974,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun isDownloadCancelled(id: Long): Boolean = downloadsViewModel.isDownloadCancelled(id)
     fun pauseInAppDownload(id: Long) = downloadsViewModel.pauseInAppDownload(id)
     fun resumeInAppDownload(id: Long) = downloadsViewModel.resumeInAppDownload(id)
+    fun retryInAppDownload(context: android.content.Context, active: ActiveDownload) = downloadsViewModel.retryInAppDownload(context, active)
     fun markDownloadReplaced(oldId: Long) = downloadsViewModel.markDownloadReplaced(oldId)
 
     fun downloadEpisodesBatch(

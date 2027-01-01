@@ -478,25 +478,57 @@ class PreferencesManager(context: Context) {
         else -> isAfricanRegion()
     }
 
+    private fun sanitizeApiUrl(raw: String?): String {
+        val clean = raw?.trim()?.trimEnd('/').orEmpty()
+        if (clean.isBlank()) return ""
+        val lower = clean.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return ""
+        val blockedHosts = listOf("github.com", "githubusercontent.com", "gitlab.com", "youtube.com", "youtu.be")
+        if (blockedHosts.any { lower.contains("://$it") || lower.contains("://www.$it") }) return ""
+        return clean
+    }
+
     var customCobaltApiUrl: String
-        get() = prefs.getString("custom_cobalt_api_url", "")?.trim().orEmpty()
-        set(value) = prefs.edit().putString("custom_cobalt_api_url", value.trim().trimEnd('/')).apply()
+        get() {
+            val raw = prefs.getString("custom_cobalt_api_url", "")
+            val safe = sanitizeApiUrl(raw)
+            if (!raw.isNullOrBlank() && safe.isBlank()) {
+                prefs.edit().remove("custom_cobalt_api_url").apply()
+            }
+            return safe
+        }
+        set(value) {
+            val safe = sanitizeApiUrl(value)
+            if (safe.isBlank()) prefs.edit().remove("custom_cobalt_api_url").apply()
+            else prefs.edit().putString("custom_cobalt_api_url", safe).apply()
+        }
 
     var customYtdlpApiUrl: String
-        get() = prefs.getString("custom_ytdlp_api_url", "")?.trim().orEmpty()
-        set(value) = prefs.edit().putString("custom_ytdlp_api_url", value.trim().trimEnd('/')).apply()
+        get() {
+            val raw = prefs.getString("custom_ytdlp_api_url", "")
+            val safe = sanitizeApiUrl(raw)
+            if (!raw.isNullOrBlank() && safe.isBlank()) {
+                prefs.edit().remove("custom_ytdlp_api_url").apply()
+            }
+            return safe
+        }
+        set(value) {
+            val safe = sanitizeApiUrl(value)
+            if (safe.isBlank()) prefs.edit().remove("custom_ytdlp_api_url").apply()
+            else prefs.edit().putString("custom_ytdlp_api_url", safe).apply()
+        }
 
     /** Plays the muted full-bleed music video behind MusicFullPlayerScreen when a YouTube ID exists. */
     var playMusicVideoInPlayer: Boolean
         get() = prefs.getBoolean("play_music_video_in_player", true)
         set(value) = prefs.edit().putBoolean("play_music_video_in_player", value).apply()
 
-    /** Optional developer override for Start.io test ads mode (null = follow BuildConfig.DEBUG / env). */
-    var startIoTestModeOverride: Boolean?
-        get() = if (prefs.contains("startio_test_mode_override")) prefs.getBoolean("startio_test_mode_override", true) else null
+    /** Optional developer override for AdMob test ads mode (null = follow BuildConfig.DEBUG / env). */
+    var adMobTestModeOverride: Boolean?
+        get() = if (prefs.contains("admob_test_mode_override")) prefs.getBoolean("admob_test_mode_override", true) else null
         set(value) {
-            if (value == null) prefs.edit().remove("startio_test_mode_override").apply()
-            else prefs.edit().putBoolean("startio_test_mode_override", value).apply()
+            if (value == null) prefs.edit().remove("admob_test_mode_override").apply()
+            else prefs.edit().putBoolean("admob_test_mode_override", value).apply()
         }
 
     fun isArtistSubscribed(artistName: String): Boolean {

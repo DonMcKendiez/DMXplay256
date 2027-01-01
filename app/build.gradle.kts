@@ -22,17 +22,23 @@ android {
     versionCode = 15
     versionName = "1.0.0"
 
-    // Resolve Start.io App ID from untracked .env or process environment (never hardcoded)
+    // Resolve AdMob App ID from untracked .env or process environment (never hardcoded production IDs)
     val envProps = Properties()
     val envFile = rootProject.file(".env")
     if (envFile.exists()) {
       envFile.inputStream().use { envProps.load(it) }
     }
-    val rawStartAppId = (envProps.getProperty("STARTAPP_APP_ID")
-      ?: System.getenv("STARTAPP_APP_ID")
+    val rawAdMobAppId = (envProps.getProperty("ADMOB_APP_ID")
+      ?: System.getenv("ADMOB_APP_ID")
       ?: "").trim()
-    val safeStartAppId = if (rawStartAppId.equals("NOT_CONFIGURED", ignoreCase = true)) "" else rawStartAppId
-    manifestPlaceholders["STARTAPP_APP_ID"] = safeStartAppId
+    val adMobAppIdRegex = Regex("^ca-app-pub-\\d+~\\d+$")
+    val safeAdMobAppId = if (adMobAppIdRegex.matches(rawAdMobAppId)) {
+      rawAdMobAppId
+    } else {
+      // User's DMXplay AdMob App ID (public manifest identifier; overridable via ADMOB_APP_ID secret)
+      "ca-app-pub-2704590363236191~8251406284"
+    }
+    manifestPlaceholders["SAFE_ADMOB_APP_ID"] = safeAdMobAppId
     val xvideosApiUrl = (envProps.getProperty("XVIDEOS_API_URL")
       ?: System.getenv("XVIDEOS_API_URL")
       ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
@@ -160,8 +166,8 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation("com.google.android.gms:play-services-cast-framework:21.4.0")
   implementation("androidx.mediarouter:mediarouter:1.7.0")
-  // implementation(libs.play.services.ads) // Replaced by Start.io native SDK + ExoClick kit
-  implementation("com.startapp:inapp-sdk:5.5.2")
+  implementation(libs.play.services.ads)
+  // implementation("com.startapp:inapp-sdk:5.5.2") // Replaced by Google AdMob
   implementation("androidx.biometric:biometric:1.1.0")
   implementation(libs.billing.ktx)
 }

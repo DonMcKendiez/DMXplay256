@@ -20,6 +20,7 @@ object DownloadTaskStatus {
 object DownloadMediaType {
     const val VIDEO = "VIDEO"
     const val AUDIO = "AUDIO"
+    const val YOUTUBE = "YOUTUBE"
 }
 
 @Entity(tableName = "download_tasks")

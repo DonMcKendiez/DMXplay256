@@ -594,6 +594,8 @@ export default {
             "/api/nollywood?q=&region=",
             "/api/iptv/channels?region=",
             "/api/lyrics?q=",
+            "/api/yt/resolve",
+            "/api/yt/tunnel?url=&ua=&referer=",
             "/api/proxy?url=&cookie=&referer="
           ]
         }, 200, region, 60);
@@ -922,6 +924,464 @@ export default {
             ...corsHeaders(request)
           }
         });
+      }
+
+      // Official imputnet/cobalt v10 API info endpoint
+      if (p === "/api/cobalt/info") {
+        return jsonResp(request, {
+          cobalt: {
+            version: "10.3.1-dmx-edge",
+            url: `${url.origin}/api/cobalt`,
+            startTime: String(Date.now()),
+            durationLimit: 10800,
+            services: ["youtube", "youtube-music", "youtu.be"]
+          },
+          git: {
+            branch: "main",
+            remote: "imputnet/cobalt-spec"
+          },
+          endpoints: {
+            resolve: `${url.origin}/api/cobalt`,
+            legacyResolve: `${url.origin}/api/yt/resolve`,
+            tunnel: `${url.origin}/api/yt/tunnel`
+          }
+        }, 200, region, 300);
+      }
+
+      // Official imputnet/cobalt v10-compatible YouTube resolver (/api/cobalt & /api/yt/resolve)
+      // Engine cascade: optional COBALT_API_URL secret -> multi-client InnerTube -> Piped -> Invidious
+      if (p === "/api/cobalt" || p === "/api/yt/resolve") {
+        let body = {};
+        if (request.method === "POST") {
+          try { body = await request.json(); } catch (_) { body = {}; }
+        }
+        const rawInput = String(body.url || body.videoId || url.searchParams.get("url") || url.searchParams.get("videoId") || "").trim();
+        if (!rawInput) {
+          return jsonResp(request, {
+            ok: false,
+            status: "error",
+            error: { code: "error.api.link.missing" },
+            text: "Missing url or videoId"
+          }, 400, region, 0);
+        }
+
+        const vidMatch = rawInput.match(/^[a-zA-Z0-9_-]{11}$/)
+          || rawInput.match(/(?:v=|\/videos\/|embed\/|youtu\.be\/|\/shorts\/|\/live\/)([a-zA-Z0-9_-]{11})/);
+        const videoId = vidMatch ? (vidMatch[1] || vidMatch[0]) : "";
+        const canonicalUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : rawInput;
+        const downloadMode = String(body.downloadMode || url.searchParams.get("mode") || "auto").toLowerCase();
+        const isAudio = downloadMode === "audio"
+          || Boolean(body.isAudioOnly)
+          || String(url.searchParams.get("audio_only") || "") === "true";
+        const isMute = downloadMode === "mute";
+        const requestedAudioFormat = String(body.audioFormat || "mp3").toLowerCase();
+        const requestedAudioBitrate = String(body.audioBitrate || "192");
+        const rawQuality = String(body.videoQuality || url.searchParams.get("quality") || "720").toLowerCase();
+        const targetH = rawQuality === "max" ? 2160 : (parseInt(rawQuality, 10) || 720);
+        const filenameStyle = String(body.filenameStyle || "pretty").toLowerCase();
+
+        const isSafeApi = (u) => {
+          const s = String(u || "").trim().replace(/\/+$/, "");
+          if (!/^https?:\/\//i.test(s)) return "";
+          if (/github\.com|githubusercontent\.com|gitlab\.com|youtube\.com|youtu\.be/i.test(s)) return "";
+          return s;
+        };
+
+        const sanitizeFilename = (title, ext) => {
+          const base = String(title || (videoId ? `dmx_${videoId}` : "dmx_media"))
+            .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+            .replace(/\s+/g, filenameStyle === "basic" ? "_" : " ")
+            .trim()
+            .slice(0, 96) || "dmx_media";
+          return `${base}.${ext}`;
+        };
+
+        const workerOrigin = url.origin;
+        const makeCobaltResult = (directUrl, engine, title, ext, mime, ua, useRedirect = false) => {
+          const finalExt = ext || (isAudio ? "m4a" : "mp4");
+          const finalName = sanitizeFilename(title, finalExt);
+          const tunnelUrl = `${workerOrigin}/api/yt/tunnel?url=${encodeURIComponent(directUrl)}&filename=${encodeURIComponent(finalName)}${ua ? `&ua=${encodeURIComponent(ua)}` : ""}`;
+          return jsonResp(request, {
+            // Official Cobalt v10 fields
+            status: useRedirect ? "redirect" : "tunnel",
+            url: useRedirect ? directUrl : tunnelUrl,
+            filename: finalName,
+            // DMXplay extended fields for zero-friction clients
+            ok: true,
+            directUrl,
+            tunnelUrl,
+            engine,
+            title: title || finalName,
+            extension: finalExt,
+            mimeType: mime || (isAudio ? "audio/mp4" : "video/mp4"),
+            userAgent: ua || ""
+          }, 200, region, 0);
+        };
+
+        // 1. Optional Worker-side self-hosted Cobalt container secret (imputnet/cobalt v10 API)
+        const workerCobalt = isSafeApi(env && env.COBALT_API_URL);
+        if (workerCobalt) {
+          try {
+            const headers = {
+              "Accept": "application/json",
+              "Content-Type": "application/json"
+            };
+            if (env && env.COBALT_API_KEY) {
+              headers["Authorization"] = `Api-Key ${String(env.COBALT_API_KEY).trim()}`;
+            }
+            const cr = await fetch(`${workerCobalt}/`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                url: canonicalUrl,
+                downloadMode: isAudio ? "audio" : (isMute ? "mute" : "auto"),
+                audioFormat: ["best", "mp3", "ogg", "wav", "opus"].includes(requestedAudioFormat) ? requestedAudioFormat : "mp3",
+                audioBitrate: requestedAudioBitrate,
+                videoQuality: rawQuality === "max" ? "max" : String(targetH),
+                filenameStyle,
+                youtubeVideoCodec: String(body.youtubeVideoCodec || "h264")
+              })
+            });
+            if (cr.ok) {
+              const cj = await cr.json();
+              if (cj && (cj.status === "tunnel" || cj.status === "redirect" || cj.status === "stream") && cj.url) {
+                return makeCobaltResult(
+                  cj.url,
+                  "Cobalt v10 Edge",
+                  cj.filename || "",
+                  isAudio ? (requestedAudioFormat === "best" ? "m4a" : requestedAudioFormat) : "mp4",
+                  isAudio ? "audio/mpeg" : "video/mp4",
+                  "",
+                  cj.status === "redirect"
+                );
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2. Direct InnerTube multi-client extractor (built-in Cobalt-compatible fallback)
+        if (videoId) {
+          const clients = [
+            { name: "ANDROID_VR", ver: "1.65.10", ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip", extra: { deviceMake: "Oculus", deviceModel: "Quest 3", osName: "Android", osVersion: "12" } },
+            { name: "IOS", ver: "20.11.6", ua: "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)", extra: { deviceMake: "Apple", deviceModel: "iPhone16,2", osName: "iOS", osVersion: "18.2.0.22C152" } },
+            { name: "ANDROID", ver: "19.29.37", ua: "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip", extra: { osName: "Android", osVersion: "14" } },
+            { name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER", ver: "2.0", ua: "Mozilla/5.0 (SmartHub; SMART-TV; U; Linux/SmartTV) AppleWebKit/531.2+ (KHTML, like Gecko) TV Safari/531.2+", extra: {} },
+            { name: "MWEB", ver: "2.20260205.04.01", ua: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36", extra: {} },
+            { name: "WEB_CREATOR", ver: "1.20250305.01.00", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36", extra: {} }
+          ];
+          for (const c of clients) {
+            try {
+              const r = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "User-Agent": c.ua, "X-YouTube-Client-Version": c.ver },
+                body: JSON.stringify({
+                  context: { client: { clientName: c.name, clientVersion: c.ver, hl: "en", gl: "US", ...c.extra } },
+                  videoId,
+                  contentCheckOk: true,
+                  racyCheckOk: true
+                })
+              });
+              if (!r.ok) continue;
+              const root = await r.json();
+              const sd = root && root.streamingData;
+              if (!sd) continue;
+              const pool = [...(sd.formats || []), ...(isAudio || isMute ? (sd.adaptiveFormats || []) : [])];
+              let best = null;
+              let bestScore = -1;
+              for (const f of pool) {
+                if (!f || !f.url || !/^https?:\/\//.test(f.url)) continue;
+                const mime = String(f.mimeType || "").toLowerCase();
+                const br = Number(f.bitrate || 0);
+                const h = Number(f.height || 0);
+                if (isAudio && mime.startsWith("audio/")) {
+                  const score = (mime.includes("mp4") ? 500000 : 0) + br;
+                  if (score > bestScore) { bestScore = score; best = { url: f.url, mime: mime.split(";")[0], ext: mime.includes("webm") ? "webm" : "m4a" }; }
+                } else if (isMute && mime.startsWith("video/mp4") && !mime.includes("mp4a")) {
+                  const score = (h >= 1 && h <= targetH) ? h * 1000 : (10000 - Math.abs(h - targetH));
+                  if (score > bestScore) { bestScore = score; best = { url: f.url, mime: "video/mp4", ext: "mp4" }; }
+                } else if (!isAudio && !isMute && mime.startsWith("video/mp4") && (f.audioQuality || mime.includes("mp4a"))) {
+                  const score = (h >= 1 && h <= targetH) ? h * 1000 : (10000 - Math.abs(h - targetH));
+                  if (score > bestScore) { bestScore = score; best = { url: f.url, mime: "video/mp4", ext: "mp4" }; }
+                }
+              }
+              if (best) {
+                return makeCobaltResult(best.url, `Cobalt Edge (${c.name.toLowerCase()})`, (root.videoDetails && root.videoDetails.title) || "", best.ext, best.mime, c.ua, false);
+              }
+            } catch (_) {}
+          }
+
+          // 3. Piped public fallback
+          const pipedHosts = ["https://pipedapi.kavin.rocks", "https://api.piped.yt", "https://pipedapi.adminforge.de", "https://api.piped.private.coffee"];
+          for (const host of pipedHosts) {
+            try {
+              const r = await fetch(`${host}/streams/${videoId}`, { headers: { "Accept": "application/json" } });
+              if (!r.ok) continue;
+              const j = await r.json();
+              if (isAudio && Array.isArray(j.audioStreams)) {
+                const pick = j.audioStreams
+                  .filter((s) => s && s.url && /^https?:\/\//.test(s.url))
+                  .sort((a, b) => ((String(b.mimeType || "").includes("mp4") ? 500000 : 0) + Number(b.bitrate || 0)) - ((String(a.mimeType || "").includes("mp4") ? 500000 : 0) + Number(a.bitrate || 0)))[0];
+                if (pick) return makeCobaltResult(pick.url, "Cobalt Edge (Piped)", j.title || "", String(pick.mimeType || "").includes("webm") ? "webm" : "m4a", pick.mimeType || "audio/mp4", "", false);
+              } else if (!isAudio && Array.isArray(j.videoStreams)) {
+                const pick = j.videoStreams
+                  .filter((s) => s && !s.videoOnly && s.url && /^https?:\/\//.test(s.url))
+                  .sort((a, b) => ((String(b.mimeType || "").includes("mp4") ? 100000 : 0) + Number(b.height || 0)) - ((String(a.mimeType || "").includes("mp4") ? 100000 : 0) + Number(a.height || 0)))[0];
+                if (pick) return makeCobaltResult(pick.url, "Cobalt Edge (Piped)", j.title || "", "mp4", "video/mp4", "", false);
+              }
+            } catch (_) {}
+          }
+
+          // 4. Invidious public fallback
+          const invHosts = ["https://inv.nadeko.net", "https://invidious.nerdvpn.de", "https://yt.artemislena.eu"];
+          for (const host of invHosts) {
+            try {
+              const r = await fetch(`${host}/api/v1/videos/${videoId}`, { headers: { "Accept": "application/json" } });
+              if (!r.ok) continue;
+              const j = await r.json();
+              if (isAudio && Array.isArray(j.adaptiveFormats)) {
+                const pick = j.adaptiveFormats
+                  .filter((f) => f && String(f.type || "").toLowerCase().startsWith("audio/") && f.url)
+                  .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0))[0];
+                if (pick) return makeCobaltResult(pick.url, "Cobalt Edge (Invidious)", j.title || "", String(pick.type || "").includes("webm") ? "webm" : "m4a", String(pick.type || "audio/mp4").split(";")[0], "", false);
+              } else if (!isAudio && Array.isArray(j.formatStreams)) {
+                const pick = j.formatStreams
+                  .filter((f) => f && String(f.type || "").toLowerCase().includes("mp4") && f.url)[0];
+                if (pick) return makeCobaltResult(pick.url, "Cobalt Edge (Invidious)", j.title || "", "mp4", "video/mp4", "", false);
+              }
+            } catch (_) {}
+          }
+        }
+
+        return jsonResp(request, {
+          ok: false,
+          status: "error",
+          error: { code: "error.api.fetch.empty" },
+          text: "Unable to resolve playable YouTube stream right now"
+        }, 502, region, 0);
+      }
+
+      if (p === "/api/yt/tunnel") {
+        const rawTarget = url.searchParams.get("url") || "";
+        if (!/^https:\/\//i.test(rawTarget)) {
+          return jsonResp(request, { ok: false, error: "Only https:// URLs are allowed" }, 400, region);
+        }
+        const headers = {
+          "User-Agent": url.searchParams.get("ua") || "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip",
+          "Accept": "*/*"
+        };
+        const range = request.headers.get("Range");
+        if (range) headers["Range"] = range;
+        const ref = url.searchParams.get("referer");
+        if (ref && /^https?:\/\//i.test(ref)) headers["Referer"] = ref;
+
+        const upstream = await fetch(rawTarget, { headers, redirect: "follow" });
+        const ct = String(upstream.headers.get("content-type") || "").toLowerCase();
+        if (!upstream.ok || ct.includes("text/html") || ct.includes("application/json")) {
+          return jsonResp(request, { ok: false, error: `Upstream rejected stream (${upstream.status})` }, 502, region);
+        }
+        const respHeaders = new Headers(corsHeaders(request));
+        respHeaders.set("X-DMX-Stream-Mode", "cobalt-tunnel");
+        respHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+        const safeFile = (url.searchParams.get("filename") || "").replace(/["\r\n\\]/g, "").trim();
+        if (safeFile) {
+          respHeaders.set("Content-Disposition", `attachment; filename="${safeFile}"`);
+        }
+        ["content-type", "content-length", "content-range", "cache-control"].forEach((h) => {
+          const v = upstream.headers.get(h);
+          if (v) respHeaders.set(h, v);
+        });
+        return new Response(upstream.body, { status: upstream.status, headers: respHeaders });
+      }
+
+      // ─────────────────────────────────────────────────────────────────────────
+      // Secure JJuma + Google Pay Backend Payment Routes
+      // Required Cloudflare Worker Secrets:
+      //   - JJUMA_SECRET_KEY (e.g. bp_test_sec_... or live key from app.jjuma.com)
+      // Optional Worker Vars:
+      //   - JJUMA_BASE_URL (default: https://api.jjuma.com)
+      //   - JJUMA_REDIRECT_URL (default: https://dmxplay.site/account.html?payment=complete)
+      // ─────────────────────────────────────────────────────────────────────────
+      const DMX_PLANS = {
+        weekly: { name: "Weekly Pass", amountUgx: 3000, currency: "UGX" },
+        monthly: { name: "Monthly Plan", amountUgx: 8000, currency: "UGX" },
+        six_months: { name: "6-Month Bundle", amountUgx: 35000, currency: "UGX" },
+        lifetime: { name: "Lifetime Access", amountUgx: 50000, currency: "UGX" },
+        hd_single: { name: "Single HD Unlock", amountUgx: 1000, currency: "UGX" },
+        hd_day_pass: { name: "24-Hour HD Pass", amountUgx: 2000, currency: "UGX" }
+      };
+
+      const resolveJjumaSecret = () => {
+        const key = String((env && env.JJUMA_SECRET_KEY) || "").trim();
+        if (!key || key.toUpperCase() === "NOT_CONFIGURED") return "";
+        return key;
+      };
+      const resolveJjumaBase = () => {
+        const base = String((env && env.JJUMA_BASE_URL) || "https://api.jjuma.com").trim().replace(/\/+$/, "");
+        return /^https:\/\//i.test(base) ? base : "https://api.jjuma.com";
+      };
+
+      if (p === "/api/payments/jjuma/create" && request.method === "POST") {
+        let body = {};
+        try { body = await request.json(); } catch (_) { body = {}; }
+        const planId = String(body.planId || "").trim().toLowerCase();
+        const plan = DMX_PLANS[planId];
+        if (!plan) {
+          return jsonResp(request, { ok: false, error: "Invalid planId" }, 400, region, 0);
+        }
+        const secret = resolveJjumaSecret();
+        if (!secret) {
+          return jsonResp(request, {
+            ok: false,
+            unconfigured: true,
+            error: "JJuma merchant secret is not configured in Cloudflare Worker secrets yet (JJUMA_SECRET_KEY)."
+          }, 503, region, 0);
+        }
+        const requestedMethod = String(body.paymentMethod || "jjuma").trim().toLowerCase();
+        const jjumaMethod = requestedMethod === "google_pay" ? "card" : "auto";
+        const orderId = `DMX-${planId.toUpperCase()}-${Date.now()}`;
+        const redirectUrl = String(body.redirectUrl || (env && env.JJUMA_REDIRECT_URL) || "https://dmxplay.site/account.html?payment=return");
+        const webhookUrl = `${url.origin}/api/payments/jjuma/webhook`;
+
+        const payload = {
+          amount: plan.amountUgx,
+          currency: plan.currency,
+          description: `DMXplay ${plan.name}`,
+          payment_method: jjumaMethod,
+          external_order_id: orderId,
+          idempotency_key: String(body.idempotencyKey || orderId),
+          customer_name: String(body.customerName || "DMXplay Customer").slice(0, 80),
+          customer_email: String(body.customerEmail || "customer@dmxplay.site").slice(0, 120),
+          customer_phone: String(body.customerPhone || "").slice(0, 32),
+          redirect_url: redirectUrl,
+          webhook_url: webhookUrl,
+          metadata: { planId, source: String(body.source || "android") }
+        };
+
+        const jjResp = await fetch(`${resolveJjumaBase()}/api/v1/payments/create`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${secret}`,
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+        const jjText = await jjResp.text();
+        let jjJson = {};
+        try { jjJson = JSON.parse(jjText); } catch (_) {}
+        const data = jjJson.data || jjJson;
+        const paymentUrl = data.payment_url || data.checkout_url || data.url || "";
+        const transactionId = data.transaction_id || data.reference || data.id || orderId;
+        if (!jjResp.ok || !paymentUrl) {
+          return jsonResp(request, {
+            ok: false,
+            error: data.message || jjJson.message || `JJuma returned HTTP ${jjResp.status}`,
+            status: jjResp.status
+          }, jjResp.ok ? 502 : jjResp.status, region, 0);
+        }
+        return jsonResp(request, {
+          ok: true,
+          transactionId: String(transactionId),
+          paymentUrl: String(paymentUrl),
+          planId,
+          amountUgx: plan.amountUgx,
+          currency: plan.currency,
+          paymentMethod: requestedMethod,
+          status: String(data.status || "pending")
+        }, 200, region, 0);
+      }
+
+      if (p.startsWith("/api/payments/jjuma/verify/")) {
+        const txId = decodeURIComponent(p.replace("/api/payments/jjuma/verify/", "").trim());
+        if (!txId || txId.length > 160) {
+          return jsonResp(request, { ok: false, error: "Missing or invalid transactionId" }, 400, region, 0);
+        }
+        const secret = resolveJjumaSecret();
+        if (!secret) {
+          return jsonResp(request, {
+            ok: false,
+            unconfigured: true,
+            error: "JJUMA_SECRET_KEY is not configured in Cloudflare Worker secrets."
+          }, 503, region, 0);
+        }
+        const vResp = await fetch(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
+          headers: {
+            "Authorization": `Bearer ${secret}`,
+            "Accept": "application/json"
+          }
+        });
+        const vText = await vResp.text();
+        let vJson = {};
+        try { vJson = JSON.parse(vText); } catch (_) {}
+        const data = vJson.data || vJson;
+        const statusStr = String(data.status || vJson.status || "pending").toLowerCase();
+        const paid = ["success", "successful", "completed", "paid", "confirmed"].includes(statusStr);
+        return jsonResp(request, {
+          ok: vResp.ok,
+          transactionId: String(data.transaction_id || txId),
+          paid,
+          status: statusStr,
+          amountUgx: Number(data.amount || 0),
+          currency: String(data.currency || "UGX"),
+          planId: (data.metadata && data.metadata.planId) || ""
+        }, vResp.ok ? 200 : vResp.status, region, 0);
+      }
+
+      if (p === "/api/payments/jjuma/webhook" && request.method === "POST") {
+        let payload = {};
+        try { payload = await request.json(); } catch (_) { payload = {}; }
+        const data = payload.data || payload;
+        const txId = String(data.transaction_id || data.reference || "").trim();
+        const secret = resolveJjumaSecret();
+        if (txId && secret) {
+          try {
+            // Always cross-verify webhook payload against JJuma's /verify endpoint
+            await fetch(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
+              headers: { "Authorization": `Bearer ${secret}`, "Accept": "application/json" }
+            });
+          } catch (_) {}
+        }
+        return jsonResp(request, { ok: true, received: true }, 200, region, 0);
+      }
+
+      if (p === "/api/payments/google-pay/verify" && request.method === "POST") {
+        let body = {};
+        try { body = await request.json(); } catch (_) { body = {}; }
+        const planId = String(body.planId || "").trim().toLowerCase();
+        const plan = DMX_PLANS[planId];
+        if (!plan) {
+          return jsonResp(request, { ok: false, error: "Invalid planId" }, 400, region, 0);
+        }
+        const txId = String(body.transactionId || "").trim();
+        const secret = resolveJjumaSecret();
+        if (!secret) {
+          return jsonResp(request, {
+            ok: false,
+            unconfigured: true,
+            error: "Google Pay backend settlement requires JJUMA_SECRET_KEY in Cloudflare Worker secrets."
+          }, 503, region, 0);
+        }
+        if (txId) {
+          const vResp = await fetch(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
+            headers: { "Authorization": `Bearer ${secret}`, "Accept": "application/json" }
+          });
+          const vJson = await vResp.json().catch(() => ({}));
+          const data = vJson.data || vJson;
+          const statusStr = String(data.status || "pending").toLowerCase();
+          const paid = ["success", "successful", "completed", "paid", "confirmed"].includes(statusStr);
+          return jsonResp(request, {
+            ok: vResp.ok,
+            paid,
+            status: statusStr,
+            transactionId: txId,
+            planId,
+            amountUgx: plan.amountUgx
+          }, vResp.ok ? 200 : vResp.status, region, 0);
+        }
+        return jsonResp(request, {
+          ok: false,
+          error: "Missing transactionId for Google Pay backend verification."
+        }, 400, region, 0);
       }
 
       // Zero-RAM ReadableStream pass-through proxy (mdtahseen7/MovieBox-API pattern)

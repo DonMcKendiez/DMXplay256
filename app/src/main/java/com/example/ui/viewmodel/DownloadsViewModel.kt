@@ -39,7 +39,16 @@ data class ActiveDownload(
     val status: Int = android.app.DownloadManager.STATUS_RUNNING,
     val reason: Int = 0,
     val url: String = "",
-    val posterUrl: String = ""
+    val posterUrl: String = "",
+    val errorReason: String = "",
+    val retrySubject: MovieSubject? = null,
+    val retryCookies: String = "",
+    val retrySubtitles: List<SubtitleItem> = emptyList(),
+    val retryIsAniFam: Boolean = false,
+    val retryTargetQuality: String? = null,
+    val retrySeason: Int = 0,
+    val retryEpisode: Int = 0,
+    val activeConnections: Int = 0
 )
 
 class DownloadsViewModel(application: Application) : AndroidViewModel(application) {
@@ -131,7 +140,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val app = getApplication<Application>()
                 val candidateDirs = getAllDownloadCandidateDirs(app)
-                val supportedExts = setOf("mp4", "mkv", "webm", "mp3", "m4a", "flac", "wav")
+                val supportedExts = setOf("mp4", "mkv", "webm", "ts", "mp3", "m4a", "flac", "wav")
                 val files = candidateDirs
                     .filter { it.exists() && it.isDirectory }
                     .flatMap { dir ->
@@ -819,6 +828,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             val client = com.example.data.network.StreamReliabilityHelper.sharedDownloadOkHttpClient
 
             try {
+                val epMatchForRetry = Regex("""_S(\d+)E(\d+)""", RegexOption.IGNORE_CASE).find(safeTitle)
+                val retrySe = epMatchForRetry?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val retryEp = epMatchForRetry?.groupValues?.get(2)?.toIntOrNull() ?: 0
                 val activeItem = ActiveDownload(
                     id = downloadId,
                     title = safeTitle,
@@ -828,10 +840,17 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     status = android.app.DownloadManager.STATUS_RUNNING,
                     reason = 0,
                     url = streamUrl,
-                    posterUrl = subject.poster
+                    posterUrl = subject.poster,
+                    retrySubject = subject,
+                    retryCookies = cookies,
+                    retrySubtitles = subtitles,
+                    retryIsAniFam = isAniFamHint,
+                    retrySeason = retrySe,
+                    retryEpisode = retryEp,
+                    activeConnections = 1
                 )
                 withContext(Dispatchers.Main) {
-                    inAppDownloads = inAppDownloads + activeItem
+                    inAppDownloads = inAppDownloads.filter { it.id != downloadId } + activeItem
                 }
 
                 var currentUrl = streamUrl
@@ -920,7 +939,33 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                                     shouldRetry = true
                                     return@use
                                 }
-                                throw Exception("Server returned non-video response ($contentType)")
+                                if (!hasTriedFailover) {
+                                    hasTriedFailover = true
+                                    val epMatch = Regex("""_S(\d+)E(\d+)""", RegexOption.IGNORE_CASE).find(safeTitle)
+                                    val seasonNum = epMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                                    val epNum = epMatch?.groupValues?.get(2)?.toIntOrNull() ?: 1
+                                    val fb = com.example.data.network.StreamReliabilityHelper.findSecondaryPlayInfoFailover(
+                                        subjectTitle = subject.name,
+                                        isTvShow = subject.isTvShow || epMatch != null,
+                                        season = seasonNum,
+                                        episode = epNum,
+                                        excludeCastle = isCastleHint
+                                    )
+                                    val fbStream = fb?.streamList?.firstOrNull {
+                                        com.example.data.network.StreamReliabilityHelper.isUsableStreamUrl(it.url) &&
+                                            !it.url.contains(".m3u8", ignoreCase = true)
+                                    }
+                                    if (fbStream != null) {
+                                        partFile.delete()
+                                        currentUrl = fbStream.url
+                                        currentCookies = fbStream.cookie.orEmpty()
+                                        headerProfile = 0
+                                        disableRangeResume = true
+                                        shouldRetry = true
+                                        return@use
+                                    }
+                                }
+                                throw Exception("Server returned error page ($contentType)")
                             }
 
                             val isPartial = resp.code == 206
@@ -1025,9 +1070,22 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             } catch (_: kotlinx.coroutines.CancellationException) {
-                if (isDownloadCancelled(downloadId) && partFile.exists()) partFile.delete()
+                val userCancelled = isDownloadCancelled(downloadId)
+                if (userCancelled && partFile.exists()) partFile.delete()
                 withContext(Dispatchers.Main) {
-                    inAppDownloads = inAppDownloads.filter { it.id != downloadId }
+                    inAppDownloads = if (userCancelled) {
+                        inAppDownloads.filter { it.id != downloadId }
+                    } else {
+                        inAppDownloads.map {
+                            if (it.id == downloadId) {
+                                it.copy(
+                                    status = android.app.DownloadManager.STATUS_PAUSED,
+                                    reason = android.app.DownloadManager.PAUSED_WAITING_TO_RETRY,
+                                    activeConnections = 0
+                                )
+                            } else it
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("DownloadsViewModel", "Direct MP4 download failed for $safeTitle", e)
@@ -1040,12 +1098,26 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                 inAppTaskIds[downloadId]?.let { tid ->
                     com.example.downloads.AutoResumeDownloadManager.markVideoFailed(context, tid, msg.ifBlank { "Download interrupted" })
                 }
+                val friendlyReason = when {
+                    isNetworkFailure -> "Connection lost — tap Retry"
+                    msg.isNotBlank() -> msg.take(90)
+                    else -> "Stream unavailable"
+                }
                 withContext(Dispatchers.Main) {
-                    inAppDownloads = inAppDownloads.filter { it.id != downloadId }
+                    inAppDownloads = inAppDownloads.map {
+                        if (it.id == downloadId) {
+                            it.copy(
+                                status = android.app.DownloadManager.STATUS_FAILED,
+                                reason = android.app.DownloadManager.ERROR_UNKNOWN,
+                                errorReason = friendlyReason,
+                                activeConnections = 0
+                            )
+                        } else it
+                    }
                     safeToast(
                         context,
-                        if (isNetworkFailure) "Download paused — will auto-resume when connected"
-                        else "Download failed: ${msg.ifBlank { "Stream unavailable" }}",
+                        if (isNetworkFailure) "Download interrupted — tap Retry or wait to auto-resume"
+                        else "Download failed: $friendlyReason",
                         Toast.LENGTH_LONG
                     )
                 }
@@ -1094,11 +1166,29 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         val isAniFamStream = com.example.data.network.StreamReliabilityHelper.isAniFamStreamUrl(m3u8Url, isAniFam)
         val isCastleHint = subject.id.startsWith("castle_")
 
+        val taskId = "hls_${subject.id.ifBlank { cleanTitle }}_${cleanTitle}"
+        inAppTaskIds[downloadId] = taskId
+        com.example.downloads.AutoResumeDownloadManager.recordVideoTask(
+            context = context,
+            taskId = taskId,
+            title = safeTitle,
+            posterUrl = subject.poster,
+            streamUrl = m3u8Url,
+            cookies = cookies,
+            subjectId = subject.id,
+            isTvShow = subject.isTvShow,
+            targetQuality = targetQuality.orEmpty(),
+            partFilePath = partFile.absolutePath
+        )
+
         val job = viewModelScope.launch(Dispatchers.IO) {
             val currentJob = coroutineContext[Job]
             val client = com.example.data.network.StreamReliabilityHelper.sharedDownloadOkHttpClient
 
             try {
+                val epMatchForRetry = Regex("""_S(\d+)E(\d+)""", RegexOption.IGNORE_CASE).find(safeTitle)
+                val retrySe = epMatchForRetry?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val retryEp = epMatchForRetry?.groupValues?.get(2)?.toIntOrNull() ?: 0
                 val activeItem = ActiveDownload(
                     id = downloadId,
                     title = safeTitle,
@@ -1108,10 +1198,18 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     status = android.app.DownloadManager.STATUS_RUNNING,
                     reason = 0,
                     url = m3u8Url,
-                    posterUrl = subject.poster
+                    posterUrl = subject.poster,
+                    retrySubject = subject,
+                    retryCookies = cookies,
+                    retrySubtitles = subtitles,
+                    retryIsAniFam = isAniFamStream,
+                    retryTargetQuality = targetQuality,
+                    retrySeason = retrySe,
+                    retryEpisode = retryEp,
+                    activeConnections = maxConcurrentConnections.coerceIn(1, 16)
                 )
                 withContext(Dispatchers.Main) {
-                    inAppDownloads = inAppDownloads + activeItem
+                    inAppDownloads = inAppDownloads.filter { it.id != downloadId } + activeItem
                 }
 
                 var activeM3u8Url = m3u8Url
@@ -1230,30 +1328,33 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     return keyBytes
                 }
 
-                val concurrency = maxConcurrentConnections.coerceIn(1, 16)
+                val maxAllowedConcurrency = maxConcurrentConnections.coerceIn(1, 16)
+                val adaptiveConcurrency = java.util.concurrent.atomic.AtomicInteger(maxAllowedConcurrency)
+                val cleanStreak = java.util.concurrent.atomic.AtomicInteger(0)
                 val totalSegments = segments.size
                 if (partFile.exists()) partFile.delete()
                 partFile.createNewFile()
 
                 var failedSegmentCount = 0
-                val maxAllowedFailed = (totalSegments * 0.02).toInt().coerceAtLeast(1)
+                val maxAllowedFailed = (totalSegments * 0.04).toInt().coerceAtLeast(2)
+                var detectedMpegTs = false
+                var checkedContainer = !parsed.initMapUri.isNullOrBlank()
 
                 java.io.FileOutputStream(partFile, true).use { out ->
                     var downloadedBytes = 0L
 
                     // Write fMP4 init segment (#EXT-X-MAP) if present
                     if (!parsed.initMapUri.isNullOrBlank()) {
-                        val initBytes = com.example.data.network.HlsDownloadHelper.fetchBytesWithRetry(client, parsed.initMapUri, segHeaders, maxAttempts = 3)
+                        val initBytes = com.example.data.network.HlsDownloadHelper.fetchBytesWithRetry(client, parsed.initMapUri, segHeaders, maxAttempts = 4)
                             ?: throw Exception("Failed to download stream initialization segment")
                         out.write(initBytes)
                         downloadedBytes += initBytes.size
                     }
 
-                    val semaphore = Semaphore(concurrency)
                     val completed = ConcurrentHashMap<Int, ByteArray>()
                     val failed = ConcurrentHashMap.newKeySet<Int>()
                     val inFlight = mutableMapOf<Int, kotlinx.coroutines.Deferred<Unit>>()
-                    val maxWindow = (concurrency * 2).coerceIn(concurrency, 16)
+                    val maxWindow = (maxAllowedConcurrency * 2).coerceIn(maxAllowedConcurrency, 32)
                     var nextToLaunch = 0
                     var nextToWrite = 0
                     val dlStartMs = System.currentTimeMillis()
@@ -1269,46 +1370,55 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                                 break
                             }
 
-                            while (nextToLaunch < totalSegments && inFlight.size < maxWindow && (nextToLaunch - nextToWrite) < maxWindow) {
+                            val activeCap = adaptiveConcurrency.get().coerceIn(2, maxAllowedConcurrency)
+                            while (nextToLaunch < totalSegments && inFlight.size < activeCap && (nextToLaunch - nextToWrite) < maxWindow) {
                                 val segIndex = nextToLaunch++
                                 val seg = segments[segIndex]
                                 inFlight[segIndex] = async(Dispatchers.IO) {
-                                    semaphore.withPermit {
-                                        while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
-                                            kotlinx.coroutines.delay(250)
+                                    while (pausedInAppDownloads[downloadId] == true && currentJob?.isActive == true && !isDownloadCancelled(downloadId)) {
+                                        kotlinx.coroutines.delay(250)
+                                    }
+                                    if (currentJob?.isActive != true || isDownloadCancelled(downloadId)) {
+                                        return@async
+                                    }
+                                    val fetchRes = com.example.data.network.HlsDownloadHelper.fetchBytesDetailed(
+                                        client = client,
+                                        url = seg.uri,
+                                        headers = segHeaders,
+                                        maxAttempts = 4
+                                    )
+                                    if (fetchRes.throttled || fetchRes.httpCode == 429 || fetchRes.httpCode == 403 || fetchRes.httpCode == 503) {
+                                        cleanStreak.set(0)
+                                        val cur = adaptiveConcurrency.get()
+                                        if (cur > 2) {
+                                            adaptiveConcurrency.compareAndSet(cur, (cur / 2).coerceAtLeast(2))
                                         }
-                                        if (currentJob?.isActive != true || isDownloadCancelled(downloadId)) {
-                                            return@withPermit
-                                        }
-                                        val rawBytes = com.example.data.network.HlsDownloadHelper.fetchBytesWithRetry(
-                                            client = client,
-                                            url = seg.uri,
-                                            headers = segHeaders,
-                                            maxAttempts = 3
-                                        )
-                                        val finalBytes = if (rawBytes != null && seg.key?.method == "AES-128") {
-                                            try {
-                                                val keyBytes = resolveKeyBytes(seg.key)
-                                                if (keyBytes != null) {
-                                                    com.example.data.network.HlsDownloadHelper.decryptAes128(
-                                                        rawBytes,
-                                                        keyBytes,
-                                                        seg.key.ivBytes,
-                                                        seg.sequenceNumber
-                                                    )
-                                                } else rawBytes
-                                            } catch (e: Exception) {
-                                                android.util.Log.w("DownloadsViewModel", "AES-128 decrypt failed for seg $segIndex: ${e.message}")
-                                                null
+                                    } else if (fetchRes.bytes != null) {
+                                        if (cleanStreak.incrementAndGet() >= 12) {
+                                            cleanStreak.set(0)
+                                            val cur = adaptiveConcurrency.get()
+                                            if (cur < maxAllowedConcurrency) {
+                                                adaptiveConcurrency.compareAndSet(cur, (cur + 2).coerceAtMost(maxAllowedConcurrency))
                                             }
-                                        } else {
-                                            rawBytes
                                         }
-                                        if (finalBytes != null && finalBytes.isNotEmpty()) {
-                                            completed[segIndex] = finalBytes
-                                        } else {
-                                            failed.add(segIndex)
-                                        }
+                                    }
+                                    val rawBytes = fetchRes.bytes
+                                    val finalBytes = if (rawBytes != null && seg.key?.method == "AES-128") {
+                                        val keyBytes = resolveKeyBytes(seg.key)
+                                            ?: throw Exception("Missing AES-128 decryption key")
+                                        com.example.data.network.HlsDownloadHelper.decryptAes128(
+                                            rawBytes,
+                                            keyBytes,
+                                            seg.key.ivBytes,
+                                            seg.sequenceNumber
+                                        )
+                                    } else {
+                                        rawBytes
+                                    }
+                                    if (finalBytes != null && finalBytes.isNotEmpty()) {
+                                        completed[segIndex] = finalBytes
+                                    } else {
+                                        failed.add(segIndex)
                                     }
                                 }
                             }
@@ -1319,6 +1429,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                                 inFlight.remove(writeIdx)
                                 val segBytes = completed.remove(writeIdx)
                                 if (segBytes != null) {
+                                    if (!checkedContainer) {
+                                        checkedContainer = true
+                                        detectedMpegTs = com.example.data.network.HlsDownloadHelper.looksLikeMpegTs(segBytes)
+                                    }
                                     out.write(segBytes)
                                     downloadedBytes += segBytes.size
                                 } else {
@@ -1343,12 +1457,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                                     )
                                     val progressPercent = ((nextToWrite * 100) / totalSegments).coerceIn(1, 99)
                                     val estTotal = if (downloadedBytes > 0L) (downloadedBytes / nextToWrite.coerceAtLeast(1)) * totalSegments else 0L
+                                    val curConn = adaptiveConcurrency.get()
                                     withContext(Dispatchers.Main) {
                                         inAppDownloads = inAppDownloads.map {
                                             if (it.id == downloadId) it.copy(
                                                 progress = progressPercent,
                                                 downloadedBytes = downloadedBytes,
-                                                totalBytes = estTotal
+                                                totalBytes = estTotal,
+                                                activeConnections = curConn
                                             ) else it
                                         }
                                     }
@@ -1413,8 +1529,13 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                         partFile.delete()
                         throw Exception("Downloaded file too small/unplayable")
                     }
-                    if (targetFile.exists()) targetFile.delete()
-                    partFile.renameTo(targetFile)
+                    val finalTargetFile = if (detectedMpegTs) File(epDir, "$cleanTitle.ts") else targetFile
+                    if (finalTargetFile.exists()) finalTargetFile.delete()
+                    val finalLen = partFile.length()
+                    partFile.renameTo(finalTargetFile)
+                    inAppTaskIds[downloadId]?.let { tid ->
+                        com.example.downloads.AutoResumeDownloadManager.markVideoCompleted(context, tid, finalTargetFile.absolutePath, finalLen)
+                    }
                     withContext(Dispatchers.Main) {
                         inAppDownloads = inAppDownloads.filter { it.id != downloadId }
                         scanDownloadedFiles()
@@ -1422,21 +1543,48 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             } catch (_: kotlinx.coroutines.CancellationException) {
-                if (partFile.exists()) partFile.delete()
+                val userCancelled = isDownloadCancelled(downloadId)
+                if (userCancelled && partFile.exists()) partFile.delete()
                 withContext(Dispatchers.Main) {
-                    inAppDownloads = inAppDownloads.filter { it.id != downloadId }
+                    inAppDownloads = if (userCancelled) {
+                        inAppDownloads.filter { it.id != downloadId }
+                    } else {
+                        inAppDownloads.map {
+                            if (it.id == downloadId) {
+                                it.copy(
+                                    status = android.app.DownloadManager.STATUS_PAUSED,
+                                    reason = android.app.DownloadManager.PAUSED_WAITING_TO_RETRY,
+                                    activeConnections = 0
+                                )
+                            } else it
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("DownloadsViewModel", "HLS download failed for $safeTitle", e)
                 if (partFile.exists()) partFile.delete()
+                val msg = e.message.orEmpty().ifBlank { "Stream download failed" }.take(90)
+                inAppTaskIds[downloadId]?.let { tid ->
+                    com.example.downloads.AutoResumeDownloadManager.markVideoFailed(context, tid, msg)
+                }
                 withContext(Dispatchers.Main) {
-                    inAppDownloads = inAppDownloads.filter { it.id != downloadId }
-                    safeToast(context, "Download failed: ${e.message}")
+                    inAppDownloads = inAppDownloads.map {
+                        if (it.id == downloadId) {
+                            it.copy(
+                                status = android.app.DownloadManager.STATUS_FAILED,
+                                reason = android.app.DownloadManager.ERROR_UNKNOWN,
+                                errorReason = msg,
+                                activeConnections = 0
+                            )
+                        } else it
+                    }
+                    safeToast(context, "Download failed: $msg", Toast.LENGTH_LONG)
                 }
             } finally {
                 inAppDownloadJobs.remove(downloadId)
                 pausedInAppDownloads.remove(downloadId)
                 inAppPartFiles.remove(downloadId)
+                inAppTaskIds.remove(downloadId)
             }
         }
         inAppDownloadJobs[downloadId] = job
@@ -1461,6 +1609,62 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         pausedInAppDownloads.remove(id)
         inAppDownloads = inAppDownloads.map {
             if (it.id == id) it.copy(status = android.app.DownloadManager.STATUS_RUNNING, reason = 0) else it
+        }
+    }
+
+    fun retryInAppDownload(context: Context, failed: ActiveDownload) {
+        inAppDownloads = inAppDownloads.filter { it.id != failed.id }
+        activeDownloads = activeDownloads.filter { it.id != failed.id }
+        val subject = failed.retrySubject ?: MovieSubject(
+            id = "retry_${failed.id}",
+            name = failed.title,
+            poster = failed.posterUrl,
+            isTvShow = failed.retrySeason > 0 || failed.retryEpisode > 0
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            var targetUrl = failed.url
+            var targetCookies = failed.retryCookies
+            var targetSubs = failed.retrySubtitles
+            val isTv = subject.isTvShow || failed.retrySeason > 0 || failed.retryEpisode > 0
+            if (subject.id.isNotBlank() && !subject.id.startsWith("retry_") && !subject.id.startsWith("resumed_")) {
+                try {
+                    val fresh = fetchDownloadPlayInfo(
+                        subjectId = subject.id,
+                        season = if (isTv) failed.retrySeason.coerceAtLeast(1) else 0,
+                        episode = if (isTv) failed.retryEpisode.coerceAtLeast(1) else 0,
+                        quality = failed.retryTargetQuality ?: defaultDownloadQuality,
+                        resourceId = null,
+                        isAniFam = failed.retryIsAniFam,
+                        subjectTitle = subject.name,
+                        isTvShow = isTv
+                    )
+                    val usable = fresh.streamList.filter { isUsableStreamUrl(it.url) }
+                    val picked = (if (failed.retryTargetQuality != null) selectStreamByPreference(usable, failed.retryTargetQuality) else null)
+                        ?: selectHighestQualityStream(usable)
+                        ?: usable.firstOrNull()
+                    if (picked != null) {
+                        targetUrl = picked.url
+                        targetCookies = picked.cookie.orEmpty()
+                        if (fresh.subTitleList.isNotEmpty()) targetSubs = fresh.subTitleList
+                    }
+                } catch (_: Exception) {}
+            }
+            if (targetUrl.isBlank()) {
+                safeToast(context, "Could not refresh link for ${failed.title}")
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                startDownload(
+                    context = context,
+                    subject = subject,
+                    safeTitle = failed.title,
+                    streamUrl = targetUrl,
+                    cookies = targetCookies,
+                    subtitles = targetSubs,
+                    isAniFam = failed.retryIsAniFam,
+                    targetQuality = failed.retryTargetQuality
+                )
+            }
         }
     }
 

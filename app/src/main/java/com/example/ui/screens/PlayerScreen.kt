@@ -628,6 +628,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     val failedStreamUrls = remember(subject.id, viewModel.currentEpisode?.episodeId) { androidx.compose.runtime.mutableStateListOf<String>() }
     var hasRefreshedPlayInfo by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf(false) }
     var hasTriedSecondaryFailover by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf(false) }
+    var playbackErrorMessage by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf<String?>(null) }
+    var recoveryStatusText by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf<String?>(null) }
     var previewPreparedForUrl by remember(subject.id, viewModel.currentEpisode?.episodeId) { mutableStateOf<String?>(null) }
     var activeMediaSourceFactory by remember { mutableStateOf<androidx.media3.exoplayer.source.DefaultMediaSourceFactory?>(null) }
     var activeMediaItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -720,6 +722,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 if (latestHeaderRetryAttempt < 3) {
                     val nextAttempt = latestHeaderRetryAttempt + 1
                     android.util.Log.w("PlayerScreen", "Stream $errLabel; retrying with header profile #$nextAttempt")
+                    recoveryStatusText = "Trying backup connection (${nextAttempt}/3)…"
+                    playbackErrorMessage = null
                     viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
                     headerRetryAttempt = nextAttempt
                     return
@@ -736,6 +740,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 }
                 if (fallbackStream != null) {
                     android.util.Log.w("PlayerScreen", "Switching to fallback stream ${fallbackStream.quality} after $errLabel")
+                    recoveryStatusText = "Switching to ${fallbackStream.quality} mirror…"
+                    playbackErrorMessage = null
                     viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
                     viewModel.selectedStream = fallbackStream
                     headerRetryAttempt = 0
@@ -746,24 +752,31 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 val resumePos = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
                 if (!hasRefreshedPlayInfo) {
                     hasRefreshedPlayInfo = true
+                    recoveryStatusText = "Refreshing stream link…"
                     android.util.Log.w("PlayerScreen", "Refreshing signed stream URLs after $errLabel")
                     viewModel.refreshCurrentStream(resumePos) { refreshed ->
                         if (refreshed) {
                             failedStreamUrls.clear()
                             headerRetryAttempt = 0
+                            playbackErrorMessage = null
+                            recoveryStatusText = null
                         } else if (!hasTriedSecondaryFailover) {
                             hasTriedSecondaryFailover = true
+                            recoveryStatusText = "Trying backup server…"
                             viewModel.trySecondaryProviderFailover(resumePos) { switched ->
                                 if (switched) {
                                     failedStreamUrls.clear()
                                     headerRetryAttempt = 0
+                                    playbackErrorMessage = null
+                                    recoveryStatusText = null
                                 } else {
                                     val ytFallback = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(url)
                                         ?: com.example.util.ReleaseStateHelper.extractYouTubeVideoId(subject.trailerUrl)
                                     if (ytFallback != null) {
                                         viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
                                     } else {
-                                        Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                                        recoveryStatusText = null
+                                        playbackErrorMessage = "Stream unavailable ($errLabel). Try Retry or switch servers."
                                     }
                                 }
                             }
@@ -773,24 +786,29 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             if (ytFallback != null) {
                                 viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
                             } else {
-                                Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                                recoveryStatusText = null
+                                playbackErrorMessage = "Stream unavailable ($errLabel). Try Retry or switch servers."
                             }
                         }
                     }
                 } else if (!hasTriedSecondaryFailover) {
                     hasTriedSecondaryFailover = true
+                    recoveryStatusText = "Trying backup server…"
                     android.util.Log.w("PlayerScreen", "Trying silent secondary provider failover after $errLabel")
                     viewModel.trySecondaryProviderFailover(resumePos) { switched ->
                         if (switched) {
                             failedStreamUrls.clear()
                             headerRetryAttempt = 0
+                            playbackErrorMessage = null
+                            recoveryStatusText = null
                         } else {
                             val ytFallback = com.example.util.ReleaseStateHelper.extractYouTubeVideoId(url)
                                 ?: com.example.util.ReleaseStateHelper.extractYouTubeVideoId(subject.trailerUrl)
                             if (ytFallback != null) {
                                 viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
                             } else {
-                                Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                                recoveryStatusText = null
+                                playbackErrorMessage = "Stream unavailable ($errLabel). Try Retry or switch servers."
                             }
                         }
                     }
@@ -800,7 +818,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     if (ytFallback != null) {
                         viewModel.openTrailerPlayer(subject, "https://www.youtube.com/watch?v=$ytFallback")
                     } else {
-                        Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                        recoveryStatusText = null
+                        playbackErrorMessage = "Stream unavailable ($errLabel). Try Retry or switch servers."
                     }
                 }
             }
@@ -951,10 +970,13 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 androidx.media3.extractor.DefaultExtractorsFactory()
             )
             val mediaSource = mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+            playbackErrorMessage = null
             exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             val startPos = viewModel.playbackProgressMs.coerceAtLeast(0L)
-            exoPlayer.seekTo(startPos)
+            if (startPos > 0L) {
+                exoPlayer.seekTo(startPos)
+            }
             currentProgressMs = startPos
             if (viewModel.isPlaying) {
                 exoPlayer.play()
@@ -975,12 +997,17 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
 
 
-    // Buffering listener + 12s stall watchdog so streams never spin forever
+    // Buffering listener + initial sync so streams never spin forever
     var isBuffering by remember { mutableStateOf(false) }
     DisposableEffect(exoPlayer) {
+        isBuffering = (exoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING)
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = (state == androidx.media3.common.Player.STATE_BUFFERING)
+                if (state == androidx.media3.common.Player.STATE_READY) {
+                    playbackErrorMessage = null
+                    recoveryStatusText = null
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -1002,27 +1029,32 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 return@LaunchedEffect
             }
             hasTriedSecondaryFailover = true
+            recoveryStatusText = "Trying backup server…"
             viewModel.trySecondaryProviderFailover(viewModel.playbackProgressMs) { switched ->
                 if (switched) {
                     failedStreamUrls.clear()
                     headerRetryAttempt = 0
+                    playbackErrorMessage = null
+                    recoveryStatusText = null
                 } else {
-                    Toast.makeText(context, "Stream unavailable. Try another server.", Toast.LENGTH_SHORT).show()
+                    recoveryStatusText = null
+                    playbackErrorMessage = "No stream returned for this title. Tap Retry or switch servers."
                 }
             }
         }
     }
 
-    // 6-second buffering stall watchdog: rotate headers -> mirror -> refresh -> parallel secondary failover
-    LaunchedEffect(isBuffering, streamUrl, headerRetryAttempt, viewModel.isPlaying, isSeeking) {
-        if (!isBuffering || streamUrl.isBlank() || !viewModel.isPlaying || isSeeking) return@LaunchedEffect
+    // 6-second buffering stall watchdog: rotate all 4 headers -> mirror -> refresh -> parallel secondary failover -> terminal error UI
+    LaunchedEffect(isBuffering, streamUrl, headerRetryAttempt, viewModel.isPlaying, isSeeking, playbackErrorMessage) {
+        if (!isBuffering || streamUrl.isBlank() || !viewModel.isPlaying || isSeeking || playbackErrorMessage != null) return@LaunchedEffect
         val startPos = exoPlayer.currentPosition
         delay(6_000L)
         if (!isBuffering || exoPlayer.playbackState != androidx.media3.common.Player.STATE_BUFFERING) return@LaunchedEffect
         if (exoPlayer.currentPosition > startPos + 1500L) return@LaunchedEffect
 
-        if (headerRetryAttempt < 2) {
+        if (headerRetryAttempt < 3) {
             android.util.Log.w("PlayerScreen", "Buffering stall >6s; rotating header profile #${headerRetryAttempt + 1}")
+            recoveryStatusText = "Trying backup connection (${headerRetryAttempt + 1}/3)…"
             viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
             headerRetryAttempt += 1
             return@LaunchedEffect
@@ -1038,6 +1070,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
         }
         if (fallbackStream != null) {
             android.util.Log.w("PlayerScreen", "Buffering stall >6s; switching to mirror ${fallbackStream.quality}")
+            recoveryStatusText = "Switching to ${fallbackStream.quality} mirror…"
             viewModel.playbackProgressMs = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
             viewModel.selectedStream = fallbackStream
             headerRetryAttempt = 0
@@ -1047,36 +1080,53 @@ fun PlayerScreen(viewModel: MovieViewModel) {
         val resumePos = exoPlayer.currentPosition.coerceAtLeast(viewModel.playbackProgressMs)
         if (!hasRefreshedPlayInfo) {
             hasRefreshedPlayInfo = true
+            recoveryStatusText = "Refreshing stream link…"
             viewModel.refreshCurrentStream(resumePos) { refreshed ->
                 if (refreshed) {
                     failedStreamUrls.clear()
                     headerRetryAttempt = 0
+                    playbackErrorMessage = null
+                    recoveryStatusText = null
                 } else if (!hasTriedSecondaryFailover) {
                     hasTriedSecondaryFailover = true
+                    recoveryStatusText = "Trying backup server…"
                     viewModel.trySecondaryProviderFailover(resumePos) { switched ->
                         if (switched) {
                             failedStreamUrls.clear()
                             headerRetryAttempt = 0
+                            playbackErrorMessage = null
+                            recoveryStatusText = null
                         } else {
-                            Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+                            recoveryStatusText = null
+                            isBuffering = false
+                            playbackErrorMessage = "Stream timed out. Tap Retry or try another server."
                         }
                     }
                 } else {
-                    Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+                    recoveryStatusText = null
+                    isBuffering = false
+                    playbackErrorMessage = "Stream timed out. Tap Retry or try another server."
                 }
             }
         } else if (!hasTriedSecondaryFailover) {
             hasTriedSecondaryFailover = true
+            recoveryStatusText = "Trying backup server…"
             viewModel.trySecondaryProviderFailover(resumePos) { switched ->
                 if (switched) {
                     failedStreamUrls.clear()
                     headerRetryAttempt = 0
+                    playbackErrorMessage = null
+                    recoveryStatusText = null
                 } else {
-                    Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+                    recoveryStatusText = null
+                    isBuffering = false
+                    playbackErrorMessage = "Stream timed out. Tap Retry or try another server."
                 }
             }
         } else {
-            Toast.makeText(context, "Stream timed out. Try another server.", Toast.LENGTH_SHORT).show()
+            recoveryStatusText = null
+            isBuffering = false
+            playbackErrorMessage = "Stream timed out. Tap Retry or try another server."
         }
     }
 
@@ -1897,6 +1947,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     isFullscreen = isFullscreen,
                     isInPip = isInPip,
                     isBuffering = isBuffering,
+                    playbackErrorMessage = playbackErrorMessage,
                     isScreenLocked = isScreenLocked,
                     onToggleLock = { isScreenLocked = !isScreenLocked },
                     isControllerVisible = isControllerVisible,
@@ -2054,12 +2105,131 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             .clickable { activeSheet = null }
                     )
                 }
-                // Center loading spinner when controls are hidden and stream is still fetching/buffering
-                if (!isControllerVisible && (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading)) {
-                    CircularProgressIndicator(
-                        color = CinematicRed,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
+                // Terminal error card with Retry / Switch Server / Next Episode OR bounded loading spinner + recovery label
+                if (playbackErrorMessage != null && !viewModel.isPlaybackLoading) {
+                    val currentEp = viewModel.currentEpisode
+                    val nextEpisodeCandidate = if (subject.isTvShow && currentEp != null) {
+                        val idx = viewModel.episodesList.indexOfFirst { it.episodeId == currentEp.episodeId }
+                        if (idx >= 0 && idx + 1 < viewModel.episodesList.size) viewModel.episodesList[idx + 1] else null
+                    } else null
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 20.dp)
+                            .background(Color(0xE60B111C), RoundedCornerShape(16.dp))
+                            .border(1.dp, CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Playback Unavailable",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = playbackErrorMessage.orEmpty(),
+                            color = Color(0xFF9FB3C8),
+                            fontSize = 12.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    playbackErrorMessage = null
+                                    recoveryStatusText = "Refreshing stream…"
+                                    failedStreamUrls.clear()
+                                    headerRetryAttempt = 0
+                                    hasRefreshedPlayInfo = false
+                                    hasTriedSecondaryFailover = false
+                                    viewModel.refreshCurrentStream(viewModel.playbackProgressMs) { ok ->
+                                        recoveryStatusText = null
+                                        if (!ok) {
+                                            playbackErrorMessage = "Still unable to load stream. Try switching server."
+                                        }
+                                    }
+                                },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = CyanAccent,
+                                    contentColor = Color(0xFF04101A)
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("player_retry_button")
+                            ) {
+                                Text("Retry", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    playbackErrorMessage = null
+                                    recoveryStatusText = "Switching server…"
+                                    failedStreamUrls.clear()
+                                    headerRetryAttempt = 0
+                                    viewModel.trySecondaryProviderFailover(viewModel.playbackProgressMs) { switched ->
+                                        recoveryStatusText = null
+                                        if (!switched) {
+                                            playbackErrorMessage = "No alternate server had a working link."
+                                        }
+                                    }
+                                },
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.7f)),
+                                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                    contentColor = CyanAccent
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("player_switch_server_button")
+                            ) {
+                                Text("Switch Server", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (nextEpisodeCandidate != null) {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    playbackErrorMessage = null
+                                    recoveryStatusText = null
+                                    failedStreamUrls.clear()
+                                    headerRetryAttempt = 0
+                                    hasRefreshedPlayInfo = false
+                                    hasTriedSecondaryFailover = false
+                                    viewModel.selectEpisode(nextEpisodeCandidate)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("player_next_episode_button")
+                            ) {
+                                Text(
+                                    "Try Next Episode (E${nextEpisodeCandidate.episodeNumber})",
+                                    color = CyanAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                } else if (!isControllerVisible && (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading)) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(color = CyanAccent)
+                        if (!recoveryStatusText.isNullOrBlank()) {
+                            Text(
+                                text = recoveryStatusText.orEmpty(),
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .background(Color(0xB30B111C), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2359,6 +2529,7 @@ private fun BoxScope.PlayerVishaControlsSection(
     isFullscreen: Boolean,
     isInPip: Boolean,
     isBuffering: Boolean,
+    playbackErrorMessage: String? = null,
     isScreenLocked: Boolean,
     onToggleLock: () -> Unit,
     isControllerVisible: Boolean,
@@ -2503,7 +2674,7 @@ private fun BoxScope.PlayerVishaControlsSection(
             subtitle = streamEpisodeSub,
             isFullscreen = isFullscreen,
             isPlaying = viewModel.isPlaying,
-            isBuffering = streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading,
+            isBuffering = playbackErrorMessage == null && (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading),
             isScreenLocked = isScreenLocked,
             currentPositionMs = currentProgressMs,
             durationMs = durationMs,

@@ -3,5 +3,5 @@
   "versionCode": 15,
   "forceUpdate": false,
   "changelog": "• Introduce Adult Mode as an optional default experience behind the encrypted Incognito Vault\n• Add XVideos search, playback, and private encrypted downloads\n• Require an 18+ confirmation and keep Adult Mode unavailable in Kid Mode\n• Preserve existing movie, series, music, and live TV sections",
-  "downloadUrl": "https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay.apk"
+  "downloadUrl": "https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk"
 }
