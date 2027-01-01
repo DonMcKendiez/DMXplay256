@@ -1,6 +1,10 @@
 # DMXplay Cloudflare Setup Guide (`auth.dmxplay.site` + Live Media API)
 
-## 1. Replace `gen-lang-client-0963903017.firebaseapp.com` with `auth.dmxplay.site`
+## 1. Optional: Replace `gen-lang-client-0963903017.firebaseapp.com` with `auth.dmxplay.site`
+
+> Optional. The web portal in `docs/` currently signs in through the project's default `gen-lang-client-0963903017.firebaseapp.com` auth handler, which works without this worker. Only follow these steps if you want the Google popup to display `auth.dmxplay.site`, and switch `authDomain` in `docs/firebase-web.js` after the worker and authorized domain are both live — otherwise Google sign-in fails with `auth/unauthorized-domain`.
+>
+> Local development uses `localhost`; add it to the authorized domains list as well (see the Web Sign-In section of the root [`README.md`](../README.md)).
 
 1. In **Cloudflare Dashboard → Workers & Pages → Create Worker**, paste `cloudflare/auth-proxy-worker.js` and deploy it.
 2. Open the deployed worker → **Settings → Domains & Routes → Add Custom Domain** → enter **`auth.dmxplay.site`**.
