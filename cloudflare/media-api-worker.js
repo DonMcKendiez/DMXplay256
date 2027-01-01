@@ -11,25 +11,70 @@
  *   - Safe CORS stream/playlist pass-through (/api/proxy)
  */
 
-const ALLOWED_ORIGINS = [
-  "https://www.dmxplay.site",
+const ALLOWED_ORIGINS = new Set([
   "https://dmxplay.site",
-  "http://localhost:8080",
-  "http://127.0.0.1:8080",
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-  "http://localhost:3000"
-];
+  "https://www.dmxplay.site"
+]);
+const LOCAL_RATE_WINDOWS = new Map();
 
 function isAllowedOrigin(origin) {
-  if (!origin) return true;
-  if (ALLOWED_ORIGINS.includes(origin)) return true;
-  try {
-    const host = new URL(origin).hostname.toLowerCase();
-    return host.endsWith(".dmxplay.site") || host.endsWith(".github.io") || host.endsWith(".run.app") || host === "localhost" || host === "127.0.0.1";
-  } catch (_) {
-    return false;
+  return !origin || ALLOWED_ORIGINS.has(origin);
+}
+
+async function isRateLimited(request, env, pathname) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const sensitive = pathname === "/api/proxy" || pathname === "/api/yt/tunnel" || pathname === "/api/cobalt" || pathname === "/api/yt/resolve" || pathname === "/api/download";
+  const limit = sensitive ? 24 : 90;
+  const limiter = sensitive ? env && (env.MEDIA_RATE_LIMITER || env.RATE_LIMITER) : env && env.RATE_LIMITER;
+  if (limiter && typeof limiter.limit === "function") {
+    try {
+      const result = await limiter.limit({ key: ip });
+      return !result.success;
+    } catch (_) {}
   }
+  const now = Date.now();
+  const key = `${ip}:${sensitive ? "media" : "api"}`;
+  let window = LOCAL_RATE_WINDOWS.get(key);
+  if (!window || now - window.startedAt >= 60_000) window = { startedAt: now, count: 0 };
+  window.count += 1;
+  LOCAL_RATE_WINDOWS.set(key, window);
+  if (LOCAL_RATE_WINDOWS.size > 10_000) {
+    for (const [entryKey, entry] of LOCAL_RATE_WINDOWS) {
+      if (now - entry.startedAt >= 60_000) LOCAL_RATE_WINDOWS.delete(entryKey);
+    }
+  }
+  return window.count > limit;
+}
+
+async function fetchWithTimeout(input, init = {}, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort();
+    else init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+  try {
+    return await globalThis.fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sanitizedParam(url, name, maxLength = 160) {
+  return String(url.searchParams.get(name) || "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[<>"'`]/g, "")
+    .trim()
+    .slice(0, maxLength);
+}
+
+async function cacheResponse(request, key, response, ttlSeconds = 3600) {
+  if (response.status !== 200 || request.method !== "GET" || typeof caches === "undefined" || !caches.default) return response;
+  const cacheKey = new Request(`${new URL(request.url).origin}/__dmx_edge_cache/${encodeURIComponent(key)}`);
+  const cachedResponse = new Response(response.body, response);
+  cachedResponse.headers.set("Cache-Control", `public, max-age=60, s-maxage=${ttlSeconds}`);
+  try { await caches.default.put(cacheKey, cachedResponse.clone()); } catch (_) {}
+  return cachedResponse;
 }
 
 const MOVIEBOX_HOSTS = [
@@ -61,9 +106,9 @@ function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
   const allowed = isAllowedOrigin(origin);
   return {
-    "Access-Control-Allow-Origin": allowed && origin ? origin : "https://www.dmxplay.site",
+    ...(allowed && origin ? { "Access-Control-Allow-Origin": origin } : {}),
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Range, Authorization, Lrclib-Client",
+    "Access-Control-Allow-Headers": "Content-Type, Range, Authorization, Lrclib-Client, X-Sign-Cookie",
     "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges, X-DMX-Region",
     "Vary": "Origin"
   };
@@ -166,7 +211,7 @@ async function tryFetchMovieBoxApi2Stream(api2Base, id, se, ep) {
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const target = `${api2Base}/api/stream/${encodeURIComponent(id)}?se=${encodeURIComponent(se)}&ep=${encodeURIComponent(ep)}`;
-    const res = await fetch(target, {
+    const res = await fetchWithTimeout(target, {
       headers: { "Accept": "application/json", "User-Agent": "DMXplay-Worker/2.0" },
       signal: controller.signal
     });
@@ -363,7 +408,7 @@ async function ensureVisitorToken(region, timezone) {
       const queryObj = { host: hostNetloc };
       const bodyString = "{}";
       const headers = buildMovieBoxSignedHeaders({ method: "POST", host, path: loginPath, queryObj, bodyString, region, timezone });
-      const res = await fetch(`${host}${loginPath}?host=${encodeURIComponent(hostNetloc)}`, {
+      const res = await fetchWithTimeout(`${host}${loginPath}?host=${encodeURIComponent(hostNetloc)}`, {
         method: "POST",
         headers,
         body: bodyString
@@ -397,7 +442,7 @@ async function tryFetchSpunRelayStream(base, id, se, ep) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
     try {
-      const res = await fetch(target, {
+      const res = await fetchWithTimeout(target, {
         headers: { "Accept": "application/json", "User-Agent": "DMXplay-Worker/2.0" },
         signal: controller.signal
       });
@@ -438,7 +483,7 @@ async function movieBoxRace(path, options = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5500);
     try {
-      const res = await fetch(`${host}${path}${query}`, {
+      const res = await fetchWithTimeout(`${host}${path}${query}`, {
         method,
         headers,
         body,
@@ -526,7 +571,7 @@ function parseYtMusicRenderers(node, out, seen) {
 }
 
 async function fetchYtMusicSearch(query, region = "US") {
-  const res = await fetch("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", {
+  const res = await fetchWithTimeout("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -557,13 +602,32 @@ async function fetchYtMusicSearch(query, region = "US") {
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    for (const [key, value] of Array.from(url.searchParams.entries())) {
+      url.searchParams.set(key.slice(0, 64), value.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 2048));
+    }
+    const p = url.pathname.replace(/\/+$/, "") || "/";
+    const origin = request.headers.get("Origin") || "";
+    if (!isAllowedOrigin(origin)) return new Response("Origin not allowed", { status: 403, headers: { "Vary": "Origin" } });
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
+    if (await isRateLimited(request, env, p)) {
+      return jsonResp(request, { ok: false, error: "Rate limit exceeded. Try again shortly." }, 429, "US", 0);
+    }
 
-    const url = new URL(request.url);
-    const p = url.pathname.replace(/\/+$/, "") || "/";
     const region = detectRegion(request, url);
+    const moviePathMatch = p.match(/^\/api\/movie\/([^/]+)$/);
+    const cacheTtl = p === "/api/moviebox/home" || p === "/api/moviebox/detail" || moviePathMatch ? 3600 : 0;
+    if (cacheTtl && request.method === "GET" && typeof caches !== "undefined" && caches.default) {
+      const movieId = moviePathMatch ? decodeURIComponent(moviePathMatch[1]) : sanitizedParam(url, "id", 120);
+      const cacheKey = p === "/api/moviebox/home" ? `${p}:${region}` : `movie:${movieId}:${region}`;
+      try {
+        const cached = await caches.default.match(new Request(`${url.origin}/__dmx_edge_cache/${encodeURIComponent(cacheKey)}`));
+        if (cached) return new Response(cached.body, { status: cached.status, headers: { ...Object.fromEntries(cached.headers), ...corsHeaders(request) } });
+      } catch (_) {}
+    }
+
     const timezone = (request.cf && request.cf.timezone) || "UTC";
     const api2Base = resolveMovieBoxApi2Base(env);
     const spunBase = resolveSpunRelayBase(env);
@@ -620,52 +684,95 @@ export default {
           region,
           timezone
         });
-        return jsonResp(request, {
+        return await cacheResponse(request, `${p}:${region}`, jsonResp(request, {
           ok: true,
           provider: "moviebox",
           region,
           mirror: result.host,
           data: result.json.data || result.json
-        }, 200, region, 180);
+        }, 200, region, 3600), 3600);
       }
 
-      // MovieBox search (region-aware)
-      if (p === "/api/moviebox/search") {
-        const q = (url.searchParams.get("q") || "").trim();
-        const page = Number(url.searchParams.get("page") || 1);
-        if (!q) return jsonResp(request, { ok: false, error: "Missing q" }, 400, region);
+      // Region-aware search with safe normalized query, filtering, sorting, and bounded pagination.
+      if (p === "/api/moviebox/search" || p === "/api/search") {
+        const q = sanitizedParam(url, "q", 120).replace(/\s+/g, " ");
+        const genre = sanitizedParam(url, "genre", 48).toLowerCase();
+        const yearRaw = sanitizedParam(url, "year", 4);
+        const year = /^\d{4}$/.test(yearRaw) ? yearRaw : "";
+        const sort = sanitizedParam(url, "sort", 16).toLowerCase();
+        const page = Math.min(100, Math.max(1, Number.parseInt(sanitizedParam(url, "page", 3), 10) || 1));
+        const limit = Math.min(50, Math.max(1, Number.parseInt(sanitizedParam(url, "limit", 3), 10) || 24));
+        if (q.length < 2) return jsonResp(request, { ok: false, error: "q must contain at least 2 characters" }, 400, region);
+        if (yearRaw && !year) return jsonResp(request, { ok: false, error: "year must be a four-digit year" }, 400, region);
+        if (sort && !["popularity", "latest"].includes(sort)) return jsonResp(request, { ok: false, error: "sort must be popularity or latest" }, 400, region);
+
+        const perPage = Math.min(100, Math.max(24, limit * 2));
         const result = await movieBoxRace("/wefeed-mobile-bff/subject-api/search", {
           method: "POST",
-          body: { keyword: q, page, perPage: 24, subjectType: 0 },
+          body: { keyword: q, page, perPage, subjectType: 0 },
           region,
           timezone
         });
+        const sourceData = result.json.data || result.json;
+        const upstreamTotal = Number(sourceData.total || sourceData.totalCount || sourceData.totalElements) || null;
+        const rows = Array.isArray(sourceData) ? sourceData : sourceData.items || sourceData.subjectList || sourceData.list || [];
+        const normalized = rows.filter((item) => item && typeof item === "object").map((item) => {
+          const rawYear = String(item.releaseDate || item.year || "").slice(0, 4);
+          const rawGenres = Array.isArray(item.genre) ? item.genre.map(String) : String(item.genre || "").split(/[,|]/).map((g) => g.trim()).filter(Boolean);
+          const poster = (item.cover && (item.cover.url || item.cover)) || item.poster || item.image || "";
+          return {
+            ...item,
+            id: String(item.subjectId || item.id || ""),
+            title: String(item.title || item.name || "").trim(),
+            poster_url: String(poster).replace(/^http:\/\//i, "https://"),
+            rating: Number(item.imdbRatingValue || item.rating || 0) || null,
+            release_year: /^\d{4}$/.test(rawYear) ? Number(rawYear) : null,
+            genre: rawGenres.join(", "),
+            popularity: Number(item.hotValue || item.popularity || item.viewCount || item.views || 0) || 0
+          };
+        }).filter((item) => item.id && item.title);
+        const normalizedQuery = q.toLowerCase();
+        let filtered = normalized.filter((item) => {
+          const title = item.title.toLowerCase();
+          const partialMatch = title.includes(normalizedQuery) || normalizedQuery.split(/\s+/).every((word) => title.includes(word));
+          return partialMatch && (!genre || item.genre.toLowerCase().includes(genre)) && (!year || String(item.release_year || "") === year);
+        });
+        if (sort === "latest") filtered.sort((a, b) => (b.release_year || 0) - (a.release_year || 0));
+        if (sort === "popularity") filtered.sort((a, b) => b.popularity - a.popularity);
+        const offset = (page - 1) * limit;
+        const items = filtered.slice(offset, offset + limit).map(({ popularity, ...item }) => item);
         return jsonResp(request, {
           ok: true,
           provider: "moviebox",
           region,
-          mirror: result.host,
-          data: result.json.data || result.json
+          query: { q, genre: genre || null, year: year ? Number(year) : null, sort: sort || "relevance", page, limit },
+          pagination: {
+            page,
+            limit,
+            total: upstreamTotal || filtered.length,
+            hasMore: upstreamTotal ? offset + items.length < upstreamTotal : rows.length >= perPage
+          },
+          items
         }, 200, region, 120);
       }
 
-      // MovieBox detail
-      if (p === "/api/moviebox/detail") {
-        const id = (url.searchParams.get("id") || "").trim();
-        if (!id) return jsonResp(request, { ok: false, error: "Missing id" }, 400, region);
+      // MovieBox detail and normalized movie/:id alias
+      if (p === "/api/moviebox/detail" || moviePathMatch) {
+        const id = (moviePathMatch ? decodeURIComponent(moviePathMatch[1]) : sanitizedParam(url, "id", 120)).trim();
+        if (!/^[a-zA-Z0-9_-]{1,120}$/.test(id)) return jsonResp(request, { ok: false, error: "Missing or invalid id" }, 400, region);
         const result = await movieBoxRace("/wefeed-mobile-bff/subject-api/get", {
           method: "GET",
           query: { subjectId: id },
           region,
           timezone
         });
-        return jsonResp(request, {
+        return await cacheResponse(request, `movie:${id}:${region}`, jsonResp(request, {
           ok: true,
           provider: "moviebox",
           region,
           mirror: result.host,
           data: result.json.data || result.json
-        }, 200, region, 180);
+        }, 200, region, 3600), 3600);
       }
 
       // MovieBox seasons/episodes
@@ -767,7 +874,7 @@ export default {
         if (!q) return jsonResp(request, { d: [], region }, 200, region);
         const ch = (q.match(/[a-z0-9]/) || ["a"])[0];
         const target = `https://v3.sg.media-imdb.com/suggestion/${ch}/${encodeURIComponent(q)}.json`;
-        const res = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0" } });
+        const res = await fetchWithTimeout(target, { headers: { "User-Agent": "Mozilla/5.0" } });
         const text = await res.text();
         return new Response(text, {
           status: res.status,
@@ -807,7 +914,7 @@ export default {
       // Official Nollywood full-length YouTube movies via InnerTube
       if (p === "/api/nollywood") {
         const q = (url.searchParams.get("q") || "latest full Nollywood movie 2025 2026").trim();
-        const res = await fetch("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
+        const res = await fetchWithTimeout("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -871,7 +978,7 @@ export default {
         for (const feedUrl of feeds) {
           if (channels.length >= 48) break;
           try {
-            const r = await fetch(feedUrl, { headers: { "User-Agent": "DMXplay-Worker/2.0" } });
+            const r = await fetchWithTimeout(feedUrl, { headers: { "User-Agent": "DMXplay-Worker/2.0" } });
             if (!r.ok) continue;
             const text = await r.text();
             let cur = null;
@@ -908,7 +1015,7 @@ export default {
       if (p === "/api/lyrics") {
         const q = (url.searchParams.get("q") || "").trim();
         if (!q) return jsonResp(request, { ok: false, error: "Missing q" }, 400, region);
-        const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+        const r = await fetchWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
           headers: {
             "User-Agent": "DMXplay/4.9 (https://dmxplay.site)",
             "Lrclib-Client": "DMXplay/4.9 (https://dmxplay.site)"
@@ -1029,7 +1136,7 @@ export default {
             if (env && env.COBALT_API_KEY) {
               headers["Authorization"] = `Api-Key ${String(env.COBALT_API_KEY).trim()}`;
             }
-            const cr = await fetch(`${workerCobalt}/`, {
+            const cr = await fetchWithTimeout(`${workerCobalt}/`, {
               method: "POST",
               headers,
               body: JSON.stringify({
@@ -1071,7 +1178,7 @@ export default {
           ];
           for (const c of clients) {
             try {
-              const r = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+              const r = await fetchWithTimeout("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "User-Agent": c.ua, "X-YouTube-Client-Version": c.ver },
                 body: JSON.stringify({
@@ -1114,7 +1221,7 @@ export default {
           const pipedHosts = ["https://pipedapi.kavin.rocks", "https://api.piped.yt", "https://pipedapi.adminforge.de", "https://api.piped.private.coffee"];
           for (const host of pipedHosts) {
             try {
-              const r = await fetch(`${host}/streams/${videoId}`, { headers: { "Accept": "application/json" } });
+              const r = await fetchWithTimeout(`${host}/streams/${videoId}`, { headers: { "Accept": "application/json" } });
               if (!r.ok) continue;
               const j = await r.json();
               if (isAudio && Array.isArray(j.audioStreams)) {
@@ -1135,7 +1242,7 @@ export default {
           const invHosts = ["https://inv.nadeko.net", "https://invidious.nerdvpn.de", "https://yt.artemislena.eu"];
           for (const host of invHosts) {
             try {
-              const r = await fetch(`${host}/api/v1/videos/${videoId}`, { headers: { "Accept": "application/json" } });
+              const r = await fetchWithTimeout(`${host}/api/v1/videos/${videoId}`, { headers: { "Accept": "application/json" } });
               if (!r.ok) continue;
               const j = await r.json();
               if (isAudio && Array.isArray(j.adaptiveFormats)) {
@@ -1174,7 +1281,7 @@ export default {
         const ref = url.searchParams.get("referer");
         if (ref && /^https?:\/\//i.test(ref)) headers["Referer"] = ref;
 
-        const upstream = await fetch(rawTarget, { headers, redirect: "follow" });
+        const upstream = await fetchWithTimeout(rawTarget, { headers, redirect: "follow" });
         const ct = String(upstream.headers.get("content-type") || "").toLowerCase();
         if (!upstream.ok || ct.includes("text/html") || ct.includes("application/json")) {
           return jsonResp(request, { ok: false, error: `Upstream rejected stream (${upstream.status})` }, 502, region);
@@ -1257,7 +1364,7 @@ export default {
           metadata: { planId, source: String(body.source || "android") }
         };
 
-        const jjResp = await fetch(`${resolveJjumaBase()}/api/v1/payments/create`, {
+        const jjResp = await fetchWithTimeout(`${resolveJjumaBase()}/api/v1/payments/create`, {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${secret}`,
@@ -1304,7 +1411,7 @@ export default {
             error: "JJUMA_SECRET_KEY is not configured in Cloudflare Worker secrets."
           }, 503, region, 0);
         }
-        const vResp = await fetch(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
+        const vResp = await fetchWithTimeout(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
           headers: {
             "Authorization": `Bearer ${secret}`,
             "Accept": "application/json"
@@ -1336,7 +1443,7 @@ export default {
         if (txId && secret) {
           try {
             // Always cross-verify webhook payload against JJuma's /verify endpoint
-            await fetch(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
+            await fetchWithTimeout(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
               headers: { "Authorization": `Bearer ${secret}`, "Accept": "application/json" }
             });
           } catch (_) {}
@@ -1362,7 +1469,7 @@ export default {
           }, 503, region, 0);
         }
         if (txId) {
-          const vResp = await fetch(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
+          const vResp = await fetchWithTimeout(`${resolveJjumaBase()}/api/v1/payments/verify/${encodeURIComponent(txId)}`, {
             headers: { "Authorization": `Bearer ${secret}`, "Accept": "application/json" }
           });
           const vJson = await vResp.json().catch(() => ({}));
@@ -1402,7 +1509,7 @@ export default {
         const signedCookie = url.searchParams.get("cookie") || request.headers.get("X-Sign-Cookie") || "";
         if (signedCookie) headers["Cookie"] = signedCookie;
 
-        const upstream = await fetch(rawTarget, { headers, redirect: "follow" });
+        const upstream = await fetchWithTimeout(rawTarget, { headers, redirect: "follow" });
         const respHeaders = new Headers(corsHeaders(request));
         respHeaders.set("X-DMX-Stream-Mode", "zero-ram");
         respHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
@@ -1414,8 +1521,8 @@ export default {
       }
 
       return jsonResp(request, { ok: false, error: "Not found", region }, 404, region);
-    } catch (err) {
-      return jsonResp(request, { ok: false, error: String((err && err.message) || err), region }, 502, region);
+    } catch (_) {
+      return jsonResp(request, { ok: false, error: "The upstream media service is temporarily unavailable.", region }, 502, region, 0);
     }
   }
 };

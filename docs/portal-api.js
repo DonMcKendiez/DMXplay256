@@ -166,13 +166,13 @@
     var id = String(raw.subjectId || raw.id || "").trim();
     var title = String(raw.title || raw.name || "").trim();
     if (!id || !title) return null;
-    var cover = (raw.cover && raw.cover.url) || raw.cover || raw.poster || raw.image || "";
+    var cover = (raw.cover && raw.cover.url) || raw.cover || raw.poster_url || raw.poster || raw.image || "";
     var isSeries = raw.subjectType === 2 || raw.isTvShow === true || /series|tv/i.test(String(raw.type || ""));
     return {
       id: id,
       subjectId: id,
       title: title,
-      year: String(raw.releaseDate || raw.year || "").slice(0, 4) || "2025",
+      year: String(raw.release_year || raw.releaseDate || raw.year || "").slice(0, 4) || "2025",
       rating: raw.imdbRatingValue || raw.rating || "4.8",
       genre: Array.isArray(raw.genre) ? raw.genre.join(", ") : String(raw.genre || (isSeries ? "Series" : "Movie")),
       description: String(raw.description || raw.synopsis || "Stream in HD on DMXplay.").trim(),
@@ -476,7 +476,7 @@
       });
     }
     try {
-      var mb = await workerGet("/api/moviebox/search?q=" + encodeURIComponent(q) + "&region=" + encodeURIComponent(region), 5000);
+      var mb = await workerGet("/api/search?q=" + encodeURIComponent(q) + "&page=1&limit=24&region=" + encodeURIComponent(region), 5000);
       pushAll(extractMovieBoxList(mb));
     } catch (_) {}
     if (getTmdbKey()) {

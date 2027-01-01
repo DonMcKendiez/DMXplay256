@@ -738,24 +738,53 @@
     var titleEl = document.getElementById("search-heading");
     var grid = document.getElementById("search-grid");
     var input = document.getElementById("dmx-global-search-input");
-    if (input && q) input.value = q;
-    if (!q) {
-      titleEl.textContent = "Search DMXplay";
-      setSourceBadge("search-source", "Ready", "ok");
-      grid.innerHTML = '<div class="dmx-empty">Type a movie, series, artist, Nollywood title, or live channel in the top bar to search across all DMXplay sources.</div>';
-      return;
+    var requestVersion = 0;
+    var debounceTimer = null;
+
+    async function runSearch(value) {
+      var term = String(value || "").trim().slice(0, 120);
+      var version = ++requestVersion;
+      if (term.length < 2) {
+        titleEl.textContent = "Search DMXplay";
+        setSourceBadge("search-source", "Ready", "ok");
+        grid.innerHTML = '<div class="dmx-empty">Enter at least 2 characters to search movies, series, music, and Nollywood.</div>';
+        return;
+      }
+      titleEl.textContent = 'Results for "' + term + '"';
+      renderSkeletons(grid, 12);
+      try {
+        var results = await Promise.all([
+          API.searchMoviesAndSeries(term),
+          API.getMusic(term),
+          API.getNollywood(term)
+        ]);
+        if (version !== requestVersion) return;
+        var all = [].concat(results[0], results[1].items.slice(0, 8), results[2].items.slice(0, 6));
+        setSourceBadge("search-source", all.length + " matches found", all.length ? "ok" : "warn");
+        grid.innerHTML = all.length ? all.map(function (i) { return renderCard(i, i.type === "nollywood" ? "wide" : i.type === "music" ? "square" : ""); }).join("") : '<div class="dmx-empty">No results matched "' + esc(term) + '". Try another title or add an optional TMDB key in Settings.</div>';
+        bindGridClicks(grid, all);
+      } catch (_) {
+        if (version !== requestVersion) return;
+        setSourceBadge("search-source", "Search unavailable", "warn");
+        grid.innerHTML = '<div class="dmx-empty">Search is temporarily unavailable. Please try again.</div>';
+      }
     }
-    titleEl.textContent = 'Results for "' + q + '"';
-    renderSkeletons(grid, 12);
-    var results = await Promise.all([
-      API.searchMoviesAndSeries(q),
-      API.getMusic(q),
-      API.getNollywood(q)
-    ]);
-    var all = [].concat(results[0], results[1].items.slice(0, 8), results[2].items.slice(0, 6));
-    setSourceBadge("search-source", all.length + " matches found", all.length ? "ok" : "warn");
-    grid.innerHTML = all.length ? all.map(function (i) { return renderCard(i, i.type === "nollywood" ? "wide" : i.type === "music" ? "square" : ""); }).join("") : '<div class="dmx-empty">No results matched "' + esc(q) + '". Try another title or add an optional TMDB key in Settings.</div>';
-    bindGridClicks(grid, all);
+
+    if (input) {
+      input.value = q;
+      input.addEventListener("input", function () {
+        clearTimeout(debounceTimer);
+        var term = input.value.trim().slice(0, 120);
+        debounceTimer = setTimeout(function () {
+          var nextUrl = new URL(window.location.href);
+          if (term) nextUrl.searchParams.set("q", term);
+          else nextUrl.searchParams.delete("q");
+          window.history.replaceState(null, "", nextUrl);
+          runSearch(term);
+        }, 320);
+      });
+    }
+    await runSearch(q);
   }
 
   function initAccount() {

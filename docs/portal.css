@@ -55,6 +55,7 @@ html, body {
 
 body {
   font-family: var(--dmx-font-body);
+  font-size: clamp(0.875rem, 0.85rem + 0.12vw, 1rem);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   background:
@@ -1268,16 +1269,21 @@ input[type="checkbox"].dmx-check { width: 20px; height: 20px; accent-color: var(
 }
 
 @media (max-width: 640px) {
+  .dmx-page-head h1 { font-size: clamp(1.4rem, 6vw, 1.6rem); }
+  .dmx-hero h1 { font-size: clamp(1.55rem, 7.5vw, 2rem); }
+  .dmx-hero p { font-size: 0.875rem; line-height: 1.5; }
+  .dmx-section-head h2 { font-size: clamp(1.05rem, 4.6vw, 1.2rem); }
+  .dmx-card-title { font-size: 0.875rem; line-height: 1.4; }
   .dmx-topbar-right { gap: 6px; }
   .dmx-account-pill span:last-child { max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
   .dmx-search-form { height: 42px; padding: 0 12px; }
   .dmx-search-form input { font-size: 0.86rem; }
 
   .dmx-page-head { margin-bottom: 20px; gap: 12px; }
-  .dmx-page-head h1 { font-size: 1.6rem; }
+  .dmx-page-head h1 { font-size: clamp(1.4rem, 6vw, 1.6rem); }
 
   .dmx-section { margin-bottom: 30px; }
-  .dmx-section-head h2 { font-size: 1.1rem; }
+  .dmx-section-head h2 { font-size: clamp(1.05rem, 4.6vw, 1.2rem); }
 
   .dmx-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 12px; }
   .dmx-grid.wide { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
