@@ -8,19 +8,21 @@
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./portal.css">
 </head>
 <body data-page="series">
   <div id="page-content" hidden>
     <div class="dmx-page-head">
       <div>
+        <span class="dmx-eyebrow">Series Collection</span>
         <h1>Series &amp; Shows</h1>
         <p>Binge popular dramas, sci-fi epics, thrillers, and animated series with synced favourites.</p>
       </div>
       <span class="dmx-source-pill" id="catalog-source">Loading...</span>
     </div>
 
+    <div class="dmx-filter-panel">
     <div class="dmx-chip-row-label">Genres</div>
     <div class="dmx-chips">
       <button type="button" class="dmx-chip active" data-genre="">Trending</button>
@@ -54,6 +56,7 @@
       <button type="button" class="dmx-chip" data-region="JP">Anime</button>
       <button type="button" class="dmx-chip" data-region="GB">UK</button>
       <button type="button" class="dmx-chip" data-region="US">US</button>
+    </div>
     </div>
 
     <div class="dmx-grid" id="catalog-grid"></div>

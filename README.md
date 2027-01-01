@@ -48,6 +48,15 @@ Static hosting files for `www.dmxplay.site` live under [`docs/`](docs/):
 
 Enable **Settings -> Pages -> Deploy from a branch (`main` / `/docs`)** in GitHub to publish.
 
+### Web Sign-In (Firebase Auth)
+
+The portal pages under `docs/` (such as `docs/account.html` and `docs/chats.html`) sign in against the same Firebase project as the Android app, through `docs/firebase-web.js`. Google Sign-In opens a popup on the project's default auth handler host, `gen-lang-client-0963903017.firebaseapp.com`, so **every hostname that serves the portal must be listed in Firebase Console → Authentication → Settings → Authorized domains**. Firebase matches the hostname only (ports are ignored).
+
+- Production: `dmxplay.site` and `www.dmxplay.site` are already authorized.
+- Local development: add `localhost` to the authorized domains list, then open the portal from `http://localhost:4173` (for example `python3 -m http.server 4173 --directory docs`). Without it, "Continue with Google" fails with `auth/unauthorized-domain`, shown on the page as "Looks like an authorized domain issue for http://localhost:4173". Email/password sign-in works without this entry.
+- Other preview hosts (for example a `*.v0.build` preview) each need their own authorized-domains entry.
+- The branded `auth.dmxplay.site` popup is optional and only works once the Cloudflare worker in `cloudflare/` is deployed on that custom domain, the domain is added to the authorized domains list, and `authDomain` in `docs/firebase-web.js` is switched back to it. See [`cloudflare/SETUP.md`](cloudflare/SETUP.md).
+
 ## Architecture
 
 - **UI**: Jetpack Compose + Material 3 (`ObsidianDark`, `SapphireElevated`, `ElectricBlue`, `CyanAccent`), MVVM with `StateFlow`.

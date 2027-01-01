@@ -28,6 +28,14 @@
     ]}
   ];
 
+  var TAB_ITEMS = [
+    { id: "home", href: "./index.html", label: "Home", icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/>' },
+    { id: "movies", href: "./movies.html", label: "Movies", icon: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 12h20"/>' },
+    { id: "series", href: "./series.html", label: "Series", icon: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="m8 3 4 4 4-4"/>' },
+    { id: "music", href: "./music.html", label: "Music", icon: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>' },
+    { id: "live-tv", href: "./live-tv.html", label: "Live TV", icon: '<rect x="2" y="7" width="20" height="14" rx="2"/><circle cx="12" cy="14" r="2"/><path d="M16 3l-4 4-4-4"/>' }
+  ];
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -39,6 +47,7 @@
     if (existing) existing.remove();
     var el = document.createElement("div");
     el.className = "dmx-toast";
+    el.setAttribute("role", "status");
     el.textContent = msg;
     document.body.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.remove(); }, 3200);
@@ -46,6 +55,12 @@
 
   function svgIcon(inner) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+  }
+
+  var PLAY_GLYPH = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
   function mountShell(pageId) {
@@ -58,26 +73,35 @@
     var navHtml = NAV_ITEMS.map(function (grp) {
       var links = grp.items.map(function (it) {
         var active = it.id === pageId ? " active" : "";
-        return '<a class="dmx-nav-link' + active + '" href="' + it.href + '">' + svgIcon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
+        return '<a class="dmx-nav-link' + active + '" href="' + it.href + '"' + (active ? ' aria-current="page"' : "") + '>' + svgIcon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
       }).join("");
-      return '<div class="dmx-nav-group-label">' + esc(grp.group) + '</div><nav class="dmx-nav">' + links + '</nav>';
+      return '<div class="dmx-nav-group-label">' + esc(grp.group) + '</div><nav class="dmx-nav" aria-label="' + esc(grp.group) + '">' + links + '</nav>';
+    }).join("");
+
+    var tabsHtml = TAB_ITEMS.map(function (it) {
+      var active = it.id === pageId ? " active" : "";
+      return '<a class="dmx-tab' + active + '" href="' + it.href + '"' + (active ? ' aria-current="page"' : "") + '>' + svgIcon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
     }).join("");
 
     shell.innerHTML =
       '<div class="dmx-scrim" id="dmx-scrim" hidden></div>' +
       '<aside class="dmx-sidebar" id="dmx-sidebar" aria-label="Main navigation">' +
-        '<a class="dmx-brand" href="./index.html"><img src="./assets/wordmark.png" alt="DMXplay"></a>' +
+        '<a class="dmx-brand" href="./index.html">' +
+          '<img class="dmx-brand-mark" src="./assets/favicon.png" alt="">' +
+          '<span class="dmx-brand-text"><span class="dmx-brand-name">DMXplay</span><span class="dmx-brand-sub">Entertainment Portal</span></span>' +
+        '</a>' +
         navHtml +
         '<div class="dmx-sidebar-cta">' +
-          '<a class="btn btn-primary btn-sm btn-block" href="' + APK_URL + '">Get Android APK</a>' +
+          '<span class="dmx-sidebar-note">Get the mobile app</span>' +
+          '<a class="btn btn-primary btn-sm btn-block" href="' + APK_URL + '">Download Android APK</a>' +
           '<a class="btn btn-glass btn-sm btn-block" href="./playstore.html">Google Play Status</a>' +
         '</div>' +
       '</aside>' +
       '<div class="dmx-main">' +
         '<header class="dmx-topbar">' +
           '<div class="dmx-topbar-left">' +
-            '<button type="button" class="dmx-menu-btn" id="dmx-menu-btn" aria-label="Toggle menu">' + svgIcon('<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>') + '</button>' +
-            '<form class="dmx-search-form" id="dmx-global-search">' +
+            '<button type="button" class="dmx-menu-btn" id="dmx-menu-btn" aria-label="Open navigation" aria-controls="dmx-sidebar" aria-expanded="false">' + svgIcon('<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>') + '</button>' +
+            '<form class="dmx-search-form" id="dmx-global-search" role="search">' +
               svgIcon('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>') +
               '<input type="search" id="dmx-global-search-input" placeholder="Search movies, series, Nollywood, music, Live TV..." aria-label="Search DMXplay">' +
             '</form>' +
@@ -93,18 +117,24 @@
         '<main class="dmx-content" id="dmx-main-slot"></main>' +
         '<div class="exoclick-slot" id="exoclick-banner-slot" aria-label="Advertisement"></div>' +
         '<footer class="dmx-footer">' +
-          '<div><strong>DMXplay</strong> &bull; Your Ultimate Entertainment Portal &bull; KendiesData Technologies Inc.</div>' +
+          '<div class="dmx-footer-brand">' +
+            '<strong>DMXplay</strong>' +
+            '<span>Your Ultimate Entertainment Portal — movies, series, Nollywood, music with synced lyrics and live TV, from KendiesData Technologies Inc.</span>' +
+          '</div>' +
           '<div class="dmx-footer-links">' +
             '<a href="./movies.html">Movies</a>' +
             '<a href="./series.html">Series</a>' +
             '<a href="./music.html">Music</a>' +
             '<a href="./live-tv.html">Live TV</a>' +
             '<a href="./nollywood.html">Nollywood</a>' +
-            '<a href="./settings.html">API Settings</a>' +
+            '<a href="./chats.html">Chats</a>' +
             '<a href="./downloads.html">Download App</a>' +
+            '<a href="./settings.html">API Settings</a>' +
           '</div>' +
+          '<div class="dmx-footer-meta">&copy; ' + new Date().getFullYear() + ' KendiesData Technologies Inc.</div>' +
         '</footer>' +
-      '</div>';
+      '</div>' +
+      '<nav class="dmx-tabbar" aria-label="Quick navigation">' + tabsHtml + '</nav>';
 
     var slot = shell.querySelector("#dmx-main-slot");
     content.parentNode.insertBefore(shell, content);
@@ -114,13 +144,16 @@
     // Mobile drawer
     var sidebar = shell.querySelector("#dmx-sidebar");
     var scrim = shell.querySelector("#dmx-scrim");
-    shell.querySelector("#dmx-menu-btn").addEventListener("click", function () {
-      sidebar.classList.toggle("open");
-      scrim.hidden = !sidebar.classList.contains("open");
-    });
-    scrim.addEventListener("click", function () {
-      sidebar.classList.remove("open");
-      scrim.hidden = true;
+    var menuBtn = shell.querySelector("#dmx-menu-btn");
+    function setDrawer(open) {
+      sidebar.classList.toggle("open", open);
+      scrim.hidden = !open;
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    menuBtn.addEventListener("click", function () { setDrawer(!sidebar.classList.contains("open")); });
+    scrim.addEventListener("click", function () { setDrawer(false); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && sidebar.classList.contains("open")) setDrawer(false);
     });
 
     // Global Search routing
@@ -160,24 +193,29 @@
     }
   }
 
+  function cardMeta(item) {
+    if (item.type === "music") return item.artist || "YouTube Music";
+    if (item.type === "iptv") return item.group || "Live TV";
+    if (item.type === "nollywood") return (item.channel || "Nollywood") + " • " + (item.duration || "Full");
+    var genre = item.genre || (Array.isArray(item.genres) ? item.genres.join(", ") : "");
+    return [item.year, genre].filter(Boolean).join(" • ");
+  }
+
   function renderCard(item, variant) {
     var cls = "dmx-card" + (variant ? " " + variant : "");
     var badge = item.type === "iptv" ? "LIVE" : item.type === "nollywood" ? "NOLLYWOOD" : item.type === "music" ? (item.duration || "MUSIC") : (item.type === "series" ? "SERIES" : "MOVIE");
     var poster = item.poster || "./assets/favicon.png";
     var rating = item.rating ? '<span class="dmx-card-rating">★ ' + esc(item.rating) + '</span>' : "";
-    var meta = item.type === "music" ? (item.artist || "YouTube Music") :
-               item.type === "iptv" ? (item.group || "Live TV") :
-               item.type === "nollywood" ? ((item.channel || "Nollywood") + " • " + (item.duration || "Full")) :
-               ((item.year || "") + (item.genre ? " • " + item.genre : ""));
     return '<button type="button" class="' + cls + '" data-item-id="' + esc(item.id) + '">' +
       '<div class="dmx-card-media">' +
-        '<img src="' + esc(poster) + '" alt="' + esc(item.title) + '" loading="lazy" onerror="this.src=\'./assets/favicon.png\'">' +
+        '<img src="' + esc(poster) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'./assets/favicon.png\'">' +
         '<span class="dmx-card-badge">' + esc(badge) + '</span>' +
         rating +
+        '<span class="dmx-card-play" aria-hidden="true"><span>' + PLAY_GLYPH + '</span></span>' +
       '</div>' +
       '<div class="dmx-card-body">' +
         '<div class="dmx-card-title">' + esc(item.title) + '</div>' +
-        '<div class="dmx-card-meta">' + esc(meta) + '</div>' +
+        '<div class="dmx-card-meta">' + esc(cardMeta(item)) + '</div>' +
       '</div>' +
     '</button>';
   }
@@ -235,14 +273,16 @@
     var old = document.querySelector(".dmx-modal-backdrop");
     if (old) { destroyHls(); old.remove(); }
 
+    var previousFocus = document.activeElement;
     var fav = API.isFavorite(item.id);
     var backdrop = document.createElement("div");
     backdrop.className = "dmx-modal-backdrop";
+    var metaBits = [item.year, item.genre || (Array.isArray(item.genres) ? item.genres.join(", ") : ""), item.rating ? "★ " + item.rating : "", item.source].filter(Boolean);
     backdrop.innerHTML =
-      '<div class="dmx-modal" role="dialog" aria-modal="true">' +
+      '<div class="dmx-modal" role="dialog" aria-modal="true" aria-label="' + esc(item.title) + '">' +
         '<button type="button" class="dmx-modal-close" aria-label="Close">&times;</button>' +
         '<div class="dmx-stage" id="dmx-modal-stage" style="border-radius:0;border:0;margin:0;">' +
-          '<img src="' + esc(item.backdrop || item.poster || "./assets/favicon.png") + '" alt="" style="width:100%;height:100%;object-fit:cover;opacity:0.42;">' +
+          '<img src="' + esc(item.backdrop || item.poster || "./assets/favicon.png") + '" alt="" style="width:100%;height:100%;object-fit:cover;opacity:0.42;filter:blur(22px) saturate(1.25);transform:scale(1.15);">' +
           '<div style="position:absolute;text-align:center;padding:20px;">' +
             '<div style="font-size:0.9rem;color:#e2e8f0;margin-bottom:10px;">Resolving best stream source...</div>' +
           '</div>' +
@@ -250,30 +290,45 @@
         '<div class="dmx-modal-body">' +
           '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">' +
             '<div>' +
-              '<h2 style="margin:0;font-size:1.4rem;">' + esc(item.title) + '</h2>' +
-              '<div style="color:var(--muted);font-size:0.86rem;margin-top:4px;">' +
-                esc([item.year, item.genre, item.rating ? "★ " + item.rating : "", item.source].filter(Boolean).join(" • ")) +
-              '</div>' +
+              '<h2 style="margin:0;font-family:var(--dmx-font-display);font-size:1.4rem;letter-spacing:-0.02em;">' + esc(item.title) + '</h2>' +
+              '<div style="color:var(--muted);font-size:0.86rem;margin-top:4px;">' + esc(metaBits.join(" • ")) + '</div>' +
             '</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
               '<button type="button" class="btn btn-glass btn-sm" id="dmx-fav-btn">' + (fav ? "Saved" : "Save Favourite") + '</button>' +
               '<a class="btn btn-primary btn-sm" href="./downloads.html">Download in App</a>' +
             '</div>' +
           '</div>' +
-          '<p style="color:#cbd5e1;font-size:0.92rem;margin:14px 0 0;">' + esc(item.description || item.artist || item.group || "Stream free on DMXplay.") + '</p>' +
-          (item.type === "music" ? '<div id="dmx-lyrics-box" style="margin-top:18px;padding:14px;border-radius:14px;background:rgba(4,10,22,0.8);border:1px solid var(--border);max-height:220px;overflow-y:auto;white-space:pre-wrap;font-size:0.86rem;color:#cbd5e1;">Loading synced lyrics from LRCLIB...</div>' : '') +
+          '<p style="color:#cbd5e1;font-size:0.92rem;margin:14px 0 0;line-height:1.6;">' + esc(item.description || item.artist || item.group || "Stream free on DMXplay.") + '</p>' +
+          (item.type === "music" ? '<div id="dmx-lyrics-box" style="margin-top:18px;padding:14px;border-radius:14px;background:rgba(4,8,20,0.8);border:1px solid var(--border);max-height:220px;overflow-y:auto;white-space:pre-wrap;font-size:0.86rem;color:#cbd5e1;">Loading synced lyrics from LRCLIB...</div>' : '') +
         '</div>' +
       '</div>';
 
     document.body.appendChild(backdrop);
+    document.body.style.overflow = "hidden";
 
     function close() {
       destroyHls();
       if (window.DMXYouTubePlayer && window.DMXYouTubePlayer.destroyActive) window.DMXYouTubePlayer.destroyActive();
+      document.body.style.overflow = "";
       backdrop.remove();
+      document.removeEventListener("keydown", onKey);
+      if (previousFocus && previousFocus.focus) previousFocus.focus();
+    }
+    function onKey(e) {
+      if (e.key === "Escape") close();
+      if (e.key === "Tab") {
+        var focusables = backdrop.querySelectorAll("button, a[href], input, video, audio");
+        if (!focusables.length) return;
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
     }
     backdrop.querySelector(".dmx-modal-close").addEventListener("click", close);
     backdrop.addEventListener("click", function (e) { if (e.target === backdrop) close(); });
+    document.addEventListener("keydown", onKey);
+    backdrop.querySelector(".dmx-modal-close").focus();
 
     backdrop.querySelector("#dmx-fav-btn").addEventListener("click", function (e) {
       var added = API.toggleFavorite(item);
@@ -308,6 +363,17 @@
         ys.onerror = mountYt;
         document.head.appendChild(ys);
       }
+    } else if (stream.kind === "audio") {
+      stage.innerHTML =
+        '<div class="dmx-modal-audio">' +
+          '<img src="' + esc(item.poster || "./assets/favicon.png") + '" alt="">' +
+          '<div class="dmx-modal-audio-info">' +
+            '<strong>' + esc(item.title) + '</strong>' +
+            '<span>' + esc([item.artist, item.album].filter(Boolean).join(" • ") || "Audio preview") + '</span>' +
+            '<audio controls autoplay src="' + esc(stream.url) + '"></audio>' +
+            '<span style="font-size:0.76rem;">30-second preview streamed directly from iTunes</span>' +
+          '</div>' +
+        '</div>';
     } else if (stream.kind === "hls" || stream.kind === "mp4") {
       stage.innerHTML = '<video id="dmx-modal-video" controls playsinline></video>';
       var v = stage.querySelector("#dmx-modal-video");
@@ -315,13 +381,15 @@
       else { v.src = stream.url; v.play().catch(function () {}); }
     } else {
       stage.innerHTML =
-        '<img src="' + esc(item.backdrop || item.poster || "./assets/favicon.png") + '" alt="" style="width:100%;height:100%;object-fit:cover;opacity:0.35;">' +
-        '<div style="position:absolute;text-align:center;max-width:440px;padding:20px;">' +
+        '<img src="' + esc(item.backdrop || item.poster || "./assets/favicon.png") + '" alt="" style="width:100%;height:100%;object-fit:cover;opacity:0.32;filter:blur(24px) saturate(1.2);transform:scale(1.15);">' +
+        '<div style="position:absolute;text-align:center;max-width:460px;padding:20px;">' +
           '<div style="font-weight:700;margin-bottom:8px;">Direct browser stream unavailable</div>' +
-          '<div style="font-size:0.84rem;color:#cbd5e1;margin-bottom:14px;">Connect your Live Media API Worker or add an optional TMDB key in Settings for trailers &amp; full streaming — or watch instantly in the Android app.</div>' +
+          '<div style="font-size:0.84rem;color:#cbd5e1;margin-bottom:14px;line-height:1.6;">' + (item.type === "movie" || item.type === "series"
+            ? "This title plays in the DMXplay Android app. You can also browse its details here, or add an optional TMDB key in Settings to unlock trailers."
+            : "Connect your Live Media API Worker or add an optional TMDB key in Settings for trailers &amp; full streaming — or watch instantly in the Android app.") + '</div>' +
           '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
-            '<a class="btn btn-primary btn-sm" href="./settings.html">Open API Settings</a>' +
-            '<a class="btn btn-glass btn-sm" href="./downloads.html">Get Android App</a>' +
+            '<a class="btn btn-primary btn-sm" href="./downloads.html">Get Android App</a>' +
+            '<a class="btn btn-glass btn-sm" href="./settings.html">Open API Settings</a>' +
           '</div>' +
         '</div>';
     }
@@ -355,7 +423,7 @@
       .map(function (p) { return p.charAt(0).toUpperCase(); })
       .join("");
     var media = person.avatar
-      ? '<img src="' + esc(person.avatar) + '" alt="' + esc(person.name) + '" loading="lazy">'
+      ? '<img src="' + esc(person.avatar) + '" alt="" loading="lazy">'
       : esc(initials);
     return '<button type="button" class="dmx-person-card" data-person-name="' + esc(person.name) + '" style="--person-accent:' + esc(person.accent || "#38bdf8") + ';">' +
       '<div class="dmx-person-avatar"><div class="dmx-person-avatar-inner">' + media + '</div></div>' +
@@ -373,6 +441,90 @@
         else if (name) window.location.href = "./search.html?q=" + encodeURIComponent(name);
       });
     });
+  }
+
+  // ---- Hero Spotlight ----
+  var heroState = { items: [], index: 0, timer: null };
+
+  function heroPill(text, cls) {
+    return '<span class="dmx-hero-pill' + (cls ? " " + cls : "") + '">' + esc(text) + '</span>';
+  }
+
+  function renderHero(index) {
+    var item = heroState.items[index];
+    if (!item) return;
+    heroState.index = index;
+    var bg = document.getElementById("hero-bg");
+    var title = document.getElementById("hero-title");
+    var desc = document.getElementById("hero-desc");
+    var meta = document.getElementById("hero-meta");
+    var poster = document.getElementById("hero-poster");
+    var posterImg = document.getElementById("hero-poster-img");
+    var playBtn = document.getElementById("hero-play-btn");
+    var img = item.backdrop || item.poster || "";
+    if (bg && img) bg.src = img;
+    if (posterImg && item.poster) posterImg.src = item.poster;
+    if (poster) poster.hidden = !item.poster;
+    if (title) title.textContent = item.title;
+    if (desc) desc.textContent = item.description || "Stream free on DMXplay.";
+    if (meta) {
+      var genre = item.genre || (Array.isArray(item.genres) ? item.genres.join(" • ") : "");
+      meta.innerHTML = [
+        item.year ? heroPill(item.year) : "",
+        genre ? heroPill(genre) : "",
+        item.rating ? heroPill("★ " + item.rating, "gold") : "",
+        heroPill(item.type === "series" ? "Series" : "Feature Film")
+      ].filter(Boolean).join("");
+    }
+    if (playBtn) playBtn.onclick = function () { openItemModal(item); };
+    document.querySelectorAll(".dmx-hero-dot").forEach(function (dot, i) {
+      dot.classList.toggle("active", i === index);
+      dot.setAttribute("aria-current", i === index ? "true" : "false");
+    });
+  }
+
+  function initHero(items, sourceLabel) {
+    var dots = document.getElementById("hero-dots");
+    var sourceText = document.getElementById("hero-source-text");
+    var eyebrow = document.getElementById("hero-source");
+    if (sourceText) sourceText.textContent = "Spotlight • " + (sourceLabel || "DMXplay");
+    if (eyebrow && sourceLabel) eyebrow.title = sourceLabel;
+    heroState.items = (items || []).slice(0, 5);
+    if (!heroState.items.length) return;
+
+    if (dots) {
+      dots.innerHTML = heroState.items.map(function (it, i) {
+        return '<button type="button" class="dmx-hero-dot" aria-label="Show spotlight ' + (i + 1) + ': ' + esc(it.title) + '"></button>';
+      }).join("");
+      dots.querySelectorAll(".dmx-hero-dot").forEach(function (dot, i) {
+        dot.addEventListener("click", function () {
+          renderHero(i);
+          restartHeroTimer();
+        });
+      });
+    }
+    renderHero(0);
+
+    if (heroState.items.length > 1 && !prefersReducedMotion()) restartHeroTimer();
+    var heroEl = document.getElementById("dmx-hero");
+    if (heroEl) {
+      heroEl.addEventListener("mouseenter", stopHeroTimer);
+      heroEl.addEventListener("mouseleave", restartHeroTimer);
+      heroEl.addEventListener("focusin", stopHeroTimer);
+      heroEl.addEventListener("focusout", restartHeroTimer);
+    }
+  }
+
+  function stopHeroTimer() {
+    if (heroState.timer) { clearInterval(heroState.timer); heroState.timer = null; }
+  }
+
+  function restartHeroTimer() {
+    stopHeroTimer();
+    if (heroState.items.length < 2 || prefersReducedMotion()) return;
+    heroState.timer = setInterval(function () {
+      renderHero((heroState.index + 1) % heroState.items.length);
+    }, 6500);
   }
 
   // ---- Page Initializers ----
@@ -414,14 +566,15 @@
     var actors = res[5].items || [];
     var artists = res[6].items || [];
 
-    // Populate Hero spotlight
-    var hero = movies[0] || series[0];
-    if (hero) {
-      document.getElementById("hero-bg").src = hero.backdrop || hero.poster || "./assets/favicon.png";
-      document.getElementById("hero-title").textContent = hero.title;
-      document.getElementById("hero-desc").textContent = hero.description;
-      document.getElementById("hero-play-btn").addEventListener("click", function () { openItemModal(hero); });
-      document.getElementById("hero-source").textContent = "Live • " + res[0].source;
+    // Populate Hero spotlight (falls back to series when movies are unavailable)
+    var spotlight = movies.length ? movies : series;
+    if (spotlight.length) {
+      initHero(spotlight, res[0].items.length ? res[0].source : res[1].source);
+      var sourceText = document.getElementById("hero-source-text");
+      if (sourceText) sourceText.textContent = "Spotlight • " + (res[0].items.length ? res[0].source : res[1].source);
+    } else {
+      var fallbackSource = document.getElementById("hero-source-text");
+      if (fallbackSource) fallbackSource.textContent = "DMXplay Entertainment Portal";
     }
 
     if (actorsEl) {
@@ -435,9 +588,9 @@
       });
     }
 
-    moviesEl.innerHTML = movies.map(function (i) { return renderCard(i); }).join("");
+    moviesEl.innerHTML = movies.length ? movies.map(function (i) { return renderCard(i); }).join("") : '<div class="dmx-empty">Movie catalog is warming up. Open the Movies page to retry.</div>';
     bindGridClicks(moviesEl, movies);
-    seriesEl.innerHTML = series.map(function (i) { return renderCard(i); }).join("");
+    seriesEl.innerHTML = series.length ? series.map(function (i) { return renderCard(i); }).join("") : '<div class="dmx-empty">Series catalog is warming up. Open the Series page to retry.</div>';
     bindGridClicks(seriesEl, series);
     nollyEl.innerHTML = nolly.map(function (i) { return renderCard(i, "wide"); }).join("");
     bindGridClicks(nollyEl, nolly);
@@ -459,8 +612,8 @@
         region: state.region,
         mood: state.mood
       });
-      setSourceBadge("catalog-source", res.source + " (" + res.items.length + ")", res.source.includes("IMDb") ? "warn" : "ok");
-      grid.innerHTML = res.items.length ? res.items.map(function (i) { return renderCard(i); }).join("") : '<div class="dmx-empty">No titles found. Configure your Media Worker or optional TMDB key in Settings.</div>';
+      setSourceBadge("catalog-source", res.source + " (" + res.items.length + ")", res.items.length ? "ok" : "warn");
+      grid.innerHTML = res.items.length ? res.items.map(function (i) { return renderCard(i); }).join("") : '<div class="dmx-empty">No titles match that combination yet. Try clearing a filter, or add an optional TMDB key in Settings for deeper discovery.</div>';
       bindGridClicks(grid, res.items);
     }
 
@@ -496,8 +649,8 @@
     async function load(q) {
       renderSkeletons(grid, 9);
       var res = await API.getNollywood(q);
-      setSourceBadge("nollywood-source", res.source + " (" + res.items.length + ")", res.source.includes("Curated") ? "warn" : "ok");
-      grid.innerHTML = res.items.map(function (i) { return renderCard(i, "wide"); }).join("");
+      setSourceBadge("nollywood-source", res.source + " (" + res.items.length + ")", res.items.length ? "ok" : "warn");
+      grid.innerHTML = res.items.length ? res.items.map(function (i) { return renderCard(i, "wide"); }).join("") : '<div class="dmx-empty">No Nollywood titles responded right now. Try another category.</div>';
       bindGridClicks(grid, res.items);
     }
     chips.forEach(function (c) {
@@ -507,7 +660,7 @@
         load(c.getAttribute("data-nq"));
       });
     });
-    load("");
+    load(chips.length ? chips[0].getAttribute("data-nq") : "");
   }
 
   async function initMusic() {
@@ -520,8 +673,8 @@
     async function load(q) {
       renderSkeletons(grid, 10);
       var res = await API.getMusic(q);
-      setSourceBadge("music-source", res.source + " (" + res.items.length + ")", res.source.includes("Featured") ? "warn" : "ok");
-      grid.innerHTML = res.items.map(function (i) { return renderCard(i, "square"); }).join("");
+      setSourceBadge("music-source", res.source + " (" + res.items.length + ")", res.items.length ? "ok" : "warn");
+      grid.innerHTML = res.items.length ? res.items.map(function (i) { return renderCard(i, "square"); }).join("") : '<div class="dmx-empty">No tracks matched that search. Try another artist or genre.</div>';
       bindGridClicks(grid, res.items);
     }
     if (artistsEl) {
@@ -584,22 +737,54 @@
     var q = new URLSearchParams(window.location.search).get("q") || "";
     var titleEl = document.getElementById("search-heading");
     var grid = document.getElementById("search-grid");
-    if (!q) {
-      titleEl.textContent = "Search DMXplay";
-      grid.innerHTML = '<div class="dmx-empty">Type a movie, series, artist, Nollywood title, or live channel in the top bar to search across all DMXplay sources.</div>';
-      return;
+    var input = document.getElementById("dmx-global-search-input");
+    var requestVersion = 0;
+    var debounceTimer = null;
+
+    async function runSearch(value) {
+      var term = String(value || "").trim().slice(0, 120);
+      var version = ++requestVersion;
+      if (term.length < 2) {
+        titleEl.textContent = "Search DMXplay";
+        setSourceBadge("search-source", "Ready", "ok");
+        grid.innerHTML = '<div class="dmx-empty">Enter at least 2 characters to search movies, series, music, and Nollywood.</div>';
+        return;
+      }
+      titleEl.textContent = 'Results for "' + term + '"';
+      renderSkeletons(grid, 12);
+      try {
+        var results = await Promise.all([
+          API.searchMoviesAndSeries(term),
+          API.getMusic(term),
+          API.getNollywood(term)
+        ]);
+        if (version !== requestVersion) return;
+        var all = [].concat(results[0], results[1].items.slice(0, 8), results[2].items.slice(0, 6));
+        setSourceBadge("search-source", all.length + " matches found", all.length ? "ok" : "warn");
+        grid.innerHTML = all.length ? all.map(function (i) { return renderCard(i, i.type === "nollywood" ? "wide" : i.type === "music" ? "square" : ""); }).join("") : '<div class="dmx-empty">No results matched "' + esc(term) + '". Try another title or add an optional TMDB key in Settings.</div>';
+        bindGridClicks(grid, all);
+      } catch (_) {
+        if (version !== requestVersion) return;
+        setSourceBadge("search-source", "Search unavailable", "warn");
+        grid.innerHTML = '<div class="dmx-empty">Search is temporarily unavailable. Please try again.</div>';
+      }
     }
-    titleEl.textContent = 'Results for "' + q + '"';
-    renderSkeletons(grid, 12);
-    var results = await Promise.all([
-      API.searchMoviesAndSeries(q),
-      API.getMusic(q),
-      API.getNollywood(q)
-    ]);
-    var all = [].concat(results[0], results[1].items.slice(0, 8), results[2].items.slice(0, 6));
-    setSourceBadge("search-source", all.length + " matches found", all.length ? "ok" : "warn");
-    grid.innerHTML = all.length ? all.map(function (i) { return renderCard(i, i.type === "nollywood" ? "wide" : i.type === "music" ? "square" : ""); }).join("") : '<div class="dmx-empty">No results matched "' + esc(q) + '". Try another title or add an optional TMDB key in Settings.</div>';
-    bindGridClicks(grid, all);
+
+    if (input) {
+      input.value = q;
+      input.addEventListener("input", function () {
+        clearTimeout(debounceTimer);
+        var term = input.value.trim().slice(0, 120);
+        debounceTimer = setTimeout(function () {
+          var nextUrl = new URL(window.location.href);
+          if (term) nextUrl.searchParams.set("q", term);
+          else nextUrl.searchParams.delete("q");
+          window.history.replaceState(null, "", nextUrl);
+          runSearch(term);
+        }, 320);
+      });
+    }
+    await runSearch(q);
   }
 
   function initAccount() {
@@ -683,10 +868,11 @@
       var report = await API.probeAllApis();
       healthEl.innerHTML = Object.keys(report).map(function (k) {
         var row = report[k];
-        var cls = row.ok ? "" : (k === "tmdb" && row.detail === "Not configured" ? " warn" : " err");
+        var cls = row.ok ? "" : (row.status === "OPTIONAL" ? " warn" : " err");
+        var label = row.status || (row.ok ? "ONLINE" : "FALLBACK");
         return '<div class="dmx-setting-row">' +
           '<div><strong>' + esc(row.label) + '</strong><div style="color:var(--muted);font-size:0.8rem;">' + esc(row.detail) + '</div></div>' +
-          '<span class="dmx-source-pill' + cls + '">' + (row.ok ? "ONLINE" : (k === "tmdb" ? "OPTIONAL" : "FALLBACK")) + '</span>' +
+          '<span class="dmx-source-pill' + cls + '">' + label + '</span>' +
         '</div>';
       }).join("");
     }

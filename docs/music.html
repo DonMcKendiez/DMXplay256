@@ -8,13 +8,14 @@
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./portal.css">
 </head>
 <body data-page="music">
   <div id="page-content" hidden>
     <div class="dmx-page-head">
       <div>
+        <span class="dmx-eyebrow">Soundtrack</span>
         <h1>Music &amp; Synced Lyrics</h1>
         <p>Play top tracks with official music videos and live LRCLIB lyrics.</p>
       </div>
@@ -33,7 +34,8 @@
       <div class="dmx-person-row" id="music-artists"></div>
     </section>
 
-    <div class="dmx-chip-row-label">Genres &amp; Moods</div>
+    <div class="dmx-filter-panel">
+    <div class="dmx-chip-row-label" style="margin-top:12px;">Genres &amp; Moods</div>
     <div class="dmx-chips">
       <button type="button" class="dmx-chip active" data-mq="">Top Hits</button>
       <button type="button" class="dmx-chip" data-mq="Afrobeats 2025">Afrobeats</button>
@@ -50,6 +52,7 @@
       <button type="button" class="dmx-chip" data-mq="Chill lo-fi vibes">Chill Vibes</button>
       <button type="button" class="dmx-chip" data-mq="2000s throwback hits">2000s Throwback</button>
       <button type="button" class="dmx-chip" data-mq="90s classic hits">90s Classics</button>
+    </div>
     </div>
 
     <div class="dmx-grid music" id="music-grid"></div>

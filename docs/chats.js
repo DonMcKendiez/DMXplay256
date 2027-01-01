@@ -894,9 +894,9 @@
 
     const webSignInBtn = document.getElementById("web-chats-signin-btn");
     if (webSignInBtn) {
-      webSignInBtn.addEventListener("click", () => {
-        const authTrigger = document.getElementById("topbar-user-btn");
-        if (authTrigger) authTrigger.click();
+      webSignInBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        window.location.href = "./account.html";
       });
     }
 
