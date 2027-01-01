@@ -33,9 +33,12 @@ import {
 
 const FIRESTORE_DATABASE_ID = "ai-studio-android-dmxplay2-94ae57e6-a987-4ee6-80d5-64913de80d25";
 
+// Firebase Auth popups load `<authDomain>/__/auth/*`. The branded proxy host
+// (auth.dmxplay.site) is not deployed or listed in Firebase authorized domains,
+// so use the project's default auth handler host that Firebase authorizes.
 const firebaseConfig = {
   apiKey: "AIzaSyBkjS_Q7hNbFuICuV6dIaX-S5eMzv-IUSU",
-  authDomain: "auth.dmxplay.site",
+  authDomain: "gen-lang-client-0963903017.firebaseapp.com",
   projectId: "gen-lang-client-0963903017",
   storageBucket: "gen-lang-client-0963903017.firebasestorage.app",
   messagingSenderId: "576582588380",
@@ -75,13 +78,15 @@ function mapAuthError(err) {
       return "Please enter a valid email address.";
     case "auth/operation-not-allowed":
       return "Email/Password sign-in is disabled in Firebase Console → Authentication → Sign-in method. Enable it or use Google Sign-In.";
-    case "auth/unauthorized-domain":
-      return "Add dmxplay.site, www.dmxplay.site, and auth.dmxplay.site to Firebase Console → Authentication → Settings → Authorized domains.";
+    case "auth/unauthorized-domain": {
+      const origin = (typeof location !== "undefined" && location.origin) || "this site";
+      return "Looks like an authorized domain issue for " + origin + ". Add it in Firebase Console → Authentication → Settings → Authorized domains, then try again.";
+    }
     case "auth/network-request-failed":
-      return "Could not reach auth.dmxplay.site. Confirm the branded auth proxy worker (cloudflare/auth-proxy-worker.js) is deployed or check your connection.";
+      return "Could not reach " + firebaseConfig.authDomain + ". Check your connection and try again.";
     case "auth/invalid-app-credential":
     case "auth/missing-app-credential":
-      return "App verification failed. Confirm auth.dmxplay.site proxy and App Check settings in Firebase Console.";
+      return "App verification failed. Check the App Check settings in Firebase Console.";
     case "auth/popup-blocked":
       return "Your browser blocked the DMXplay sign-in pop-up. Allow pop-ups for dmxplay.site and try again.";
     case "auth/popup-closed-by-user":
@@ -90,10 +95,9 @@ function mapAuthError(err) {
     case "auth/quota-exceeded":
       return "Too many attempts. Please wait a moment and try again.";
     case "auth/internal-error":
-      return "Authentication service error. Confirm Google Sign-In and auth.dmxplay.site proxy are enabled in Firebase Console.";
+      return "Authentication service error. Confirm Google Sign-In is enabled in Firebase Console.";
     default:
-      return (raw || "Authentication failed. Please try again.")
-        .replace(/gen-lang-client-0963903017\.firebaseapp\.com/gi, "auth.dmxplay.site");
+      return raw || "Authentication failed. Please try again.";
   }
 }
 
