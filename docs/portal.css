@@ -1663,6 +1663,36 @@ body[data-page="live-tv"] .dmx-stage { max-height: 58vh; }
   .dmx-account-pill { padding: 5px; gap: 0; }
   .dmx-account-pill #dmx-account-label { display: none; }
   .dmx-topbar-right { gap: 8px; }
+
+  /* Compact mobile chrome so the 3-across poster grids sit near the fold, matching the app */
+  .dmx-content { padding: 14px 12px 112px; }
+
+  .dmx-hero { padding: 20px 16px; margin-bottom: 22px; gap: 12px; border-radius: var(--dmx-radius-lg); }
+  .dmx-hero-body { gap: 10px; }
+  .dmx-hero p { -webkit-line-clamp: 2; }
+  .dmx-hero-actions { gap: 8px; margin-top: 2px; width: 100%; }
+  .dmx-hero-actions .btn { flex: 1 1 calc(50% - 4px); padding: 9px 12px; font-size: 0.79rem; }
+  .dmx-hero-actions .btn-ghost { flex-basis: 100%; }
+
+  .dmx-section { margin-bottom: 24px; }
+  .dmx-section-head { margin-bottom: 10px; gap: 10px; }
+  .dmx-view-all { padding: 5px 11px; font-size: 0.72rem; }
+
+  .dmx-person-row { gap: 10px; padding: 2px 0 10px; }
+  .dmx-person-card { flex-basis: 84px; padding: 4px 2px; }
+  .dmx-person-avatar { width: 66px; height: 66px; padding: 2px; margin-bottom: 6px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4); }
+  .dmx-person-avatar-inner { font-size: 0.92rem; }
+  .dmx-person-name { max-width: 80px; font-size: 0.72rem; }
+  .dmx-person-sub { max-width: 80px; font-size: 0.63rem; }
+
+  .dmx-page-head { margin-bottom: 16px; gap: 10px; }
+  .dmx-page-head p { font-size: 0.82rem; line-height: 1.45; }
+  .dmx-source-pill { padding: 5px 10px; font-size: 0.68rem; }
+
+  .dmx-filter-panel { padding: 10px 12px 2px; margin-bottom: 16px; border-radius: var(--dmx-radius-md); }
+  .dmx-chip-row-label { margin: 4px 0 6px; font-size: 0.6rem; letter-spacing: 0.12em; }
+  .dmx-chips { gap: 6px; margin-bottom: 8px; padding-bottom: 4px; }
+  .dmx-chip { padding: 5px 11px; font-size: 0.74rem; }
 }
 
 /* Touch devices: avoid sticky hover lift/zoom after tapping a card */
