@@ -3,9 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Downloads &amp; Android App — DMXplay</title>
+  <title>Downloads — DMXplay</title>
   <meta name="theme-color" content="#050914">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DMXplay">
+  <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,18 +20,18 @@
   <div id="page-content" hidden>
     <div class="dmx-page-head">
       <div>
-        <h1>Download DMXplay for Android</h1>
-        <p>Full offline downloads, background music videos, 9:16 synced lyrics, and dual-engine Cobalt + yt-dlp downloader.</p>
+        <h1>Download DMXplay Everywhere</h1>
+        <p>Available for Android Phone &amp; Tablet, Android TV, Smart Watches (Wear OS &amp; watchOS), iOS, and Windows Desktop.</p>
       </div>
-      <span class="dmx-source-pill">Official Release</span>
+      <span class="dmx-source-pill">Multi-Platform</span>
     </div>
 
     <div class="dmx-two-col">
       <div class="dmx-panel">
-        <span class="dmx-eyebrow">Direct APK</span>
+        <span class="dmx-eyebrow">Android &amp; Android TV</span>
         <h2 style="margin:6px 0 8px;">DMXplay-latest.apk</h2>
         <p style="color:var(--muted);font-size:0.9rem;margin:0 0 20px;">
-          Install directly from our verified GitHub Releases repository (<code>DonMcKendiez/DMXplay256</code>). Package ID: <code>com.dmxplay.app</code>.
+          One unified APK supports phones, tablets, <strong>Android TV</strong> (Leanback banner &amp; D-pad sidebar), and <strong>Wear OS watches</strong> (compact companion mode). Package ID: <code>com.dmxplay.app</code>.
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
           <a class="btn btn-primary btn-lg" href="https://github.com/DonMcKendiez/DMXplay256/releases/latest/download/DMXplay-latest.apk">Download APK</a>
@@ -35,11 +40,16 @@
       </div>
 
       <div class="dmx-panel">
-        <h2 style="margin:0 0 12px;">Included in the App</h2>
-        <div class="dmx-setting-row"><div><strong>Offline Movies &amp; Series</strong><div style="color:var(--muted);font-size:0.82rem;">Save HD videos &amp; subtitles for offline viewing</div></div></div>
-        <div class="dmx-setting-row"><div><strong>Music Videos + 9:16 Lyrics</strong><div style="color:var(--muted);font-size:0.82rem;">Full-screen background video with synced lyrics</div></div></div>
-        <div class="dmx-setting-row"><div><strong>Dual-Engine Downloader</strong><div style="color:var(--muted);font-size:0.82rem;">Cobalt API with automatic yt-dlp fallback</div></div></div>
-        <div class="dmx-setting-row"><div><strong>Cloud Account Sync</strong><div style="color:var(--muted);font-size:0.82rem;">Sign in with Google or Email across web &amp; mobile</div></div></div>
+        <span class="dmx-eyebrow">All Supported Devices</span>
+        <h2 style="margin:0 0 12px;">Platforms Included</h2>
+        <div class="dmx-setting-row"><div><strong>Android TV (Leanback)</strong><div style="color:var(--muted);font-size:0.82rem;">Sideload <code>DMXplay-latest.apk</code> — launches with TV banner &amp; D-pad sidebar</div></div></div>
+        <div class="dmx-setting-row"><div><strong>Smart Watch (Wear OS &amp; watchOS)</strong><div style="color:var(--muted);font-size:0.82rem;">Auto watch companion UI inside APK plus standalone <code>/wear</code> &amp; <code>/ios/DMXplayWatch</code></div></div></div>
+        <div class="dmx-setting-row"><div><strong>iOS (iPhone &amp; iPad)</strong><div style="color:var(--muted);font-size:0.82rem;">Open in Safari &rarr; Share &rarr; Add to Home Screen, or build native SwiftUI app in <code>/ios</code></div></div></div>
+        <div class="dmx-setting-row"><div><strong>Windows Desktop</strong><div style="color:var(--muted);font-size:0.82rem;">Electron app with built-in Cobalt v10 downloader in <code>/desktop</code></div></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;">
+          <a class="btn btn-glass btn-sm" href="./index.html">Open Web / iOS App</a>
+          <a class="btn btn-glass btn-sm" href="https://github.com/DonMcKendiez/DMXplay256" target="_blank" rel="noopener">View Source Projects</a>
+        </div>
       </div>
     </div>
 

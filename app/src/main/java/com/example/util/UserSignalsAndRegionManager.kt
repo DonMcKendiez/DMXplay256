@@ -114,6 +114,33 @@ object UserSignalsAndRegionManager {
         _followedFlow.value = readStringSet(p, KEY_FOLLOWED)
     }
 
+    suspend fun refreshRegionFromWorker(context: Context) {
+        init(context)
+        val current = _regionFlow.value
+        if (!current.autoDetect || current.source == "GPS") return
+        val edgeRegion = com.example.data.network.DmxWorkerApiClient.fetchRegion()
+            ?.trim()
+            ?.uppercase(Locale.US)
+            ?.takeIf { it.length == 2 } ?: return
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val name = supportedRegions.firstOrNull { it.code.equals(edgeRegion, true) }?.name
+            ?: Locale.Builder().setRegion(edgeRegion).build().displayCountry.ifBlank { edgeRegion }
+        val lang = supportedRegions.firstOrNull { it.code.equals(edgeRegion, true) }?.defaultLang
+            ?: current.languageCode
+        p.edit()
+            .putString(KEY_COUNTRY, edgeRegion)
+            .putString(KEY_COUNTRY_NAME, name)
+            .putString(KEY_LANGUAGE, lang)
+            .putString(KEY_LOC_SOURCE, "Edge")
+            .apply()
+        _regionFlow.value = current.copy(
+            countryCode = edgeRegion,
+            countryName = name,
+            languageCode = lang,
+            source = "Edge"
+        )
+    }
+
     fun shouldPromptGpsOnFirstLaunch(context: Context): Boolean {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (p.getBoolean(KEY_ASKED_GPS, false)) return false

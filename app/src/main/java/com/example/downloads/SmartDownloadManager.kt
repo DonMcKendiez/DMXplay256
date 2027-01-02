@@ -92,9 +92,9 @@ data class TrackCacheBadge(
 object SmartDownloadManager {
     private const val TAG = "SmartDownloadMgr"
     private const val MAX_CACHE_FILES = 6
-    const val MAX_AUTO_RETRIES = 5
-    private val AUTO_RETRY_BACKOFF_MS = longArrayOf(1_500L, 3_000L, 6_000L, 10_000L, 15_000L)
-    private val CACHE_RETRY_DELAYS_MS = longArrayOf(3_000L, 8_000L, 20_000L)
+    const val MAX_AUTO_RETRIES = 3
+    private val AUTO_RETRY_BACKOFF_MS = longArrayOf(1_000L, 2_500L, 5_000L)
+    private val CACHE_RETRY_DELAYS_MS = longArrayOf(4_000L, 10_000L)
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val initialized = AtomicBoolean(false)
@@ -103,11 +103,17 @@ object SmartDownloadManager {
     private val explicitlyCancelledIds = ConcurrentHashMap.newKeySet<String>()
     private val failedPermanentlyIds = ConcurrentHashMap.newKeySet<String>()
 
+    private data class TransferOutcome(
+        val success: Boolean,
+        val detectedExtension: String? = null,
+        val errorDetail: String = ""
+    )
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(AppDohDns)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .callTimeout(5, TimeUnit.MINUTES)
             .followRedirects(true)
             .build()
@@ -289,6 +295,11 @@ object SmartDownloadManager {
                 failedPermanentlyIds.remove(track.id)
                 var attempt = 0
                 while (attempt < CACHE_RETRY_DELAYS_MS.size + 1) {
+                    // Always yield bandwidth & sockets to active foreground downloads
+                    if (activeDownloadJobs.isNotEmpty()) {
+                        delay(3_000L)
+                        continue
+                    }
                     if (!isNetworkAvailable(appCtx)) {
                         updateCacheBadge(track.id, TrackCacheBadge(TrackCacheState.NONE))
                         return@launch
@@ -309,14 +320,15 @@ object SmartDownloadManager {
                         attemptIndex = attempt - 1
                     )
                     if (resolved is MediaResolveResult.Success) {
-                        val ext = resolved.stream.extension.ifBlank { "m4a" }
+                        val stream = resolved.stream
+                        val ext = stream.extension.ifBlank { "m4a" }
                         val dest = File(cacheDir(appCtx), "${safeFileName(track.id)}.$ext")
                         val tmp = File(cacheDir(appCtx), "${safeFileName(track.id)}.$ext.part")
-                        val ok = downloadFileToDisk(
-                            url = resolved.stream.directUrl,
+                        var transfer = downloadFileToDisk(
+                            url = stream.directUrl,
                             destFile = tmp,
-                            referer = resolved.stream.referer,
-                            userAgent = resolved.stream.userAgent,
+                            referer = stream.referer,
+                            userAgent = stream.userAgent,
                             allowResume = true,
                             onProgress = { pct, _, _ ->
                                 updateCacheBadge(
@@ -329,9 +341,30 @@ object SmartDownloadManager {
                                 )
                             }
                         )
-                        if (ok && tmp.length() > 16_384L) {
-                            if (dest.exists()) dest.delete()
-                            tmp.renameTo(dest)
+                        if (!transfer.success && !stream.fallbackUrl.isNullOrBlank()) {
+                            transfer = downloadFileToDisk(
+                                url = stream.fallbackUrl,
+                                destFile = tmp,
+                                referer = stream.referer,
+                                userAgent = stream.userAgent,
+                                allowResume = false,
+                                onProgress = { pct, _, _ ->
+                                    updateCacheBadge(
+                                        track.id,
+                                        TrackCacheBadge(
+                                            state = TrackCacheState.CACHING,
+                                            progress = pct,
+                                            attempt = attempt
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        if (transfer.success && tmp.length() > 16_384L) {
+                            val finalExt = transfer.detectedExtension?.takeIf { it.isNotBlank() } ?: ext
+                            val finalDest = File(cacheDir(appCtx), "${safeFileName(track.id)}.$finalExt")
+                            if (finalDest.exists()) finalDest.delete()
+                            tmp.renameTo(finalDest)
                             trimCacheDir(appCtx)
                             updateCacheBadge(
                                 track.id,
@@ -339,7 +372,7 @@ object SmartDownloadManager {
                                     state = TrackCacheState.CACHED,
                                     progress = 100,
                                     attempt = attempt,
-                                    localPath = dest.absolutePath
+                                    localPath = finalDest.absolutePath
                                 )
                             )
                             return@launch
@@ -492,9 +525,8 @@ object SmartDownloadManager {
                             val dir = if (currentItem.format.isAudio) offlineMusicDir(appCtx) else offlineVideoDir(appCtx)
                             val safeTitle = safeFileName(currentItem.title.ifBlank { stream.fileName })
                             val safeId = safeFileName(currentItem.videoId)
-                            val finalExt = stream.extension.ifBlank { currentItem.format.extension }
-                            val target = File(dir, "$safeTitle [$safeId].$finalExt")
-                            val tmp = File(dir, "$safeTitle [$safeId].$finalExt.part")
+                            val plannedExt = stream.extension.ifBlank { currentItem.format.extension }
+                            val tmp = File(dir, "$safeTitle [$safeId].$plannedExt.part")
 
                             currentItem = currentItem.copy(
                                 status = SmartDownloadStatus.DOWNLOADING,
@@ -504,26 +536,43 @@ object SmartDownloadManager {
                             )
                             updateDownloadItem(appCtx, currentItem, partPath = tmp.absolutePath)
 
-                            val ok = downloadFileToDisk(
+                            val progressCb: (Int, Long, Long) -> Unit = { pct, read, total ->
+                                currentItem = currentItem.copy(
+                                    status = SmartDownloadStatus.DOWNLOADING,
+                                    progress = pct,
+                                    downloadedBytes = read,
+                                    totalBytes = if (total > 0L) total else 0L,
+                                    engineLabel = stream.engineLabel,
+                                    errorMessage = if (total <= 0L && read > 0L) "Downloading…" else ""
+                                )
+                                updateDownloadItem(appCtx, currentItem, partPath = tmp.absolutePath, persistDb = false)
+                            }
+
+                            var transfer = downloadFileToDisk(
                                 url = stream.directUrl,
                                 destFile = tmp,
                                 referer = stream.referer,
                                 userAgent = stream.userAgent,
                                 allowResume = true,
-                                onProgress = { pct, read, total ->
-                                    currentItem = currentItem.copy(
-                                        status = SmartDownloadStatus.DOWNLOADING,
-                                        progress = pct,
-                                        downloadedBytes = read,
-                                        totalBytes = total,
-                                        engineLabel = stream.engineLabel,
-                                        errorMessage = ""
-                                    )
-                                    updateDownloadItem(appCtx, currentItem, partPath = tmp.absolutePath, persistDb = false)
-                                }
+                                onProgress = progressCb
                             )
 
-                            if (ok && tmp.exists() && tmp.length() > 8_192L) {
+                            // If primary URL fails (e.g., IP-bound 403 or Worker timeout), immediately try alternate path
+                            if (!transfer.success && !stream.fallbackUrl.isNullOrBlank()) {
+                                if (tmp.exists() && tmp.length() < 8_192L) tmp.delete()
+                                transfer = downloadFileToDisk(
+                                    url = stream.fallbackUrl,
+                                    destFile = tmp,
+                                    referer = stream.referer,
+                                    userAgent = stream.userAgent,
+                                    allowResume = false,
+                                    onProgress = progressCb
+                                )
+                            }
+
+                            if (transfer.success && tmp.exists() && tmp.length() > 8_192L) {
+                                val finalExt = transfer.detectedExtension?.takeIf { it.isNotBlank() } ?: plannedExt
+                                val target = File(dir, "$safeTitle [$safeId].$finalExt")
                                 if (target.exists()) target.delete()
                                 tmp.renameTo(target)
                                 currentItem = currentItem.copy(
@@ -552,7 +601,7 @@ object SmartDownloadManager {
                             } else {
                                 // Only delete tiny corrupt payloads; keep larger .part files to resume if possible
                                 if (tmp.exists() && tmp.length() < 8_192L) tmp.delete()
-                                lastErr = "${stream.engineLabel}: stream transfer interrupted"
+                                lastErr = "${stream.engineLabel}: ${transfer.errorDetail.ifBlank { "stream transfer interrupted" }}"
                             }
                         }
                     }
@@ -599,6 +648,20 @@ object SmartDownloadManager {
         activeDownloadJobs[initialItem.id] = job
     }
 
+    private fun detectExtensionFromMime(contentType: String?): String? {
+        val ct = contentType?.lowercase()?.substringBefore(';')?.trim().orEmpty()
+        return when (ct) {
+            "audio/mpeg", "audio/mp3" -> "mp3"
+            "audio/mp4", "audio/x-m4a", "audio/aac" -> "m4a"
+            "audio/webm" -> "webm"
+            "audio/ogg", "audio/opus" -> "ogg"
+            "video/mp4" -> "mp4"
+            "video/webm" -> "webm"
+            "video/x-matroska" -> "mkv"
+            else -> null
+        }
+    }
+
     private fun downloadFileToDisk(
         url: String,
         destFile: File,
@@ -606,7 +669,7 @@ object SmartDownloadManager {
         userAgent: String? = null,
         allowResume: Boolean = false,
         onProgress: (percent: Int, readBytes: Long, totalBytes: Long) -> Unit
-    ): Boolean {
+    ): TransferOutcome {
         return try {
             val existingBytes = if (allowResume && destFile.exists() && destFile.length() > 0L) destFile.length() else 0L
             val reqBuilder = Request.Builder()
@@ -626,18 +689,19 @@ object SmartDownloadManager {
             }
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 if (resp.code == 416 && existingBytes > 8_192L) {
-                    return true
+                    return TransferOutcome(success = true)
                 }
                 if (!resp.isSuccessful) {
                     Log.w(TAG, "Download HTTP ${resp.code} for $url")
-                    return false
+                    return TransferOutcome(success = false, errorDetail = "HTTP ${resp.code}")
                 }
                 val contentType = resp.header("Content-Type")
                 if (!YouTubeMediaExtractor.isMediaContentType(contentType)) {
                     Log.w(TAG, "Rejecting non-media download response: $contentType")
-                    return false
+                    return TransferOutcome(success = false, errorDetail = "Invalid media type ($contentType)")
                 }
-                val body = resp.body ?: return false
+                val detectedExt = detectExtensionFromMime(contentType)
+                val body = resp.body ?: return TransferOutcome(success = false, errorDetail = "Empty response body")
                 val isAppending = existingBytes > 0L && resp.code == 206
                 val contentLen = body.contentLength()
                 val total = if (contentLen > 0L) {
@@ -671,16 +735,16 @@ object SmartDownloadManager {
                     if (prefix.startsWith("<!doctype") || prefix.startsWith("<html") || prefix.startsWith("{\"error\"")) {
                         Log.w(TAG, "Rejecting error payload saved as media file")
                         destFile.delete()
-                        return false
+                        return TransferOutcome(success = false, errorDetail = "Source returned an error page")
                     }
                 }
-                true
+                TransferOutcome(success = true, detectedExtension = detectedExt)
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             Log.w(TAG, "Stream write failed: ${e.message}")
-            false
+            TransferOutcome(success = false, errorDetail = e.message?.take(60) ?: "Connection reset")
         }
     }
 

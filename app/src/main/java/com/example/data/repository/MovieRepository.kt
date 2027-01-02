@@ -317,6 +317,19 @@ class MovieRepository(
                 cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
             }
         } else {
+            val workerTrending = if (page == 1 && !forceNetwork) {
+                try {
+                    com.example.data.network.DmxWorkerApiClient.fetchTrending(limit = pageSize)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            } else emptyList()
+            if (workerTrending.isNotEmpty()) {
+                memoryTrendingCache[providerKey] = workerTrending
+                saveMoviesToDisk("trending_${providerKey}", workerTrending)
+                return@withContext workerTrending
+            }
+
             val bypassHeader = if (forceNetwork) "true" else null
             val movieBoxItems = try {
                 val response = retryWithBackoff { api.getTrending(page, pageSize, bypassHeader) }
@@ -1030,10 +1043,14 @@ class MovieRepository(
                     detailCache[subjectId] = response.data
                     response.data
                 } else {
-                    null
+                    com.example.data.network.DmxWorkerApiClient.fetchMovieDetail(subjectId)?.also {
+                        detailCache[subjectId] = it
+                    }
                 }
-            } catch (e: Exception) {
-                null
+            } catch (_: Exception) {
+                com.example.data.network.DmxWorkerApiClient.fetchMovieDetail(subjectId)?.also {
+                    detailCache[subjectId] = it
+                }
             }
         }
     }
@@ -1319,7 +1336,25 @@ class MovieRepository(
                 emptyList()
             }
         } else {
-            // IMDb-first discovery on page 1; MovieBox/provider fallback if IMDb returns empty or paginating
+            // Try DMXplay Cloudflare Worker (/api/search) first for fast cached normalized results
+            val workerSearch = try {
+                com.example.data.network.DmxWorkerApiClient.search(
+                    query = cleanQuery,
+                    page = page,
+                    limit = 24
+                )
+            } catch (_: Exception) {
+                null
+            }
+            if (workerSearch != null && workerSearch.items.isNotEmpty()) {
+                workerSearch.items.forEach { item ->
+                    if (isImdbSubject(item.id)) imdbOriginalsMap[item.id] = item
+                    detailCache.putIfAbsent(item.id, item)
+                }
+                return@withContext workerSearch.items
+            }
+
+            // IMDb-first discovery on page 1; MovieBox/provider fallback if Worker or IMDb returns empty
             if (page <= 1) {
                 val imdbItems = try {
                     com.example.data.network.ImdbSearchClient.searchTitles(cleanQuery)

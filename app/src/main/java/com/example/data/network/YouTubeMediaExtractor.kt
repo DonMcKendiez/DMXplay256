@@ -7,7 +7,11 @@ import com.example.BuildConfig
 import com.example.data.preferences.PreferencesManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -51,7 +55,8 @@ data class YouTubeSearchResult(
     val durationText: String = "",
     val viewCountText: String = "",
     val thumbnailUrl: String = "",
-    val url: String = "https://www.youtube.com/watch?v=$videoId"
+    val url: String = "https://www.youtube.com/watch?v=$videoId",
+    val isShort: Boolean = false
 )
 
 data class ResolvedMediaStream(
@@ -61,7 +66,8 @@ data class ResolvedMediaStream(
     val extension: String = "mp3",
     val mimeType: String = "audio/mpeg",
     val referer: String? = null,
-    val userAgent: String? = null
+    val userAgent: String? = null,
+    val fallbackUrl: String? = null
 )
 
 sealed interface MediaResolveResult {
@@ -109,9 +115,9 @@ object YouTubeMediaExtractor {
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(AppDohDns)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(28, TimeUnit.SECONDS)
-            .callTimeout(32, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
@@ -171,9 +177,9 @@ object YouTubeMediaExtractor {
         "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
     /**
-     * Resolves a direct downloadable audio/video stream URL completely in the background.
-     * Passing increasing [attemptIndex] values rotates the starting engine & InnerTube
-     * client profile so automatic retries genuinely try fresh paths on every attempt.
+     * Races direct device InnerTube extraction concurrently against the Cloudflare Worker
+     * (and any configured Cobalt/yt-dlp server), returning the fastest valid media URL
+     * and canceling all losing calls immediately.
      */
     suspend fun resolveMediaStream(
         context: Context,
@@ -191,50 +197,81 @@ object YouTubeMediaExtractor {
             else -> "https://www.youtube.com/watch?v=${videoOrUrl.trim()}"
         }
 
-        val errors = mutableListOf<String>()
+        val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
 
-        // Build ordered engine waterfall with built-in Cobalt v10 Edge API as default primary
-        val steps = mutableListOf<Pair<String, () -> Result<ResolvedMediaStream>>>()
-        if (cobaltUrl.isNotBlank()) {
-            steps += "Cobalt" to { tryCobalt(cobaltUrl, targetUrl, format) }
+        suspend fun raceTasks(
+            tasks: List<Pair<String, suspend () -> Result<ResolvedMediaStream>>>,
+            timeoutMs: Long
+        ): ResolvedMediaStream? {
+            if (tasks.isEmpty()) return null
+            val channel = Channel<Pair<String, Result<ResolvedMediaStream>>>(capacity = tasks.size)
+            var winner: ResolvedMediaStream? = null
+            try {
+                withTimeoutOrNull(timeoutMs) {
+                    coroutineScope {
+                        val jobs = tasks.map { (label, runner) ->
+                            launch {
+                                val res = try {
+                                    runner()
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (e: Exception) {
+                                    Result.failure(e)
+                                }
+                                channel.trySend(label to res)
+                            }
+                        }
+                        for (i in tasks.indices) {
+                            val (label, res) = channel.receive()
+                            if (res.isSuccess) {
+                                winner = res.getOrThrow()
+                                jobs.forEach { it.cancel() }
+                                break
+                            }
+                            val errMsg = res.exceptionOrNull()?.message.orEmpty().take(80)
+                            if (errMsg.isNotBlank()) {
+                                errors += "$label: $errMsg"
+                                Log.w(TAG, "$label race failed (attempt=${attemptIndex + 1}): $errMsg")
+                            }
+                        }
+                    }
+                }
+            } finally {
+                channel.close()
+            }
+            return winner
         }
-        // Built-in DMXplay Cloudflare Worker official imputnet/cobalt v10-spec API (default engine)
-        steps += "Cobalt Edge" to { tryWorkerResolver(targetUrl, videoId, format) }
-        if (ytdlpUrl.isNotBlank()) {
-            steps += "yt-dlp" to { tryYtdlp(ytdlpUrl, targetUrl, format) }
-        }
+
+        // Phase 1: Race direct device InnerTube profiles + Worker + optional custom servers concurrently
+        val primaryRace = mutableListOf<Pair<String, suspend () -> Result<ResolvedMediaStream>>>()
         if (videoId != null) {
-            // Built-in direct InnerTube multi-client extractor (no API key needed)
-            steps += "Direct" to { tryInnerTubeProgressive(videoId, format, clientOffset = attemptIndex) }
-            // Public Piped API fallback pool
-            steps += "Piped" to { tryPipedInstances(videoId, format, instanceOffset = attemptIndex) }
-            // Public Invidious API fallback pool
-            steps += "Invidious" to { tryInvidiousInstances(videoId, format, instanceOffset = attemptIndex) }
+            primaryRace += "Direct" to { tryInnerTubeRace(videoId, format, clientOffset = attemptIndex) }
+        }
+        primaryRace += "Worker" to { tryWorkerResolver(targetUrl, videoId, format) }
+        if (cobaltUrl.isNotBlank()) {
+            primaryRace += "Cobalt" to { tryCobalt(cobaltUrl, targetUrl, format) }
+        }
+        if (ytdlpUrl.isNotBlank()) {
+            primaryRace += "yt-dlp" to { tryYtdlp(ytdlpUrl, targetUrl, format) }
         }
 
-        val startOffset = if (steps.isNotEmpty() && attemptIndex > 0) attemptIndex % steps.size else 0
-        val rotatedSteps = steps.drop(startOffset) + steps.take(startOffset)
+        raceTasks(primaryRace, timeoutMs = 8_500L)?.let { winner ->
+            return@withContext MediaResolveResult.Success(winner)
+        }
 
-        for ((label, runner) in rotatedSteps) {
-            val res = try {
-                runner()
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-            if (res.isSuccess) {
-                return@withContext MediaResolveResult.Success(res.getOrThrow())
-            }
-            val errMsg = res.exceptionOrNull()?.message.orEmpty().take(90)
-            if (errMsg.isNotBlank()) {
-                errors += "$label: $errMsg"
-                Log.w(TAG, "$label extractor failed (attempt=${attemptIndex + 1}): $errMsg")
+        // Phase 2: Fast parallel fallback across Piped & Invidious pools only if Phase 1 failed
+        if (videoId != null) {
+            val fallbackRace = listOf<Pair<String, suspend () -> Result<ResolvedMediaStream>>>(
+                "Piped" to { tryPipedInstances(videoId, format, instanceOffset = attemptIndex) },
+                "Invidious" to { tryInvidiousInstances(videoId, format, instanceOffset = attemptIndex) }
+            )
+            raceTasks(fallbackRace, timeoutMs = 6_500L)?.let { winner ->
+                return@withContext MediaResolveResult.Success(winner)
             }
         }
 
         val summary = errors.take(2).joinToString(" | ")
-            .ifBlank { "All built-in download engines are temporarily busy." }
+            .ifBlank { "All stream engines timed out. Check your connection and retry." }
         MediaResolveResult.Failed(summary)
     }
 
@@ -243,7 +280,11 @@ object YouTubeMediaExtractor {
         videoId: String?,
         format: DownloadFormatKind
     ): Result<ResolvedMediaStream> {
-        val shortClient = client.newBuilder().callTimeout(18, TimeUnit.SECONDS).build()
+        val shortClient = client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .build()
         val payload = JSONObject().apply {
             put("url", targetUrl)
             if (!videoId.isNullOrBlank()) put("videoId", videoId)
@@ -254,71 +295,69 @@ object YouTubeMediaExtractor {
             put("filenameStyle", "pretty")
             put("youtubeVideoCodec", "h264")
         }
-        val endpoints = listOf("$DEFAULT_WORKER_URL/api/cobalt", "$DEFAULT_WORKER_URL/api/yt/resolve")
+        val req = Request.Builder()
+            .url("$DEFAULT_WORKER_URL/api/cobalt")
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "DMXplay/4.9 (Android; Cobalt-v10)")
+            .post(payload.toString().toRequestBody(JSON_TYPE))
+            .build()
         var lastErr = "No stream URL"
-        for (endpoint in endpoints) {
-            val req = Request.Builder()
-                .url(endpoint)
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .header("User-Agent", "DMXplay/4.9 (Android; Cobalt-v10)")
-                .post(payload.toString().toRequestBody(JSON_TYPE))
-                .build()
-            val outcome = runCatching {
-                shortClient.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        lastErr = "HTTP ${resp.code}"
-                        return@use null
-                    }
-                    val json = JSONObject(raw)
-                    val status = json.optString("status", "")
-                    if (status == "tunnel" || status == "redirect" || status == "stream" || json.optBoolean("ok", false)) {
-                        // Prefer directUrl for Android OkHttp speed when present, else tunnel url
-                        val rawUrl = json.optString("directUrl", "")
-                            .ifBlank { json.optString("url", "") }
-                            .ifBlank { json.optString("tunnelUrl", "") }
-                        val finalUrl = if (rawUrl.startsWith("/")) "$DEFAULT_WORKER_URL$rawUrl" else rawUrl
-                        if (finalUrl.startsWith("http")) {
-                            val ext = json.optString("extension", format.extension).ifBlank { format.extension }
-                            val mime = json.optString(
-                                "mimeType",
-                                if (format.isAudio) (if (ext == "m4a") "audio/mp4" else "audio/mpeg") else "video/mp4"
-                            )
-                            val title = json.optString("title", "")
-                                .ifBlank { json.optString("filename", "").substringBeforeLast('.') }
-                            return@use ResolvedMediaStream(
-                                directUrl = finalUrl,
-                                engineLabel = json.optString("engine", "Cobalt Edge").ifBlank { "Cobalt Edge" },
-                                fileName = title,
-                                extension = ext,
-                                mimeType = mime,
-                                userAgent = json.optString("userAgent").takeIf { it.isNotBlank() }
-                            )
-                        }
-                    } else if (status == "picker") {
-                        val pickerArr = json.optJSONArray("picker")
-                        val firstUrl = pickerArr?.optJSONObject(0)?.optString("url", "").orEmpty()
-                        if (firstUrl.startsWith("http")) {
-                            return@use ResolvedMediaStream(
-                                directUrl = firstUrl,
-                                engineLabel = "Cobalt Edge",
-                                fileName = json.optString("filename", "").substringBeforeLast('.'),
-                                extension = format.extension,
-                                mimeType = if (format.isAudio) "audio/mpeg" else "video/mp4"
-                            )
-                        }
-                    }
-                    lastErr = parseErrorDetail(raw).ifBlank { "No stream URL" }
-                    null
+        val outcome = runCatching {
+            shortClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    lastErr = "HTTP ${resp.code}"
+                    return@use null
                 }
-            }.getOrElse { e ->
-                lastErr = e.message.orEmpty().ifBlank { "Network error" }
+                val json = JSONObject(raw)
+                val status = json.optString("status", "")
+                if (status == "tunnel" || status == "redirect" || status == "stream" || json.optBoolean("ok", false)) {
+                    val rawDirect = json.optString("directUrl", "")
+                    val rawTunnel = json.optString("tunnelUrl", "").ifBlank { json.optString("url", "") }
+                    val directAbs = if (rawDirect.startsWith("/")) "$DEFAULT_WORKER_URL$rawDirect" else rawDirect
+                    val tunnelAbs = if (rawTunnel.startsWith("/")) "$DEFAULT_WORKER_URL$rawTunnel" else rawTunnel
+                    val finalUrl = tunnelAbs.ifBlank { directAbs }
+                    val altUrl = directAbs.takeIf { it.startsWith("http") && it != finalUrl }
+                    if (finalUrl.startsWith("http")) {
+                        val ext = json.optString("extension", format.extension).ifBlank { format.extension }
+                        val mime = json.optString(
+                            "mimeType",
+                            if (format.isAudio) (if (ext == "m4a") "audio/mp4" else "audio/mpeg") else "video/mp4"
+                        )
+                        val title = json.optString("title", "")
+                            .ifBlank { json.optString("filename", "").substringBeforeLast('.') }
+                        return@use ResolvedMediaStream(
+                            directUrl = finalUrl,
+                            engineLabel = json.optString("engine", "Cobalt Edge").ifBlank { "Cobalt Edge" },
+                            fileName = title,
+                            extension = ext,
+                            mimeType = mime,
+                            userAgent = json.optString("userAgent").takeIf { it.isNotBlank() },
+                            fallbackUrl = altUrl
+                        )
+                    }
+                } else if (status == "picker") {
+                    val pickerArr = json.optJSONArray("picker")
+                    val firstUrl = pickerArr?.optJSONObject(0)?.optString("url", "").orEmpty()
+                    if (firstUrl.startsWith("http")) {
+                        return@use ResolvedMediaStream(
+                            directUrl = firstUrl,
+                            engineLabel = "Cobalt Edge",
+                            fileName = json.optString("filename", "").substringBeforeLast('.'),
+                            extension = format.extension,
+                            mimeType = if (format.isAudio) "audio/mpeg" else "video/mp4"
+                        )
+                    }
+                }
+                lastErr = parseErrorDetail(raw).ifBlank { "No stream URL" }
                 null
             }
-            if (outcome != null) return Result.success(outcome)
+        }.getOrElse { e ->
+            lastErr = e.message.orEmpty().ifBlank { "Worker timeout" }
+            null
         }
-        return Result.failure(IllegalStateException(lastErr))
+        return if (outcome != null) Result.success(outcome) else Result.failure(IllegalStateException(lastErr))
     }
 
     private data class InnerTubeClientProfile(
@@ -331,7 +370,7 @@ object YouTubeMediaExtractor {
         val osVersion: String? = null
     )
 
-    private fun tryInnerTubeProgressive(
+    private suspend fun tryInnerTubeRace(
         videoId: String,
         format: DownloadFormatKind,
         clientOffset: Int = 0
@@ -363,117 +402,138 @@ object YouTubeMediaExtractor {
                 osVersion = "14"
             ),
             InnerTubeClientProfile(
-                name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-                version = "2.0",
-                userAgent = DESKTOP_UA
-            ),
-            InnerTubeClientProfile(
                 name = "MWEB",
                 version = "2.20260205.04.01",
                 userAgent = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
             ),
             InnerTubeClientProfile(
-                name = "WEB_CREATOR",
-                version = "2.20260205.04.01",
+                name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+                version = "2.0",
                 userAgent = DESKTOP_UA
             )
         )
         val rot = if (clientOffset > 0) clientOffset % baseClients.size else 0
         val clients = baseClients.drop(rot) + baseClients.take(rot)
         val targetH = format.videoQuality.toIntOrNull() ?: 720
-        val shortClient = client.newBuilder().callTimeout(14, TimeUnit.SECONDS).build()
+        val shortClient = client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(5500, TimeUnit.MILLISECONDS)
+            .build()
 
-        for (prof in clients) {
-            try {
-                val clientObj = JSONObject()
-                    .put("clientName", prof.name)
-                    .put("clientVersion", prof.version)
-                    .put("hl", "en")
-                    .put("gl", "US")
-                prof.deviceMake?.let { clientObj.put("deviceMake", it) }
-                prof.deviceModel?.let { clientObj.put("deviceModel", it) }
-                prof.osName?.let { clientObj.put("osName", it) }
-                prof.osVersion?.let { clientObj.put("osVersion", it) }
-
-                val ctx = JSONObject().put("client", clientObj)
-                if (prof.name == "TVHTML5_SIMPLY_EMBEDDED_PLAYER") {
-                    ctx.put("thirdParty", JSONObject().put("embedUrl", "https://www.youtube.com/"))
-                }
-                val payload = JSONObject()
-                    .put("context", ctx)
-                    .put("videoId", videoId)
-                    .put("contentCheckOk", true)
-                    .put("racyCheckOk", true)
-                val req = Request.Builder()
-                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                    .header("User-Agent", prof.userAgent)
-                    .header("Content-Type", "application/json")
-                    .header("X-YouTube-Client-Version", prof.version)
-                    .post(payload.toString().toRequestBody(JSON_TYPE))
-                    .build()
-                shortClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val root = JSONObject(resp.body?.string().orEmpty())
-                    val streamingData = root.optJSONObject("streamingData") ?: return@use
-                    val title = root.optJSONObject("videoDetails")?.optString("title", "").orEmpty()
-                    val pool = JSONArray()
-                    streamingData.optJSONArray("formats")?.let { arr ->
-                        for (i in 0 until arr.length()) pool.put(arr.get(i))
-                    }
-                    if (format.isAudio) {
-                        streamingData.optJSONArray("adaptiveFormats")?.let { arr ->
-                            for (i in 0 until arr.length()) pool.put(arr.get(i))
-                        }
-                    }
-                    var bestUrl: String? = null
-                    var bestMime = if (format.isAudio) "audio/mp4" else "video/mp4"
-                    var bestExt = if (format.isAudio) "m4a" else "mp4"
-                    var bestScore = -1
-                    for (i in 0 until pool.length()) {
-                        val f = pool.optJSONObject(i) ?: continue
-                        val direct = f.optString("url", "").takeIf { it.startsWith("http") } ?: continue
-                        val mime = f.optString("mimeType", "").lowercase()
-                        val height = f.optInt("height", 0)
-                        val bitrate = f.optInt("bitrate", 0)
-                        if (format.isAudio) {
-                            if (mime.startsWith("audio/")) {
-                                val score = (if (mime.contains("mp4")) 500_000 else 0) + bitrate
-                                if (score > bestScore) {
-                                    bestScore = score
-                                    bestUrl = direct
-                                    bestMime = mime.substringBefore(';')
-                                    bestExt = if (mime.contains("webm")) "webm" else "m4a"
+        val channel = Channel<ResolvedMediaStream?>(capacity = clients.size)
+        var winner: ResolvedMediaStream? = null
+        try {
+            withTimeoutOrNull(6_000L) {
+                coroutineScope {
+                    val jobs = clients.take(4).map { prof ->
+                        launch {
+                            val res = try {
+                                val clientObj = JSONObject()
+                                    .put("clientName", prof.name)
+                                    .put("clientVersion", prof.version)
+                                    .put("hl", "en")
+                                    .put("gl", "US")
+                                prof.deviceMake?.let { clientObj.put("deviceMake", it) }
+                                prof.deviceModel?.let { clientObj.put("deviceModel", it) }
+                                prof.osName?.let { clientObj.put("osName", it) }
+                                prof.osVersion?.let { clientObj.put("osVersion", it) }
+                                val ctx = JSONObject().put("client", clientObj)
+                                if (prof.name == "TVHTML5_SIMPLY_EMBEDDED_PLAYER") {
+                                    ctx.put("thirdParty", JSONObject().put("embedUrl", "https://www.youtube.com/"))
                                 }
+                                val payload = JSONObject()
+                                    .put("context", ctx)
+                                    .put("videoId", videoId)
+                                    .put("contentCheckOk", true)
+                                    .put("racyCheckOk", true)
+                                val req = Request.Builder()
+                                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                                    .header("User-Agent", prof.userAgent)
+                                    .header("Content-Type", "application/json")
+                                    .header("X-YouTube-Client-Version", prof.version)
+                                    .post(payload.toString().toRequestBody(JSON_TYPE))
+                                    .build()
+                                shortClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) return@use null
+                                    val root = JSONObject(resp.body?.string().orEmpty())
+                                    val streamingData = root.optJSONObject("streamingData") ?: return@use null
+                                    val title = root.optJSONObject("videoDetails")?.optString("title", "").orEmpty()
+                                    val pool = JSONArray()
+                                    streamingData.optJSONArray("formats")?.let { arr ->
+                                        for (i in 0 until arr.length()) pool.put(arr.get(i))
+                                    }
+                                    if (format.isAudio) {
+                                        streamingData.optJSONArray("adaptiveFormats")?.let { arr ->
+                                            for (i in 0 until arr.length()) pool.put(arr.get(i))
+                                        }
+                                    }
+                                    var bestUrl: String? = null
+                                    var bestMime = if (format.isAudio) "audio/mp4" else "video/mp4"
+                                    var bestExt = if (format.isAudio) "m4a" else "mp4"
+                                    var bestScore = -1
+                                    for (i in 0 until pool.length()) {
+                                        val f = pool.optJSONObject(i) ?: continue
+                                        val direct = f.optString("url", "").takeIf { it.startsWith("http") } ?: continue
+                                        val mime = f.optString("mimeType", "").lowercase()
+                                        val height = f.optInt("height", 0)
+                                        val bitrate = f.optInt("bitrate", 0)
+                                        if (format.isAudio) {
+                                            if (mime.startsWith("audio/")) {
+                                                val score = (if (mime.contains("mp4")) 500_000 else 0) + bitrate
+                                                if (score > bestScore) {
+                                                    bestScore = score
+                                                    bestUrl = direct
+                                                    bestMime = mime.substringBefore(';')
+                                                    bestExt = if (mime.contains("webm")) "webm" else "m4a"
+                                                }
+                                            }
+                                        } else if (mime.startsWith("video/mp4") && (f.has("audioQuality") || f.optString("mimeType", "").contains("mp4a"))) {
+                                            val fit = if (height in 1..targetH) height * 1000 else (10_000 - kotlin.math.abs(height - targetH))
+                                            if (fit > bestScore) {
+                                                bestScore = fit
+                                                bestUrl = direct
+                                                bestMime = "video/mp4"
+                                                bestExt = "mp4"
+                                            }
+                                        }
+                                    }
+                                    bestUrl?.let { url ->
+                                        val tunnelFallback = "$DEFAULT_WORKER_URL/api/yt/tunnel?url=${URLEncoder.encode(url, "UTF-8")}&ua=${URLEncoder.encode(prof.userAgent, "UTF-8")}"
+                                        ResolvedMediaStream(
+                                            directUrl = url,
+                                            engineLabel = "Direct (${prof.name.lowercase()})",
+                                            fileName = title,
+                                            extension = bestExt,
+                                            mimeType = bestMime,
+                                            userAgent = prof.userAgent,
+                                            fallbackUrl = tunnelFallback
+                                        )
+                                    }
+                                }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                null
                             }
-                        } else if (mime.startsWith("video/mp4") && (f.has("audioQuality") || f.optString("mimeType", "").contains("mp4a"))) {
-                            val fit = if (height in 1..targetH) height * 1000 else (10_000 - kotlin.math.abs(height - targetH))
-                            if (fit > bestScore) {
-                                bestScore = fit
-                                bestUrl = direct
-                                bestMime = "video/mp4"
-                                bestExt = "mp4"
-                            }
+                            channel.trySend(res)
                         }
                     }
-                    // Also allow adaptive video-less fallback only when progressive is unavailable? No, stick to muxed mp4 for playable video.
-                    if (bestUrl != null) {
-                        return Result.success(
-                            ResolvedMediaStream(
-                                directUrl = bestUrl,
-                                engineLabel = "Direct (${prof.name.lowercase()})",
-                                fileName = title,
-                                extension = bestExt,
-                                mimeType = bestMime,
-                                userAgent = prof.userAgent
-                            )
-                        )
+                    repeat(clients.take(4).size) {
+                        val candidate = channel.receive()
+                        if (candidate != null) {
+                            winner = candidate
+                            jobs.forEach { it.cancel() }
+                            return@coroutineScope
+                        }
                     }
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {}
+            }
+        } finally {
+            channel.close()
         }
-        return Result.failure(IllegalStateException("No direct playable stream returned"))
+        return if (winner != null) Result.success(winner!!)
+        else Result.failure(IllegalStateException("No direct stream returned"))
     }
 
     private fun tryPipedInstances(
@@ -484,7 +544,11 @@ object YouTubeMediaExtractor {
         val rot = if (instanceOffset > 0) instanceOffset % PIPED_INSTANCES.size else 0
         val pool = PIPED_INSTANCES.drop(rot) + PIPED_INSTANCES.take(rot)
         val targetH = format.videoQuality.toIntOrNull() ?: 720
-        val shortClient = client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+        val shortClient = client.newBuilder()
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(4500, TimeUnit.MILLISECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
         var lastErr = "Piped unavailable"
         for (base in pool) {
             try {
@@ -614,9 +678,13 @@ object YouTubeMediaExtractor {
         val rot = if (instanceOffset > 0 && basePool.isNotEmpty()) instanceOffset % basePool.size else 0
         val pool = basePool.drop(rot) + basePool.take(rot)
         val targetH = format.videoQuality.toIntOrNull() ?: 720
-        val shortClient = client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+        val shortClient = client.newBuilder()
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(4500, TimeUnit.MILLISECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
         var lastErr = "Invidious unavailable"
-        for (base in pool.take(5)) {
+        for (base in pool.take(3)) {
             try {
                 val req = Request.Builder()
                     .url("$base/api/v1/videos/$videoId")
@@ -949,12 +1017,17 @@ object YouTubeMediaExtractor {
         )
         val routeQueue = (discovered + staticFallbacks).distinct()
 
+        val shortYtdlp = client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
+            .build()
         var lastErr = "No compatible yt-dlp response"
-        for ((method, path) in routeQueue) {
+        for ((method, path) in routeQueue.take(6)) {
             val label = "$method $path"
             val req = buildYtdlpRequest(baseUrl, method, path, targetUrl, encUrl, format, fmtParam, qualityParam)
             try {
-                client.newCall(req).execute().use { resp ->
+                shortYtdlp.newCall(req).execute().use { resp ->
                     val contentType = resp.header("Content-Type").orEmpty()
                     if (!resp.isSuccessful) {
                         val detail = if (resp.code == 422 || resp.code == 400) parseErrorDetail(resp.body?.string().orEmpty()) else ""
@@ -1057,13 +1130,33 @@ object YouTubeMediaExtractor {
         }
     }
 
-    suspend fun searchYouTubeVideos(query: String, limit: Int = 20): List<YouTubeSearchResult> =
+    suspend fun searchYouTubeShorts(query: String, limit: Int = 20): List<YouTubeSearchResult> =
+        searchYouTubeVideos(
+            query = if (query.contains("short", true)) query else "$query #shorts",
+            limit = limit,
+            searchType = "shorts"
+        ).map { it.copy(isShort = true, url = "https://www.youtube.com/shorts/${it.videoId}") }
+
+    suspend fun searchYouTubeVideos(
+        query: String,
+        limit: Int = 20,
+        searchType: String = "video"
+    ): List<YouTubeSearchResult> =
         withContext(Dispatchers.IO) {
             val clean = query.trim()
             if (clean.isBlank()) return@withContext emptyList()
+            val isShortsQuery = searchType.equals("short", true) || searchType.equals("shorts", true)
+
+            // 1. Primary: Cloudflare Worker normalized YouTube search proxy
+            tryWorkerSearch(clean, limit, searchType)?.takeIf { it.isNotEmpty() }?.let {
+                return@withContext it.distinctBy { item -> item.videoId }.take(limit)
+            }
+
+            // 2. Fallback: Refreshed multi-profile local InnerTube search
             val clients = listOf(
-                Triple("WEB", "2.20250301.00.00", DESKTOP_UA),
-                Triple("MWEB", "2.20250301.00.00", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                Triple("WEB", "2.20260205.04.01", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+                Triple("MWEB", "2.20260205.04.01", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"),
+                Triple("ANDROID", "19.29.37", "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip")
             )
             for ((clientName, clientVersion, ua) in clients) {
                 try {
@@ -1080,11 +1173,17 @@ object YouTubeMediaExtractor {
                             )
                         )
                         put("query", clean)
+                        when {
+                            isShortsQuery -> put("params", "EgIYAQ%3D%3D")
+                            searchType.equals("nollywood", true) -> put("params", "EgIYAg%3D%3D")
+                        }
                     }
                     val req = Request.Builder()
                         .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
                         .header("User-Agent", ua)
                         .header("Content-Type", "application/json")
+                        .header("Origin", "https://www.youtube.com")
+                        .header("Referer", "https://www.youtube.com/")
                         .post(payload.toString().toRequestBody(JSON_TYPE))
                         .build()
 
@@ -1092,7 +1191,7 @@ object YouTubeMediaExtractor {
                         if (!resp.isSuccessful) return@use
                         val root = JSONObject(resp.body?.string().orEmpty())
                         val out = mutableListOf<YouTubeSearchResult>()
-                        collectVideoRenderers(root, out, limit)
+                        collectVideoRenderers(root, out, limit, isShortsQuery)
                         if (out.isNotEmpty()) {
                             return@withContext out.distinctBy { it.videoId }.take(limit)
                         }
@@ -1103,10 +1202,180 @@ object YouTubeMediaExtractor {
                     Log.w(TAG, "InnerTube search ($clientName) failed: ${e.message}")
                 }
             }
+
+            // 3. Fallback: Piped public API search
+            tryPipedSearch(clean, limit, isShortsQuery)?.takeIf { it.isNotEmpty() }?.let {
+                return@withContext it.distinctBy { item -> item.videoId }.take(limit)
+            }
+
+            // 4. Fallback: Invidious public API search
+            tryInvidiousSearch(clean, limit, isShortsQuery)?.takeIf { it.isNotEmpty() }?.let {
+                return@withContext it.distinctBy { item -> item.videoId }.take(limit)
+            }
+
             emptyList()
         }
 
-    private fun collectVideoRenderers(node: Any?, out: MutableList<YouTubeSearchResult>, limit: Int) {
+    private fun tryWorkerSearch(query: String, limit: Int, searchType: String): List<YouTubeSearchResult>? {
+        return try {
+            val encQ = URLEncoder.encode(query, "UTF-8")
+            val encType = URLEncoder.encode(searchType, "UTF-8")
+            val shortClient = client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+            val req = Request.Builder()
+                .url("$DEFAULT_WORKER_URL/api/yt/search?q=$encQ&limit=$limit&type=$encType")
+                .header("Accept", "application/json")
+                .header("User-Agent", "DMXplay/4.9 (Android)")
+                .get()
+                .build()
+            shortClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return null
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val vid = obj.optString("videoId", "")
+                        val title = obj.optString("title", "")
+                        if (vid.isBlank() || title.isBlank()) continue
+                        add(
+                            YouTubeSearchResult(
+                                videoId = vid,
+                                title = title,
+                                channel = obj.optString("channel", "YouTube"),
+                                durationText = obj.optString("durationText", ""),
+                                viewCountText = obj.optString("viewCountText", ""),
+                                thumbnailUrl = obj.optString("thumbnailUrl", fallbackThumbnailUrl(vid))
+                                    .ifBlank { fallbackThumbnailUrl(vid) },
+                                url = obj.optString("url", "https://www.youtube.com/watch?v=$vid"),
+                                isShort = obj.optBoolean("isShort", false)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Worker YT search failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun tryPipedSearch(query: String, limit: Int, isShorts: Boolean): List<YouTubeSearchResult>? {
+        val encQ = URLEncoder.encode(query, "UTF-8")
+        val shortClient = client.newBuilder().callTimeout(9, TimeUnit.SECONDS).build()
+        for (base in PIPED_INSTANCES) {
+            try {
+                val req = Request.Builder()
+                    .url("$base/search?q=$encQ&filter=videos")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .get()
+                    .build()
+                shortClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use
+                    val out = buildList {
+                        for (i in 0 until items.length()) {
+                            if (size >= limit) break
+                            val obj = items.optJSONObject(i) ?: continue
+                            val urlPath = obj.optString("url", "")
+                            val vid = extractVideoId(urlPath) ?: continue
+                            val title = obj.optString("title", "")
+                            if (title.isBlank()) continue
+                            val durSec = obj.optLong("duration", 0L)
+                            val durText = if (durSec > 0) formatDurationSeconds(durSec) else ""
+                            add(
+                                YouTubeSearchResult(
+                                    videoId = vid,
+                                    title = title,
+                                    channel = obj.optString("uploaderName", "YouTube"),
+                                    durationText = durText,
+                                    viewCountText = formatCompactViews(obj.optLong("views", 0L)),
+                                    thumbnailUrl = obj.optString("thumbnail", fallbackThumbnailUrl(vid))
+                                        .ifBlank { fallbackThumbnailUrl(vid) },
+                                    url = if (isShorts) "https://www.youtube.com/shorts/$vid" else "https://www.youtube.com/watch?v=$vid",
+                                    isShort = isShorts || obj.optBoolean("isShort", false)
+                                )
+                            )
+                        }
+                    }
+                    if (out.isNotEmpty()) return out
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun tryInvidiousSearch(query: String, limit: Int, isShorts: Boolean): List<YouTubeSearchResult>? {
+        val encQ = URLEncoder.encode(query, "UTF-8")
+        val shortClient = client.newBuilder().callTimeout(9, TimeUnit.SECONDS).build()
+        for (base in getInvidiousPool().take(4)) {
+            try {
+                val req = Request.Builder()
+                    .url("$base/api/v1/search?q=$encQ&type=video")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "DMXplay/4.9 (Android)")
+                    .get()
+                    .build()
+                shortClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val arr = JSONArray(resp.body?.string().orEmpty())
+                    val out = buildList {
+                        for (i in 0 until arr.length()) {
+                            if (size >= limit) break
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val vid = obj.optString("videoId", "")
+                            val title = obj.optString("title", "")
+                            if (vid.isBlank() || title.isBlank()) continue
+                            val thumbs = obj.optJSONArray("videoThumbnails")
+                            val thumb = thumbs?.optJSONObject(0)?.optString("url", "")
+                                ?.takeIf { it.startsWith("http") } ?: fallbackThumbnailUrl(vid)
+                            val durSec = obj.optLong("lengthSeconds", 0L)
+                            add(
+                                YouTubeSearchResult(
+                                    videoId = vid,
+                                    title = title,
+                                    channel = obj.optString("author", "YouTube"),
+                                    durationText = if (durSec > 0) formatDurationSeconds(durSec) else "",
+                                    viewCountText = formatCompactViews(obj.optLong("viewCount", 0L)),
+                                    thumbnailUrl = thumb,
+                                    url = if (isShorts) "https://www.youtube.com/shorts/$vid" else "https://www.youtube.com/watch?v=$vid",
+                                    isShort = isShorts
+                                )
+                            )
+                        }
+                    }
+                    if (out.isNotEmpty()) return out
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun formatDurationSeconds(sec: Long): String {
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val s = sec % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+    }
+
+    private fun formatCompactViews(views: Long): String = when {
+        views >= 1_000_000L -> String.format("%.1fM views", views / 1_000_000.0)
+        views >= 1_000L -> String.format("%.0fK views", views / 1_000.0)
+        views > 0L -> "$views views"
+        else -> ""
+    }
+
+    private fun collectVideoRenderers(
+        node: Any?,
+        out: MutableList<YouTubeSearchResult>,
+        limit: Int,
+        defaultShort: Boolean = false
+    ) {
         if (out.size >= limit || node == null) return
         when (node) {
             is JSONObject -> {
@@ -1130,7 +1399,51 @@ object YouTubeMediaExtractor {
                                 channel = channel,
                                 durationText = duration,
                                 viewCountText = views,
-                                thumbnailUrl = thumb
+                                thumbnailUrl = thumb,
+                                isShort = defaultShort || title.contains("#short", true)
+                            )
+                        )
+                    }
+                }
+                val reel = node.optJSONObject("reelItemRenderer")
+                if (reel != null && out.size < limit) {
+                    val videoId = reel.optString("videoId", "")
+                    val title = readText(reel.optJSONObject("headline")).ifBlank { "Short Video" }
+                    if (videoId.isNotBlank()) {
+                        out.add(
+                            YouTubeSearchResult(
+                                videoId = videoId,
+                                title = title,
+                                channel = "YouTube Shorts",
+                                durationText = "Short",
+                                viewCountText = readText(reel.optJSONObject("viewCountText")),
+                                thumbnailUrl = fallbackThumbnailUrl(videoId),
+                                url = "https://www.youtube.com/shorts/$videoId",
+                                isShort = true
+                            )
+                        )
+                    }
+                }
+                val lockup = node.optJSONObject("shortsLockupViewModel")
+                if (lockup != null && out.size < limit) {
+                    val entityId = lockup.optString("entityId", "")
+                    val videoId = Regex("([a-zA-Z0-9_-]{11})$").find(entityId)?.groupValues?.getOrNull(1).orEmpty()
+                    if (videoId.isNotBlank()) {
+                        val meta = lockup.optJSONObject("overlayMetadata")
+                        val title = meta?.optJSONObject("primaryText")?.optString("content", "")
+                            ?.ifBlank { lockup.optString("accessibilityText", "Short Video") }
+                            ?.ifBlank { "Short Video" } ?: "Short Video"
+                        val views = meta?.optJSONObject("secondaryText")?.optString("content", "").orEmpty()
+                        out.add(
+                            YouTubeSearchResult(
+                                videoId = videoId,
+                                title = title,
+                                channel = "YouTube Shorts",
+                                durationText = "Short",
+                                viewCountText = views,
+                                thumbnailUrl = fallbackThumbnailUrl(videoId),
+                                url = "https://www.youtube.com/shorts/$videoId",
+                                isShort = true
                             )
                         )
                     }
@@ -1138,13 +1451,13 @@ object YouTubeMediaExtractor {
                 val keys = node.keys()
                 while (keys.hasNext() && out.size < limit) {
                     val k = keys.next()
-                    collectVideoRenderers(node.opt(k), out, limit)
+                    collectVideoRenderers(node.opt(k), out, limit, defaultShort)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
                     if (out.size >= limit) break
-                    collectVideoRenderers(node.opt(i), out, limit)
+                    collectVideoRenderers(node.opt(i), out, limit, defaultShort)
                 }
             }
         }
@@ -1163,8 +1476,10 @@ object YouTubeMediaExtractor {
     }
 
     fun isYouTubeUrl(text: String): Boolean {
-        val u = Uri.parse(text.trim())
+        val trimmed = text.trim()
+        val u = Uri.parse(trimmed)
         val host = u.host?.lowercase().orEmpty()
-        return host.contains("youtube.com") || host.contains("youtu.be")
+        return host.contains("youtube.com") || host.contains("youtu.be") ||
+            trimmed.contains("music.youtube.com", ignoreCase = true)
     }
 }

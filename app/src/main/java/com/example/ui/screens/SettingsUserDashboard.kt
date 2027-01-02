@@ -240,18 +240,8 @@ fun SettingsUserDashboardCard(
                     )
                 }
 
-                // YouTube-style Quick-Action Pill Row
+                // Email & Password Primary Quick-Action Row
                 if (firebaseUser == null) {
-                    GoogleSignInButton(
-                        label = "Continue with Google",
-                        onAuthSuccess = {
-                            authInlineError = null
-                            Toast.makeText(context, "Signed in with Google!", Toast.LENGTH_SHORT).show()
-                        },
-                        onAuthError = { msg ->
-                            authInlineError = msg
-                        }
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -284,9 +274,20 @@ fun SettingsUserDashboardCard(
                         ) {
                             Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Create", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                            Text("Create Account", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                         }
                     }
+                    GoogleSignInButton(
+                        label = "Or continue with Google",
+                        onAuthSuccess = {
+                            authInlineError = null
+                            Toast.makeText(context, "Signed in with Google!", Toast.LENGTH_SHORT).show()
+                        },
+                        onAuthError = { msg ->
+                            authInlineError = msg
+                        },
+                        modifier = Modifier.heightIn(max = 48.dp)
+                    )
                 } else {
                     androidx.compose.foundation.lazy.LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -523,10 +524,11 @@ fun SettingsUserDashboardCard(
                     onClick = onNavigateToHistory
                 )
             }
+            val dashboardLinkDownloads by com.example.downloads.SmartDownloadManager.downloads.collectAsState()
             DashboardStatTile(
                 icon = Icons.Filled.DownloadDone,
-                label = "Downloads",
-                count = downloadsCount + offlineMusic.size,
+                label = "Download",
+                count = downloadsCount + offlineMusic.size + dashboardLinkDownloads.size,
                 accent = AccentAmber,
                 modifier = Modifier.weight(1f),
                 onClick = onNavigateToDownloads

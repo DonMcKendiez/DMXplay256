@@ -24,9 +24,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -468,7 +467,7 @@ fun DownloadItemOptionsMenu(
             modifier = Modifier.size(32.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.MoreVert,
+                imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "Options",
                 tint = TextSecondary,
                 modifier = Modifier.size(iconSize)
@@ -487,7 +486,7 @@ fun DownloadItemOptionsMenu(
                 text = { Text("Save", color = Color.White, fontSize = 14.sp) },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Filled.Save,
+                        imageVector = Icons.Rounded.Save,
                         contentDescription = "Save",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
@@ -503,7 +502,7 @@ fun DownloadItemOptionsMenu(
                 text = { Text("Share", color = Color.White, fontSize = 14.sp) },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Filled.Share,
+                        imageVector = Icons.Rounded.Share,
                         contentDescription = "Share",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
@@ -519,7 +518,7 @@ fun DownloadItemOptionsMenu(
                 text = { Text("Delete", color = Color(0xFFEF4444), fontSize = 14.sp) },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Filled.Delete,
+                        imageVector = Icons.Rounded.Delete,
                         contentDescription = "Delete",
                         tint = Color(0xFFEF4444),
                         modifier = Modifier.size(18.dp)
@@ -666,16 +665,18 @@ fun toggleDownloadPauseResume(
 @Composable
 fun DownloadScreen(
     viewModel: MovieViewModel,
-    initialTab: Int = 0
+    onBack: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var activeDownloadTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
-    var hasPermission by remember { 
+    var hasPermission by remember {
         mutableStateOf(
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R || 
-            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) 
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R ||
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
     }
 
     val downloadedFiles = viewModel.downloadedFiles
@@ -684,13 +685,17 @@ fun DownloadScreen(
     }
     val audioTasks by com.example.downloads.AutoResumeDownloadManager.audioTasks.collectAsState()
     val offlineMusic by com.example.downloads.AutoResumeDownloadManager.offlineMusic.collectAsState()
+    val linkDownloads by com.example.downloads.SmartDownloadManager.downloads.collectAsState()
     val autoResumeNotice by com.example.downloads.AutoResumeDownloadManager.statusBanner.collectAsState()
     val isScanLoaded = viewModel.isDownloadScanLoaded
     val historyEntities by viewModel.historyList.collectAsState()
     val favoriteEntities by viewModel.favoritesList.collectAsState()
     var expandedShows by remember { mutableStateOf(setOf<String>()) }
     var playerPickerFile by remember { mutableStateOf<java.io.File?>(null) }
+    val activeFirstSeenMs = remember { mutableMapOf<Long, Long>() }
+
     LaunchedEffect(Unit) {
+        com.example.downloads.SmartDownloadManager.ensureInitialized(context)
         com.example.downloads.AutoResumeDownloadManager.refreshOfflineMusic(context)
     }
 
@@ -698,11 +703,15 @@ fun DownloadScreen(
         if (!hasPermission) {
             val activity = context as? android.app.Activity
             if (activity != null && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
-                androidx.core.app.ActivityCompat.requestPermissions(activity, arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 101)
+                androidx.core.app.ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE),
+                    101
+                )
             }
         }
-        
-        // Background polling loop on Dispatchers.IO - keeps UI 100% fluid with zero lag
+
+        // Background polling loop on Dispatchers.IO
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val manager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager
             while (isActive) {
@@ -710,9 +719,9 @@ fun DownloadScreen(
                 if (manager != null) {
                     try {
                         val query = android.app.DownloadManager.Query().setFilterByStatus(
-                            android.app.DownloadManager.STATUS_RUNNING or 
-                            android.app.DownloadManager.STATUS_PENDING or 
-                            android.app.DownloadManager.STATUS_PAUSED
+                            android.app.DownloadManager.STATUS_RUNNING or
+                                android.app.DownloadManager.STATUS_PENDING or
+                                android.app.DownloadManager.STATUS_PAUSED
                         )
                         manager.query(query)?.use { cursor ->
                             val idIdx = cursor.getColumnIndex(android.app.DownloadManager.COLUMN_ID)
@@ -734,7 +743,7 @@ fun DownloadScreen(
                                 currentActive.add(ActiveDownload(id, title, progress, bytesDownloaded, bytesTotal, status, reason, uri))
                             }
                         }
-                    } catch (e: Exception) { }
+                    } catch (_: Exception) {}
                 }
 
                 val candidateDirs = buildList {
@@ -759,7 +768,7 @@ fun DownloadScreen(
                             .toList()
                     }
                     .distinctBy { it.absolutePath }
-                    .sortedBy { it.name }
+                    .sortedByDescending { it.lastModified() }
 
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     val scannedNames = scanned.map { it.nameWithoutExtension }.toSet()
@@ -772,7 +781,9 @@ fun DownloadScreen(
                     }
                     val combined = (viewModel.inAppDownloads + filteredCurrent + pendingManual).distinctBy { it.id }
                     viewModel.activeDownloads = combined
-                    if (viewModel.downloadedFiles.size != scanned.size || viewModel.downloadedFiles.map { it.name } != scanned.map { it.name }) {
+                    if (viewModel.downloadedFiles.size != scanned.size ||
+                        viewModel.downloadedFiles.map { it.absolutePath } != scanned.map { it.absolutePath }
+                    ) {
                         viewModel.downloadedFiles = scanned
                     }
                     viewModel.isDownloadScanLoaded = true
@@ -780,6 +791,74 @@ fun DownloadScreen(
                 kotlinx.coroutines.delay(1000)
             }
         }
+    }
+
+    // Build ONE unified flat list sorted newest first with deduplication across link-downloader outputs
+    val unifiedItems = remember(activeDownloads, audioTasks, linkDownloads, downloadedFiles, offlineMusic) {
+        val now = System.currentTimeMillis()
+        val entries = mutableListOf<UnifiedDownloadEntry>()
+
+        // Track canonical paths of SmartDownloadManager items so completed files are never duplicated
+        val smartPaths = linkDownloads.mapNotNull { item ->
+            item.outputPath.takeIf { it.isNotBlank() }?.let { path ->
+                runCatching { java.io.File(path).canonicalPath }.getOrDefault(path)
+            }
+        }.toSet()
+
+        // 1. Link downloader items (queued, resolving, downloading, retrying, waiting, failed, completed)
+        linkDownloads.forEach { dl ->
+            entries.add(UnifiedDownloadEntry.LinkItem(dl))
+        }
+
+        // 2. Active / paused / failed offline video transfers
+        activeDownloads.forEach { active ->
+            val seenAt = activeFirstSeenMs.getOrPut(active.id) { now }
+            entries.add(UnifiedDownloadEntry.ActiveVideo(active, seenAt))
+        }
+
+        // 3. Active / paused / failed offline music queue tasks
+        audioTasks
+            .filter { it.status != com.example.data.local.DownloadTaskStatus.COMPLETED }
+            .forEach { task ->
+                entries.add(UnifiedDownloadEntry.AudioQueue(task))
+            }
+
+        // 4. Completed offline music tracks (deduplicated against link-downloader files)
+        offlineMusic.forEach { track ->
+            val rawPath = track.streamUrl?.removePrefix("file://").orEmpty()
+            val canonical = rawPath.takeIf { it.isNotBlank() }?.let {
+                runCatching { java.io.File(it).canonicalPath }.getOrDefault(it)
+            }
+            if (canonical == null || canonical !in smartPaths) {
+                val ts = rawPath.takeIf { it.isNotBlank() }?.let {
+                    runCatching { java.io.File(it).lastModified() }.getOrDefault(0L)
+                } ?: 0L
+                entries.add(UnifiedDownloadEntry.SavedMusic(track, rawPath, ts))
+            }
+        }
+
+        // 5. Completed local movie/series video files (deduplicated against link-downloader files)
+        val nonDuplicateVideos = downloadedFiles.filter { file ->
+            val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+            canonical !in smartPaths
+        }
+        val groupedVideos = nonDuplicateVideos.groupBy { file ->
+            val name = file.nameWithoutExtension
+            val match = Regex("(.*?)(_S\\d+E\\d+.*|$)").find(name)
+            match?.groupValues?.get(1)?.replace("_", " ")?.trim() ?: name
+        }
+        groupedVideos.forEach { (showName, files) ->
+            val newestTs = files.maxOfOrNull { it.lastModified() } ?: 0L
+            entries.add(UnifiedDownloadEntry.SavedVideoGroup(showName, files.sortedByDescending { it.lastModified() }, newestTs))
+        }
+
+        entries.sortedByDescending { it.sortTimestampMs }
+    }
+
+    val anyFilmDir = remember {
+        val base = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
+        val primary = java.io.File(base, "DMXplay")
+        if (primary.exists()) primary else java.io.File(base, "Genga World")
     }
 
     Box(
@@ -793,7 +872,7 @@ fun DownloadScreen(
                 .statusBarsPadding()
                 .displayCutoutPadding()
         ) {
-            // Unified Single Downloads Page Header + Tab Switcher
+            // Single clean page header strictly named "Download"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -801,99 +880,92 @@ fun DownloadScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("download_back_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = TextPrimary
+                        )
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Downloads",
+                        text = "Download",
                         color = TextPrimary,
                         fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.testTag("download_page_title")
                     )
                     Text(
-                        text = if (activeDownloadTab == 0) "Offline library · auto-resumes on reconnect" else "Paste link or search MP3 & MP4",
+                        text = if (unifiedItems.isEmpty()) "All offline & link downloads" else "${unifiedItems.size} items · newest first",
                         color = CyanAccent,
                         fontSize = 12.sp
                     )
                 }
-                if (activeDownloadTab == 0) {
-                    TextButton(
-                        onClick = {
-                            com.example.downloads.AutoResumeDownloadManager.resumePendingDownloads(context, "Manual resume")
-                        },
-                        modifier = Modifier.testTag("downloads_resume_all_btn")
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Resume All", tint = CyanAccent, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Resume", color = CyanAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    }
+                TextButton(
+                    onClick = {
+                        com.example.downloads.AutoResumeDownloadManager.resumePendingDownloads(context, "Manual resume")
+                        com.example.downloads.SmartDownloadManager.resumePendingYouTubeDownloads(context)
+                    },
+                    modifier = Modifier.testTag("downloads_resume_all_btn")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Resume All", tint = CyanAccent, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Resume", color = CyanAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 10.dp)
-                    .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(50))
-                    .border(1.dp, BorderGlow.copy(alpha = 0.35f), RoundedCornerShape(50))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf("Offline Library", "Link Downloader").forEachIndexed { idx, label ->
-                    val selected = activeDownloadTab == idx
-                    Surface(
-                        onClick = { activeDownloadTab = idx },
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) ElectricBlue else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag(if (idx == 0) "downloads_tab_library" else "downloads_tab_downloader")
+            if (!autoResumeNotice.isNullOrBlank()) {
+                Surface(
+                    color = ElectricBlue.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
-                            Text(
-                                text = label,
-                                color = if (selected) Color.White else TextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
+                        Icon(Icons.Rounded.Sync, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = autoResumeNotice ?: "",
+                            color = TextPrimary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { com.example.downloads.AutoResumeDownloadManager.clearStatusBanner() }
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = TextSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             }
 
-            if (activeDownloadTab == 1) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    YtDownloaderScreen(
-                        onOpenOfflineDownloads = { activeDownloadTab = 0 },
-                        onPlayOfflineVideo = { file -> viewModel.playingDownloadedFile = file },
-                        onPlayVideo = { ytItem ->
-                            val subject = MovieSubject(
-                                id = "yt_${ytItem.videoId}",
-                                name = ytItem.title,
-                                poster = ytItem.thumbnailUrl,
-                                backdrop = ytItem.thumbnailUrl,
-                                description = ytItem.channel,
-                                isTvShow = false,
-                                trailerUrl = ytItem.url
-                            )
-                            viewModel.openTrailerPlayer(subject, ytItem.url)
-                        },
-                        embedded = true
-                    )
-                }
-            } else if (!isScanLoaded && downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
+            if (!isScanLoaded && unifiedItems.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = CinematicRed, modifier = Modifier.size(36.dp))
                 }
-            } else if (downloadedFiles.isEmpty() && activeDownloads.isEmpty() && audioTasks.isEmpty() && offlineMusic.isEmpty()) {
+            } else if (unifiedItems.isEmpty()) {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = "Downloads",
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download",
                         tint = CyanAccent.copy(alpha = 0.7f),
                         modifier = Modifier.size(64.dp)
                     )
@@ -906,700 +978,158 @@ fun DownloadScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Movies, episodes & MP3 music saved for offline viewing appear here.",
+                        text = "Movies, episodes, music, and items from the Link Downloader tab all appear here together.",
                         color = TextSecondary,
                         fontSize = 13.5.sp,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Button(
-                        onClick = { activeDownloadTab = 1 },
-                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Filled.AddLink, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open Link Downloader", fontWeight = FontWeight.Bold)
-                    }
                 }
             } else {
-                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (!autoResumeNotice.isNullOrBlank()) {
-                    Surface(
-                        color = ElectricBlue.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.Sync, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = autoResumeNotice ?: "",
-                                color = TextPrimary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { com.example.downloads.AutoResumeDownloadManager.clearStatusBanner() }
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = TextSecondary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-                androidx.compose.foundation.lazy.LazyColumn(
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("unified_download_list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val activeAudioTasks = audioTasks.filter { it.status != com.example.data.local.DownloadTaskStatus.COMPLETED }
-                    if (activeAudioTasks.isNotEmpty()) {
-                        item {
-                            Text(
-                                "Offline Music Queue (Music/DMXplay)",
-                                color = CyanAccent,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
-                            )
-                        }
-                        items(activeAudioTasks, key = { it.taskId }) { task ->
-                            val pct = if (task.totalBytes > 0L) ((task.downloadedBytes * 100L) / task.totalBytes).toInt().coerceIn(0, 100) else 0
-                            val isPausedByUser = task.userPaused || task.status == com.example.data.local.DownloadTaskStatus.PAUSED_USER
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(com.example.ui.theme.ObsidianCard, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(22.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(task.title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        progress = { pct / 100f },
-                                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                                        color = CyanAccent,
-                                        trackColor = ObsidianDark
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    val stLabel = when (task.status) {
-                                        com.example.data.local.DownloadTaskStatus.WAITING_NETWORK -> "Waiting for network"
-                                        com.example.data.local.DownloadTaskStatus.PAUSED_USER -> "Paused by user"
-                                        com.example.data.local.DownloadTaskStatus.FAILED -> "Auto-retry on reconnect"
-                                        else -> "Downloading $pct%"
+                    items(unifiedItems, key = { it.uniqueKey }) { entry ->
+                        when (entry) {
+                            is UnifiedDownloadEntry.LinkItem -> {
+                                val dl = entry.item
+                                UnifiedLinkDownloadCard(
+                                    item = dl,
+                                    onRetry = { com.example.downloads.SmartDownloadManager.retryDownload(context, dl.id) },
+                                    onDelete = {
+                                        com.example.downloads.SmartDownloadManager.removeDownload(context, dl.id, deleteFile = true)
+                                        viewModel.scanDownloadedFiles()
+                                        com.example.downloads.AutoResumeDownloadManager.refreshOfflineMusic(context)
+                                    },
+                                    onOpen = {
+                                        val file = java.io.File(dl.outputPath)
+                                        if (!file.exists()) {
+                                            android.widget.Toast.makeText(context, "File not found on disk", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else if (dl.format.isAudio) {
+                                            val tr = com.example.data.model.MusicTrack(
+                                                id = dl.videoId,
+                                                source = com.example.data.model.MusicSource.YTMUSIC,
+                                                title = dl.title,
+                                                artist = dl.subtitle,
+                                                artworkUrl = dl.thumbnailUrl,
+                                                streamUrl = "file://${file.absolutePath}"
+                                            )
+                                            com.example.music.MusicPlayerController.playTrack(context, tr, listOf(tr), "Download")
+                                        } else {
+                                            com.example.ads.AdMobManager.showInterstitialIfReady(
+                                                context = context,
+                                                isPremium = com.example.data.preferences.PreferencesManager(context).isPremiumUnlocked(),
+                                                reason = "open_downloaded_video"
+                                            ) {
+                                                viewModel.playingDownloadedFile = file
+                                            }
+                                        }
+                                    },
+                                    onShare = {
+                                        shareLocalMediaFile(
+                                            context = context,
+                                            file = java.io.File(dl.outputPath),
+                                            mimeType = if (dl.format.isAudio) "audio/*" else "video/*",
+                                            title = dl.title
+                                        )
                                     }
-                                    Text(stLabel, color = if (isPausedByUser) Color(0xFFFBBF24) else TextSecondary, fontSize = 11.sp)
-                                }
-                                IconButton(
-                                    onClick = {
+                                )
+                            }
+                            is UnifiedDownloadEntry.ActiveVideo -> {
+                                val active = entry.active
+                                UnifiedActiveVideoCard(
+                                    active = active,
+                                    onRetry = { viewModel.retryInAppDownload(context, active) },
+                                    onTogglePauseResume = { isPaused ->
+                                        toggleDownloadPauseResume(context, viewModel, active, isPaused)
+                                    },
+                                    onCancel = { viewModel.cancelAnyDownload(context, active) }
+                                )
+                            }
+                            is UnifiedDownloadEntry.AudioQueue -> {
+                                val task = entry.task
+                                val isPausedByUser = task.userPaused || task.status == com.example.data.local.DownloadTaskStatus.PAUSED_USER
+                                UnifiedAudioQueueCard(
+                                    task = task,
+                                    onTogglePause = {
                                         if (isPausedByUser) {
                                             com.example.downloads.AutoResumeDownloadManager.resumeAudioByUser(context, task.taskId)
                                         } else {
                                             com.example.downloads.AutoResumeDownloadManager.pauseAudioByUser(context, task.taskId)
                                         }
+                                    },
+                                    onCancel = {
+                                        com.example.downloads.AutoResumeDownloadManager.deleteTask(context, task.taskId)
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPausedByUser) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                        contentDescription = if (isPausedByUser) "Resume audio" else "Pause audio",
-                                        tint = if (isPausedByUser) Color(0xFF10B981) else Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { com.example.downloads.AutoResumeDownloadManager.deleteTask(context, task.taskId) }
-                                ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Cancel audio", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                }
+                                )
                             }
-                        }
-                    }
-                    if (offlineMusic.isNotEmpty()) {
-                        item {
-                            Text(
-                                "Offline Music (${offlineMusic.size}) • Music/DMXplay",
-                                color = CyanAccent,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                            )
-                        }
-                        items(offlineMusic, key = { it.id }) { track ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(com.example.ui.theme.ObsidianCard)
-                                    .clickable {
-                                        com.example.music.MusicPlayerController.playTrack(context, track, offlineMusic)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Filled.OfflinePin, contentDescription = "Offline ready", tint = Color(0xFF10B981), modifier = Modifier.size(22.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(track.title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(track.artist, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play offline", tint = CyanAccent, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                    }
-                    if (activeDownloads.isNotEmpty()) {
-                        item {
-                            Text("Downloading...", color = CinematicRed, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
-                        }
-                        items(activeDownloads) { active ->
-                            val anyFilmDir = remember {
-                                val base = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-                                val primary = java.io.File(base, "DMXplay")
-                                if (primary.exists()) primary else java.io.File(base, "Genga World")
-                            }
-                            val safeActiveTitle = remember(active.title) { active.title.replace(Regex("[^a-zA-Z0-9.-]"), "_") }
-                            val safeShowPrefix = remember(active.title) {
-                                val match = Regex("(.*?)(_S\\d+E\\d+.*|$)").find(safeActiveTitle)
-                                match?.groupValues?.get(1)?.trim() ?: safeActiveTitle
-                            }
-                            val activePosterFile = remember(active.title) {
-                                val searchDirs = mutableListOf<java.io.File>()
-                                searchDirs.add(anyFilmDir)
-                                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { searchDirs.add(java.io.File(it, "DMXplay")) }
-                                searchDirs.add(java.io.File(context.filesDir, "DMXplay"))
-
-                                val extensions = listOf("jpg", "webp", "png", "jpeg")
-                                for (d in searchDirs.distinct()) {
-                                    for (ext in extensions) {
-                                        val tFile = java.io.File(d, "$safeActiveTitle.$ext")
-                                        if (tFile.exists() && tFile.length() > 0) return@remember tFile
-                                        val sFile = java.io.File(d, "$safeShowPrefix.$ext")
-                                        if (sFile.exists() && sFile.length() > 0) return@remember sFile
-                                    }
-                                }
-                                null
-                            }
-
-                            val posterModel: Any? = if (activePosterFile != null && activePosterFile.exists()) {
-                                activePosterFile
-                            } else if (active.posterUrl.isNotEmpty()) {
-                                active.posterUrl
-                            } else null
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(com.example.ui.theme.ObsidianCard, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (posterModel != null) {
-                                    AsyncImage(
-                                        model = coil.request.ImageRequest.Builder(LocalContext.current)
-                                            .data(posterModel)
-                                            .crossfade(100)
-                                            .build(),
-                                        contentDescription = "Poster",
-                                        modifier = Modifier.size(56.dp, 42.dp).clip(RoundedCornerShape(6.dp)),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(56.dp, 42.dp)
-                                            .background(ObsidianDark, RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Filled.Download, contentDescription = "Downloading", tint = CinematicRed, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = active.title,
-                                        color = TextPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    val isFailed = active.status == android.app.DownloadManager.STATUS_FAILED
-                                    val isPaused = active.status == android.app.DownloadManager.STATUS_PAUSED
-                                    LinearProgressIndicator(
-                                        progress = { if (active.progress > 0) active.progress / 100f else 0f },
-                                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                                        color = when {
-                                            isFailed -> Color(0xFFEF4444)
-                                            isPaused -> Color(0xFFFBBF24)
-                                            else -> CinematicRed
-                                        },
-                                        trackColor = ObsidianDark
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    val statusText = when (active.status) {
-                                        android.app.DownloadManager.STATUS_FAILED -> {
-                                            if (active.errorReason.isNotBlank()) "Failed · ${active.errorReason}"
-                                            else "Failed · Tap retry"
-                                        }
-                                        android.app.DownloadManager.STATUS_PAUSED -> {
-                                            if (active.reason == android.app.DownloadManager.PAUSED_WAITING_FOR_NETWORK ||
-                                                active.reason == android.app.DownloadManager.PAUSED_QUEUED_FOR_WIFI) {
-                                                "Waiting for network..."
-                                            } else {
-                                                "Paused"
-                                            }
-                                        }
-                                        android.app.DownloadManager.STATUS_PENDING -> "Pending..."
-                                        else -> {
-                                            val connSuffix = if (active.activeConnections > 1) " · ${active.activeConnections}x" else ""
-                                            "Downloading...$connSuffix"
+                            is UnifiedDownloadEntry.SavedMusic -> {
+                                UnifiedSavedMusicCard(
+                                    track = entry.track,
+                                    filePath = entry.filePath,
+                                    onPlay = {
+                                        com.example.music.MusicPlayerController.playTrack(context, entry.track, offlineMusic)
+                                    },
+                                    onDelete = {
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching { java.io.File(entry.filePath).delete() }
+                                            com.example.downloads.AutoResumeDownloadManager.refreshOfflineMusic(context)
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = if (isFailed) {
-                                                statusText
-                                            } else {
-                                                "${active.progress}% (${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.downloadedBytes)} / ${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(active.totalBytes)}) • $statusText"
-                                            },
-                                            color = when {
-                                                isFailed -> Color(0xFFF87171)
-                                                isPaused -> Color(0xFFFBBF24)
-                                                else -> TextSecondary
-                                            },
-                                            fontSize = 11.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                val isFailedBtn = active.status == android.app.DownloadManager.STATUS_FAILED
-                                val isPausedBtn = active.status == android.app.DownloadManager.STATUS_PAUSED
-
-                                if (isFailedBtn) {
-                                    IconButton(
-                                        onClick = { viewModel.retryInAppDownload(context, active) },
-                                        modifier = Modifier.testTag("download_retry_button_${active.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Refresh,
-                                            contentDescription = "Retry Download",
-                                            tint = CyanAccent,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = {
-                                            toggleDownloadPauseResume(context, viewModel, active, isPausedBtn)
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isPausedBtn) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                            contentDescription = if (isPausedBtn) "Resume" else "Pause",
-                                            tint = if (isPausedBtn) Color(0xFF10B981) else Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        viewModel.cancelAnyDownload(context, active)
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = if (isFailedBtn) "Remove Failed Download" else "Cancel Download",
-                                        tint = Color(0xFFEF4444),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                )
                             }
-                        }
-                    }
-                    if (downloadedFiles.isNotEmpty()) {
-                        item {
-                            Text("Completed", color = TextSecondary, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
-                        }
-                        val groupedFiles = downloadedFiles.groupBy { file ->
-                            val name = file.nameWithoutExtension
-                            val match = Regex("(.*?)(_S\\d+E\\d+.*|$)").find(name)
-                            match?.groupValues?.get(1)?.replace("_", " ")?.trim() ?: name
-                        }
-
-                        items(groupedFiles.keys.toList()) { showName ->
-                            val filesForShow = groupedFiles[showName] ?: emptyList()
-                            val isExpanded = expandedShows.contains(showName)
-                            val anyFilmDir = remember {
-                                val base = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-                                val primary = java.io.File(base, "DMXplay")
-                                if (primary.exists()) primary else java.io.File(base, "Genga World")
-                            }
-                            val safeShowPrefix = remember(showName) { showName.replace(Regex("[^a-zA-Z0-9.-]"), "_") }
-
-                            val posterFile = remember(showName, filesForShow) {
-                                val searchDirs = mutableListOf<java.io.File>()
-                                filesForShow.firstOrNull()?.parentFile?.let { searchDirs.add(it) }
-                                filesForShow.firstOrNull()?.parentFile?.parentFile?.let { searchDirs.add(it) }
-                                searchDirs.add(anyFilmDir)
-                                java.io.File(anyFilmDir, safeShowPrefix).let { if (it.exists()) searchDirs.add(it) }
-                                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { searchDirs.add(java.io.File(it, "DMXplay")) }
-                                searchDirs.add(java.io.File(context.filesDir, "DMXplay"))
-
-                                val extensions = listOf("jpg", "webp", "png", "jpeg")
-
-                                // 1. Try show-level poster across all candidate folders (including poster.jpg)
-                                for (d in searchDirs.distinct()) {
-                                    val posterJpg = java.io.File(d, "poster.jpg")
-                                    if (posterJpg.exists() && posterJpg.length() > 0) return@remember posterJpg
-                                    for (ext in extensions) {
-                                        val p = java.io.File(d, "$safeShowPrefix.$ext")
-                                        if (p.exists() && p.length() > 0) return@remember p
-                                    }
-                                }
-
-                                // 2. Try any image file inside the show folder or episode folder
-                                filesForShow.firstOrNull()?.parentFile?.parentFile?.let { showFolder ->
-                                    val anyShowImage = showFolder.listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() in extensions && it.length() > 0 }
-                                    if (anyShowImage != null) return@remember anyShowImage
-                                }
-                                filesForShow.firstOrNull()?.parentFile?.let { epFolder ->
-                                    val anyEpImage = epFolder.listFiles()?.firstOrNull { it.isFile && it.extension.lowercase() in extensions && it.length() > 0 }
-                                    if (anyEpImage != null) return@remember anyEpImage
-                                }
-
-                                // 3. Try episode-level posters for each episode in filesForShow
-                                for (f in filesForShow) {
-                                    val parent = f.parentFile
-                                    for (ext in extensions) {
-                                        if (parent != null) {
-                                            val p = java.io.File(parent, "${f.nameWithoutExtension}.$ext")
-                                            if (p.exists() && p.length() > 0) return@remember p
+                            is UnifiedDownloadEntry.SavedVideoGroup -> {
+                                val showName = entry.showName
+                                val safeShowPrefix = showName.replace(Regex("[^a-zA-Z0-9.-]"), "_")
+                                val isExpanded = expandedShows.contains(showName)
+                                UnifiedSavedVideoCard(
+                                    showName = showName,
+                                    filesForShow = entry.files,
+                                    isExpanded = isExpanded,
+                                    historyEntities = historyEntities,
+                                    favoriteEntities = favoriteEntities,
+                                    onToggleExpand = {
+                                        expandedShows = if (isExpanded) expandedShows - showName else expandedShows + showName
+                                    },
+                                    onPlayFile = { file -> playerPickerFile = file },
+                                    onDeleteFile = { file, cleanPosters ->
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            if (cleanPosters) {
+                                                val epPoster = java.io.File(anyFilmDir, "${file.nameWithoutExtension}.jpg")
+                                                if (epPoster.exists()) epPoster.delete()
+                                                val showPoster = java.io.File(anyFilmDir, "$safeShowPrefix.jpg")
+                                                if (showPoster.exists()) showPoster.delete()
+                                                anyFilmDir.listFiles()?.filter {
+                                                    it.extension.equals("jpg", ignoreCase = true) && it.nameWithoutExtension.startsWith(safeShowPrefix)
+                                                }?.forEach { it.delete() }
+                                                PosterDownloadTracker.markFailed(safeShowPrefix)
+                                            }
+                                            file.delete()
+                                            viewModel.scanDownloadedFiles()
                                         }
-                                        for (d in searchDirs.distinct()) {
-                                            val p = java.io.File(d, "${f.nameWithoutExtension}.$ext")
-                                            if (p.exists() && p.length() > 0) return@remember p
+                                    },
+                                    onDeleteAll = { filesToDelete, filmDir, prefix ->
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            filesToDelete.forEach { it.delete() }
+                                            val showPoster = java.io.File(filmDir, "$prefix.jpg")
+                                            if (showPoster.exists()) showPoster.delete()
+                                            filmDir.listFiles()?.filter {
+                                                it.extension.equals("jpg", ignoreCase = true) && it.nameWithoutExtension.startsWith(prefix)
+                                            }?.forEach { it.delete() }
+                                            PosterDownloadTracker.markFailed(prefix)
+                                            viewModel.scanDownloadedFiles()
                                         }
                                     }
-                                }
-                                null
-                            }
-
-                            val matchedPosterUrl = remember(showName, historyEntities, favoriteEntities) {
-                                val clean = showName.replace(Regex("[^a-zA-Z0-9]"), "").lowercase()
-                                val hist = historyEntities.firstOrNull { h ->
-                                    val hClean = h.name.replace(Regex("[^a-zA-Z0-9]"), "").lowercase()
-                                    hClean.isNotEmpty() && (hClean == clean || clean.contains(hClean) || hClean.contains(clean))
-                                }?.poster?.takeIf { it.isNotBlank() }
-                                val fav = favoriteEntities.firstOrNull { f ->
-                                    val fClean = f.name.replace(Regex("[^a-zA-Z0-9]"), "").lowercase()
-                                    fClean.isNotEmpty() && (fClean == clean || clean.contains(fClean) || fClean.contains(clean))
-                                }?.poster?.takeIf { it.isNotBlank() }
-                                if (hist != null || fav != null) return@remember hist ?: fav
-
-                                val stopWords = setOf("hindi", "english", "dub", "dubbed", "sub", "subbed", "season", "episode", "s1", "s2", "s3", "s4", "s5", "the", "in", "of", "a", "an", "and")
-                                val showWords = showName.lowercase().replace(Regex("[^a-z0-9]"), " ").split(Regex("\\s+")).filter { it.isNotBlank() && it !in stopWords }
-                                if (showWords.size >= 2) {
-                                    val histMatch = historyEntities.firstOrNull { h ->
-                                        val hWords = h.name.lowercase().replace(Regex("[^a-z0-9]"), " ").split(Regex("\\s+")).filter { it.isNotBlank() && it !in stopWords }
-                                        val common = showWords.intersect(hWords.toSet())
-                                        common.size >= 2 && (common.size.toFloat() / showWords.size.toFloat()) >= 0.5f
-                                    }?.poster?.takeIf { it.isNotBlank() }
-                                    if (histMatch != null) return@remember histMatch
-
-                                    val favMatch = favoriteEntities.firstOrNull { f ->
-                                        val fWords = f.name.lowercase().replace(Regex("[^a-z0-9]"), " ").split(Regex("\\s+")).filter { it.isNotBlank() && it !in stopWords }
-                                        val common = showWords.intersect(fWords.toSet())
-                                        common.size >= 2 && (common.size.toFloat() / showWords.size.toFloat()) >= 0.5f
-                                    }?.poster?.takeIf { it.isNotBlank() }
-                                    if (favMatch != null) return@remember favMatch
-                                }
-                                null
-                            }
-
-                            val videoFramePoster = produceState<android.graphics.Bitmap?>(initialValue = null, key1 = showName, key2 = posterFile) {
-                                if (posterFile != null) {
-                                    value = null
-                                    return@produceState
-                                }
-                                val firstVid = filesForShow.firstOrNull { it.extension.lowercase() in listOf("mp4", "mkv", "webm", "ts", "avi") && it.exists() }
-                                    ?: filesForShow.firstOrNull { it.exists() }
-                                if (firstVid != null) {
-                                    withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        try {
-                                            val r = android.media.MediaMetadataRetriever()
-                                            r.setDataSource(firstVid.absolutePath)
-                                            val durStr = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-                                            val durMs = durStr?.toLongOrNull() ?: 60000L
-                                            val timeUs = (durMs * 1000L * 0.15f).toLong().coerceAtLeast(1000000L)
-                                            val bmp = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-                                                r.getScaledFrameAtTime(timeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 360)
-                                            } else {
-                                                r.getFrameAtTime(timeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                            }
-                                            r.release()
-                                            if (bmp != null) {
-                                                val targetShowDir = firstVid.parentFile?.parentFile ?: firstVid.parentFile ?: java.io.File(anyFilmDir, safeShowPrefix)
-                                                if (!targetShowDir.exists()) targetShowDir.mkdirs()
-                                                try {
-                                                    val saveFile = java.io.File(targetShowDir, "poster.jpg")
-                                                    saveFile.outputStream().use { out ->
-                                                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
-                                                    }
-                                                } catch (_: Throwable) {}
-                                                value = bmp
-                                            }
-                                        } catch (_: Throwable) {}
-                                    }
-                                }
-                            }
-
-                            // Auto-download poster in background if we found a fallback URL so it becomes persistent offline!
-                            LaunchedEffect(matchedPosterUrl, posterFile) {
-                                if (posterFile == null && !matchedPosterUrl.isNullOrBlank()) {
-                                    val targetShowDir = filesForShow.firstOrNull()?.parentFile?.parentFile
-                                        ?: java.io.File(anyFilmDir, safeShowPrefix)
-                                    if (!targetShowDir.exists()) targetShowDir.mkdirs()
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        try {
-                                            val referer = when {
-                                                matchedPosterUrl.contains("tmdb.org", ignoreCase = true) -> "https://www.themoviedb.org/"
-                                                matchedPosterUrl.contains("media-amazon", ignoreCase = true) -> "https://www.imdb.com/"
-                                                else -> "https://moviebox.ph/"
-                                            }
-                                            val client = okhttp3.OkHttpClient.Builder()
-                                                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                                                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                                                .followRedirects(true)
-                                                .build()
-                                            val req = okhttp3.Request.Builder()
-                                                .url(matchedPosterUrl)
-                                                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-                                                .header("Referer", referer)
-                                                .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-                                                .build()
-                                            client.newCall(req).execute().use { resp ->
-                                                if (resp.isSuccessful) {
-                                                    val bytes = resp.body?.bytes()
-                                                    if (bytes != null && bytes.isNotEmpty()) {
-                                                        val showPoster = java.io.File(targetShowDir, "poster.jpg")
-                                                        if (!showPoster.exists()) showPoster.writeBytes(bytes)
-                                                    }
-                                                }
-                                            }
-                                        } catch (_: Exception) {}
-                                    }
-                                }
-                            }
-                            
-                            Column(modifier = Modifier.fillMaxWidth().background(com.example.ui.theme.ObsidianCard, RoundedCornerShape(10.dp))) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            if (filesForShow.size == 1) {
-                                                playerPickerFile = filesForShow.first()
-                                            } else {
-                                                expandedShows = if (isExpanded) expandedShows - showName else expandedShows + showName
-                                            }
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val activePosterModel: Any? = posterFile ?: matchedPosterUrl ?: videoFramePoster.value
-                                    if (activePosterModel != null) {
-                                        AsyncImage(
-                                            model = coil.request.ImageRequest.Builder(LocalContext.current)
-                                                .data(activePosterModel)
-                                                .crossfade(100)
-                                                .build(),
-                                            contentDescription = "Poster",
-                                            modifier = Modifier.size(56.dp, 84.dp).clip(RoundedCornerShape(6.dp)),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier.size(56.dp, 84.dp).background(ObsidianDark, RoundedCornerShape(6.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = CinematicRed, modifier = Modifier.size(24.dp))
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = showName,
-                                            color = TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = if (filesForShow.size > 1) "${filesForShow.size} Episodes • ${com.example.data.network.NetworkSpeedAdvisor.formatFileSize(filesForShow.sumOf { it.length() })}" else com.example.data.network.NetworkSpeedAdvisor.formatFileSize(filesForShow.first().length()),
-                                            color = TextSecondary,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                    if (filesForShow.size > 1) {
-                                        var showMenuExpanded by remember { mutableStateOf(false) }
-                                        Box {
-                                            IconButton(
-                                                onClick = { showMenuExpanded = true },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.MoreVert,
-                                                    contentDescription = "Options",
-                                                    tint = TextSecondary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                            DropdownMenu(
-                                                expanded = showMenuExpanded,
-                                                onDismissRequest = { showMenuExpanded = false },
-                                                shape = RoundedCornerShape(12.dp),
-                                                containerColor = Color(0xFF222226),
-                                                tonalElevation = 0.dp,
-                                                shadowElevation = 8.dp
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Save All (${filesForShow.size})", color = Color.White, fontSize = 14.sp) },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Save,
-                                                            contentDescription = "Save All",
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenuExpanded = false
-                                                        filesForShow.forEach { f ->
-                                                            saveVideoToCameraRoll(context, f)
-                                                        }
-                                                    }
-                                                )
-
-                                                DropdownMenuItem(
-                                                    text = { Text("Delete All (${filesForShow.size})", color = Color(0xFFEF4444), fontSize = 14.sp) },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Delete,
-                                                            contentDescription = "Delete All",
-                                                            tint = Color(0xFFEF4444),
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenuExpanded = false
-                                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                            filesForShow.forEach { f -> f.delete() }
-                                                            val showPoster = java.io.File(anyFilmDir, "$safeShowPrefix.jpg")
-                                                            if (showPoster.exists()) showPoster.delete()
-                                                            anyFilmDir.listFiles()?.filter { it.extension.equals("jpg", ignoreCase = true) && it.nameWithoutExtension.startsWith(safeShowPrefix) }?.forEach { it.delete() }
-                                                            PosterDownloadTracker.markFailed(safeShowPrefix)
-                                                            viewModel.scanDownloadedFiles()
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-                                        Icon(
-                                            imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                            contentDescription = "Expand",
-                                            tint = TextSecondary,
-                                            modifier = Modifier.padding(4.dp)
-                                        )
-                                    } else if (filesForShow.isNotEmpty()) {
-                                        val singleFile = filesForShow.first()
-                                        DownloadItemOptionsMenu(
-                                            file = singleFile,
-                                            iconSize = 20.dp,
-                                            onDelete = {
-                                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                    val singlePoster = java.io.File(anyFilmDir, "${singleFile.nameWithoutExtension}.jpg")
-                                                    if (singlePoster.exists()) singlePoster.delete()
-                                                    val showPoster = java.io.File(anyFilmDir, "$safeShowPrefix.jpg")
-                                                    if (showPoster.exists()) showPoster.delete()
-                                                    anyFilmDir.listFiles()?.filter { it.extension.equals("jpg", ignoreCase = true) && it.nameWithoutExtension.startsWith(safeShowPrefix) }?.forEach { it.delete() }
-                                                    PosterDownloadTracker.markFailed(safeShowPrefix)
-                                                    singleFile.delete()
-                                                    viewModel.scanDownloadedFiles()
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                                
-                                if (isExpanded && filesForShow.size > 1) {
-                                    Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                                        filesForShow.forEach { file ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 3.dp)
-                                                    .background(ObsidianDark, RoundedCornerShape(6.dp))
-                                                    .clickable { playerPickerFile = file }
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = CinematicRed, modifier = Modifier.size(20.dp))
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    val epMatch = Regex("_S(\\d+)E(\\d+)").find(file.nameWithoutExtension)
-                                                    val epName = if (epMatch != null) "Season ${epMatch.groupValues[1]} Episode ${epMatch.groupValues[2]}" else file.nameWithoutExtension
-                                                    Text(text = epName, color = TextPrimary, fontSize = 13.sp)
-                                                    Text(text = "${(file.length() / (1024 * 1024))} MB", color = TextSecondary, fontSize = 11.sp)
-                                                }
-                                                DownloadItemOptionsMenu(
-                                                    file = file,
-                                                    iconSize = 18.dp,
-                                                    onDelete = {
-                                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                                            if (filesForShow.size <= 1) {
-                                                                // Last episode remaining: clean up posters
-                                                                val epPoster = java.io.File(anyFilmDir, "${file.nameWithoutExtension}.jpg")
-                                                                if (epPoster.exists()) epPoster.delete()
-                                                                val showPoster = java.io.File(anyFilmDir, "$safeShowPrefix.jpg")
-                                                                if (showPoster.exists()) showPoster.delete()
-                                                                anyFilmDir.listFiles()?.filter { it.extension.equals("jpg", ignoreCase = true) && it.nameWithoutExtension.startsWith(safeShowPrefix) }?.forEach { it.delete() }
-                                                                PosterDownloadTracker.markFailed(safeShowPrefix)
-                                                            }
-                                                            // When multiple episodes exist, ONLY delete the video file, preserving posters for the remaining episodes
-                                                            file.delete()
-                                                            viewModel.scanDownloadedFiles()
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                )
                             }
                         }
                     }
                 }
             }
-        }
         }
         
         if (playerPickerFile != null) {
@@ -1681,7 +1211,7 @@ fun DownloadScreen(
                                     .background(CinematicRed.copy(alpha = 0.2f), RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = CinematicRed, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = CinematicRed, modifier = Modifier.size(28.dp))
                             }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
@@ -1710,7 +1240,7 @@ fun DownloadScreen(
                                 fontSize = 12.sp
                             )
                         }
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = CinematicRed)
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = CinematicRed)
                     }
 
                     if (externalPlayers.isNotEmpty()) {
@@ -1753,7 +1283,7 @@ fun DownloadScreen(
                                             .background(com.example.ui.theme.ObsidianCard, RoundedCornerShape(10.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TextSecondary)
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = TextSecondary)
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -1770,7 +1300,7 @@ fun DownloadScreen(
                                         fontSize = 11.sp
                                     )
                                 }
-                                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1795,7 +1325,7 @@ fun DownloadScreen(
                                 .background(com.example.ui.theme.ObsidianCard, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.MoreHoriz, contentDescription = "More", tint = TextPrimary)
+                            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = TextPrimary)
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -1811,7 +1341,7 @@ fun DownloadScreen(
                                 fontSize = 11.sp
                             )
                         }
-                        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                     }
                 }
             }

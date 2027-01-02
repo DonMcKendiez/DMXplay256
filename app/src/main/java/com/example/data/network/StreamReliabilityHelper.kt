@@ -53,9 +53,9 @@ object StreamReliabilityHelper {
         OkHttpClient.Builder()
             .dns(AppDohDns)
             .connectionPool(AppDohDns.registerConnectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES)))
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(14, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -329,7 +329,7 @@ object StreamReliabilityHelper {
         val resultChannel = Channel<Pair<String, PlayInfo?>>(capacity = tasks.size)
         var winner: PlayInfo? = null
         try {
-            withTimeoutOrNull(9_000L) {
+            withTimeoutOrNull(6_500L) {
                 coroutineScope {
                     val jobs = tasks.map { (name, providerTask) ->
                         launch {
@@ -464,12 +464,12 @@ private class OkHttpStreamDataSource(
         val watchdogFuture = StreamReliabilityHelper.openWatchdogExecutor.schedule({
             timedOut.set(true)
             try { call.cancel() } catch (_: Exception) {}
-        }, 16, TimeUnit.SECONDS)
+        }, 9, TimeUnit.SECONDS)
         val resp = try {
             call.execute()
         } catch (e: IOException) {
             val wrapped = if (timedOut.get()) {
-                java.net.SocketTimeoutException("Timed out waiting for stream headers (16s)")
+                java.net.SocketTimeoutException("Timed out waiting for stream headers (9s)")
             } else e
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 wrapped, dataSpec, HttpDataSource.HttpDataSourceException.TYPE_OPEN

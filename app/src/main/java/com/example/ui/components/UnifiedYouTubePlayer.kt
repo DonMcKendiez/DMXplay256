@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -28,7 +29,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -102,7 +107,7 @@ fun UnifiedYouTubePlayer(
     title: String,
     subtitle: String,
     thumbnailUrl: String,
-    badgeLabel: String = "TRAILER",
+    badgeLabel: String = "VIDEO",
     isFullscreen: Boolean,
     onBack: () -> Unit,
     onToggleFullscreen: () -> Unit,
@@ -145,7 +150,10 @@ fun UnifiedYouTubePlayer(
     var errorCode by remember { mutableStateOf<Int?>(null) }
     var isRecovering by remember { mutableStateOf(false) }
     var triedIds by remember(initialVideoId) { mutableStateOf(setOf(sanitizeVideoId(initialVideoId))) }
-    var triedStandardHost by remember(initialVideoId) { mutableStateOf(false) }
+    var triedAltHost by remember(initialVideoId) { mutableStateOf(false) }
+    var triedMidStreamRetry by remember(initialVideoId) { mutableStateOf(false) }
+    var lastHealthyPosSec by remember(initialVideoId) { mutableDoubleStateOf(0.0) }
+    var webViewGeneration by remember(initialVideoId) { mutableIntStateOf(0) }
     var recoveryMessage by remember(initialVideoId) { mutableStateOf<String?>(null) }
 
     var upNextQueue by remember(initialVideoId) { mutableStateOf<List<YouTubeSearchResult>>(emptyList()) }
@@ -161,6 +169,9 @@ fun UnifiedYouTubePlayer(
         if (cleanId.length == 11) {
             errorCode = null
             recoveryMessage = null
+            triedAltHost = false
+            triedMidStreamRetry = false
+            lastHealthyPosSec = 0.0
             isBuffering = true
             isPlaying = true
             positionMs = 0L
@@ -184,6 +195,7 @@ fun UnifiedYouTubePlayer(
             .trim()
         val searchTitle = cleanedTitle.ifBlank { activeTitle.trim() }
         val hint = activeSubtitle.trim().take(60)
+        val resumeAt = lastHealthyPosSec.toInt().coerceAtLeast(0)
         if (searchTitle.isNotBlank() && !isRecovering) {
             isRecovering = true
             recoveryMessage = "Switching to a playable copy…"
@@ -196,16 +208,17 @@ fun UnifiedYouTubePlayer(
                 if (replacement != null) {
                     val nextId = sanitizeVideoId(replacement.videoId)
                     triedIds = triedIds + nextId
-                    triedStandardHost = false
+                    triedAltHost = false
+                    triedMidStreamRetry = false
                     errorCode = null
                     isBuffering = true
                     activeVideoId = nextId
                     onVideoIdReplaced(nextId)
                     recoveryMessage = null
                     Toast.makeText(context, "Switched to playable upload", Toast.LENGTH_SHORT).show()
-                    execJs("if(window.dmxYtLoad){window.dmxYtLoad('$nextId', 0);}")
+                    execJs("if(window.dmxYtLoad){window.dmxYtLoad('$nextId', $resumeAt);}")
                 } else {
-                    recoveryMessage = "Embed blocked by uploader. Try Audio Mode or open on YouTube."
+                    recoveryMessage = "Stream restricted by uploader. Try Audio Mode or open on YouTube."
                 }
             }
         } else if (searchTitle.isBlank()) {
@@ -222,17 +235,28 @@ fun UnifiedYouTubePlayer(
         }
     }
 
-    // Auto-recover: first switch nocookie -> standard youtube.com embed host on 101/150/153, then re-lookup alternate upload
+    // Auto-recover mid-stream errors (2, 5) & embed rejections (100, 101, 150, 152, 153) while preserving position
     LaunchedEffect(errorCode, activeVideoId) {
         val code = errorCode ?: return@LaunchedEffect
-        if ((code == 101 || code == 150 || code == 153) && !triedStandardHost) {
-            triedStandardHost = true
-            errorCode = null
-            isBuffering = true
-            recoveryMessage = "Switching embed mirror…"
-            execJs("if(window.dmxYtSwitchHost){window.dmxYtSwitchHost('https://www.youtube.com', '$activeVideoId');}")
-        } else if ((code == 100 || code == 101 || code == 150 || code == 153) && triedIds.size < 3) {
-            performRelookup()
+        val resumeSec = lastHealthyPosSec.toInt().coerceAtLeast(0)
+        when {
+            (code == 2 || code == 5) && !triedMidStreamRetry -> {
+                triedMidStreamRetry = true
+                errorCode = null
+                isBuffering = true
+                recoveryMessage = "Resuming stream…"
+                execJs("if(window.dmxYtSwitchHost){window.dmxYtSwitchHost('https://www.youtube.com', '$activeVideoId', $resumeSec);}")
+            }
+            (code == 2 || code == 5 || code == 101 || code == 150 || code == 152 || code == 153) && !triedAltHost -> {
+                triedAltHost = true
+                errorCode = null
+                isBuffering = true
+                recoveryMessage = "Switching embed mirror…"
+                execJs("if(window.dmxYtSwitchHost){window.dmxYtSwitchHost('https://www.youtube-nocookie.com', '$activeVideoId', $resumeSec);}")
+            }
+            (code == 2 || code == 5 || code == 100 || code == 101 || code == 150 || code == 152 || code == 153) && triedIds.size < 4 -> {
+                performRelookup()
+            }
         }
     }
 
@@ -297,7 +321,7 @@ fun UnifiedYouTubePlayer(
                 } catch (e) {}
               }, 350);
             }
-            function buildPlayer(hostUrl, vid) {
+            function buildPlayer(hostUrl, vid, startSec) {
               if (p && p.destroy) { try { p.destroy(); } catch (e) {} }
               ready = false;
               var holder = document.getElementById('dmx-yt-player');
@@ -306,51 +330,62 @@ fun UnifiedYouTubePlayer(
                 holder.id = 'dmx-yt-player';
                 document.body.appendChild(holder);
               }
+              var pVars = {
+                autoplay: 1,
+                controls: 0,
+                disablekb: 1,
+                fs: 0,
+                playsinline: 1,
+                rel: 0,
+                iv_load_policy: 3,
+                enablejsapi: 1,
+                origin: 'https://dmxplay.site',
+                widget_referrer: 'https://dmxplay.site/'
+              };
+              var sec = Math.floor(startSec || 0);
+              if (sec > 0) pVars.start = sec;
               p = new YT.Player('dmx-yt-player', {
                 videoId: vid,
                 host: hostUrl,
-                playerVars: {
-                  autoplay: 1,
-                  controls: 0,
-                  disablekb: 1,
-                  fs: 0,
-                  playsinline: 1,
-                  rel: 0,
-                  modestbranding: 1,
-                  iv_load_policy: 3,
-                  enablejsapi: 1,
-                  origin: 'https://dmxplay.site',
-                  widget_referrer: 'https://dmxplay.site/'
-                },
+                playerVars: pVars,
                 events: {
                   onReady: function(ev) {
                     ready = true;
                     startPoll();
-                    try { ev.target.playVideo(); } catch (e) {}
+                    try {
+                      if (sec > 0) ev.target.seekTo(sec, true);
+                      ev.target.playVideo();
+                    } catch (e) {}
                     if (window.DmxYtUnifiedBridge) window.DmxYtUnifiedBridge.onReady();
                   },
                   onStateChange: function(ev) {
                     if (window.DmxYtUnifiedBridge) window.DmxYtUnifiedBridge.onState(ev.data);
                   },
                   onError: function(ev) {
-                    if (window.DmxYtUnifiedBridge) window.DmxYtUnifiedBridge.onError(parseInt(ev.data, 10) || 153);
+                    var parsedCode = parseInt(ev.data, 10);
+                    if (isNaN(parsedCode)) parsedCode = 153;
+                    if (window.DmxYtUnifiedBridge) window.DmxYtUnifiedBridge.onError(parsedCode);
                   }
                 }
               });
             }
             window.onYouTubeIframeAPIReady = function() {
-              buildPlayer('https://www.youtube-nocookie.com', '$safeInitId');
+              buildPlayer('https://www.youtube.com', '$safeInitId', 0);
             };
-            window.dmxYtSwitchHost = function(hostUrl, id) {
+            window.dmxYtSwitchHost = function(hostUrl, id, startSec) {
               try {
                 if (window.YT && window.YT.Player) {
-                  buildPlayer(hostUrl || 'https://www.youtube.com', id || '$safeInitId');
+                  buildPlayer(hostUrl || 'https://www.youtube-nocookie.com', id || '$safeInitId', startSec || 0);
+                } else {
+                  var s = document.createElement('script');
+                  s.src = 'https://www.youtube.com/iframe_api';
+                  document.head.appendChild(s);
                 }
               } catch (e) {}
             };
             window.dmxYtLoad = function(id, startSec) {
               if (!ready || !p) return;
-              try { p.loadVideoById({ videoId: id, startSeconds: startSec || 0 }); } catch (e) {}
+              try { p.loadVideoById({ videoId: id, startSeconds: Math.floor(startSec || 0) }); } catch (e) {}
             };
             window.dmxYtPlay = function() { if (ready && p) try { p.playVideo(); } catch (e) {} };
             window.dmxYtPause = function() { if (ready && p) try { p.pauseVideo(); } catch (e) {} };
@@ -407,6 +442,9 @@ fun UnifiedYouTubePlayer(
             @JavascriptInterface
             fun onProgress(curSec: Double, durSec: Double, loaded: Double) {
                 scope.launch(Dispatchers.Main) {
+                    if (curSec > 0.5 && curSec.isFinite()) {
+                        lastHealthyPosSec = curSec
+                    }
                     if (!isSeeking) {
                         positionMs = (curSec.coerceAtLeast(0.0) * 1000.0).toLong()
                     }
@@ -439,45 +477,59 @@ fun UnifiedYouTubePlayer(
 
     Box(
         modifier = modifier
-            .fillMaxSize()
+            .then(if (isFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             .background(ObsidianDark)
             .testTag("unified_yt_player")
     ) {
-        // Hardened WebView IFrame Host
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.userAgentString =
-                        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webChromeClient = WebChromeClient()
-                    webViewClient = WebViewClient()
-                    addJavascriptInterface(bridge, "DmxYtUnifiedBridge")
-                    setBackgroundColor(AndroidColor.parseColor("#060B16"))
-                    tag = safeInitId
-                    loadDataWithBaseURL("https://dmxplay.site/", ytHtml, "text/html", "UTF-8", null)
-                    webViewRef = this
-                }
-            },
-            update = { webView ->
-                webViewRef = webView
-            },
-            onRelease = { webView ->
-                if (webViewRef === webView) webViewRef = null
-                webView.removeJavascriptInterface("DmxYtUnifiedBridge")
-                webView.stopLoading()
-                webView.loadUrl("about:blank")
-                webView.destroy()
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        // Hardened WebView IFrame Host (recreated safely on render-process crashes)
+        key(webViewGeneration) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                scope.launch(Dispatchers.Main) {
+                                    isBuffering = true
+                                    recoveryMessage = "Recovering video engine…"
+                                    webViewGeneration++
+                                }
+                                return true
+                            }
+                        }
+                        addJavascriptInterface(bridge, "DmxYtUnifiedBridge")
+                        setBackgroundColor(AndroidColor.parseColor("#060B16"))
+                        tag = safeInitId
+                        loadDataWithBaseURL("https://dmxplay.site/", ytHtml, "text/html", "UTF-8", null)
+                        webViewRef = this
+                    }
+                },
+                update = { webView ->
+                    webViewRef = webView
+                },
+                onRelease = { webView ->
+                    if (webViewRef === webView) webViewRef = null
+                    webView.removeJavascriptInterface("DmxYtUnifiedBridge")
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (isMiniMode) {
             // Snaptube-style docked floating Mini Player card
@@ -641,13 +693,19 @@ fun UnifiedYouTubePlayer(
                                 onClick = onBack,
                                 modifier = Modifier.testTag("trailer_back_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                             }
                             Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PlayingEqualizerBars(
+                                        isPlaying = isPlaying,
+                                        color = Color.White,
+                                        barWidth = 2.5.dp,
+                                        maxBarHeight = 12.dp
+                                    )
                                     Text(
                                         text = activeTitle,
-                                        color = TextPrimary,
+                                        color = Color.White,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -656,12 +714,12 @@ fun UnifiedYouTubePlayer(
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = ElectricBlue.copy(alpha = 0.35f),
-                                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.7f))
+                                        color = Color.White.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
                                     ) {
                                         Text(
                                             text = badgeLabel,
-                                            color = CyanAccent,
+                                            color = Color.White,
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -669,7 +727,7 @@ fun UnifiedYouTubePlayer(
                                     }
                                 }
                                 if (activeSubtitle.isNotBlank()) {
-                                    Text(activeSubtitle, color = TextSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(activeSubtitle, color = Color.White.copy(alpha = 0.78f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             IconButton(
@@ -679,7 +737,7 @@ fun UnifiedYouTubePlayer(
                                 },
                                 modifier = Modifier.testTag("yt_mini_mode_button")
                             ) {
-                                Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Mini floating player", tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Mini floating player", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -695,27 +753,27 @@ fun UnifiedYouTubePlayer(
                                 },
                                 modifier = Modifier.testTag("yt_audio_only_button")
                             ) {
-                                Icon(Icons.Filled.Headphones, contentDescription = "Switch to audio-only mode", tint = CyanAccent, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Headphones, contentDescription = "Switch to audio-only mode", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = { controlsLocked = true; controlsVisible = false },
                                 modifier = Modifier.testTag("yt_lock_button")
                             ) {
-                                Icon(Icons.Filled.Lock, contentDescription = "Lock controls", tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Lock, contentDescription = "Lock controls", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = onToggleFullscreen,
                                 modifier = Modifier.testTag("trailer_fullscreen_button")
                             ) {
                                 Icon(
-                                    if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                    if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                                     contentDescription = "Toggle fullscreen",
                                     tint = Color.White
                                 )
                             }
                         }
 
-                        // Center transport controls
+                        // Center transport controls (pure white Material Rounded icons)
                         Row(
                             modifier = Modifier.align(Alignment.Center),
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -732,7 +790,7 @@ fun UnifiedYouTubePlayer(
                                     .background(ObsidianDark.copy(alpha = 0.55f), CircleShape)
                                     .testTag("yt_rewind_10s")
                             ) {
-                                Icon(Icons.Filled.Replay10, contentDescription = "Rewind 10 seconds", tint = Color.White, modifier = Modifier.size(26.dp))
+                                Icon(Icons.Rounded.Replay10, contentDescription = "Rewind 10 seconds", tint = Color.White, modifier = Modifier.size(26.dp))
                             }
 
                             IconButton(
@@ -748,7 +806,7 @@ fun UnifiedYouTubePlayer(
                                     .testTag("yt_play_pause_button")
                             ) {
                                 Icon(
-                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
                                     tint = Color.White,
                                     modifier = Modifier.size(34.dp)
@@ -766,7 +824,7 @@ fun UnifiedYouTubePlayer(
                                     .background(ObsidianDark.copy(alpha = 0.55f), CircleShape)
                                     .testTag("yt_forward_10s")
                             ) {
-                                Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(26.dp))
+                                Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(26.dp))
                             }
                         }
 
@@ -840,24 +898,24 @@ fun UnifiedYouTubePlayer(
                                     modifier = Modifier.testTag("yt_mute_button")
                                 ) {
                                     Icon(
-                                        if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                        if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                                         contentDescription = if (isMuted) "Unmute" else "Mute",
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
-                                // Quality & Speed pill
+                                // Quality & Speed pill (white Material Rounded)
                                 TextButton(
                                     onClick = { showQualitySpeedSheet = true; interactionTick++ },
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("yt_quality_speed_button"),
                                     contentPadding = PaddingValues(horizontal = 8.dp)
                                 ) {
-                                    Icon(Icons.Filled.Tune, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "${qualityLabel(selectedQuality)} • ${if (playbackSpeed == 1.0f) "1x" else "${playbackSpeed}x"}",
-                                        color = CyanAccent,
+                                        color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     )

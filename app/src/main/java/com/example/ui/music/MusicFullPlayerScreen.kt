@@ -28,8 +28,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.*
+import com.example.ui.components.PlayingStatusPill
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -304,9 +307,9 @@ fun MusicFullPlayerScreen(
                     modifier = Modifier.testTag("music_player_collapse")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Collapse Player",
-                        tint = Color.White.copy(alpha = 0.90f),
+                        tint = Color.White,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -342,8 +345,12 @@ fun MusicFullPlayerScreen(
                 .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // ── Track Title + Artist + MV / Heart / Overflow Menu ──
+            // ── Playing animation pill above Track Title + Artist + Controls ──
             Column(modifier = Modifier.fillMaxWidth()) {
+                PlayingStatusPill(
+                    isPlaying = isPlaying,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
                 Text(
                     text = current.title.uppercase(),
                     color = titleTint,
@@ -447,22 +454,22 @@ fun MusicFullPlayerScreen(
                     ) {
                         val isSaved = currentCacheBadge?.state == com.example.downloads.TrackCacheState.SAVED_OFFLINE
                         Icon(
-                            imageVector = if (isSaved) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                            imageVector = if (isSaved) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                             contentDescription = "Download MP3 or Music Video",
-                            tint = if (isSaved) Color(0xFF10B981) else Color.White.copy(alpha = 0.88f),
+                            tint = if (isSaved) Color(0xFF10B981) else Color.White,
                             modifier = Modifier.size(23.dp)
                         )
                     }
 
-                    // Heart / Like button (coral red when active)
+                    // Heart / Like button (coral red when active, crisp white when inactive)
                     IconButton(
                         onClick = { MusicPlayerController.toggleLike(context, current, isLiked) },
                         modifier = Modifier.testTag("music_like_button")
                     ) {
                         Icon(
-                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (isLiked) "Unlike" else "Like",
-                            tint = if (isLiked) LarkHeartCoral else Color.White.copy(alpha = 0.88f),
+                            tint = if (isLiked) LarkHeartCoral else Color.White,
                             modifier = Modifier.size(25.dp)
                         )
                     }
@@ -474,9 +481,9 @@ fun MusicFullPlayerScreen(
                             modifier = Modifier.testTag("music_more_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.MoreVert,
+                                imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "More options",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = Color.White,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -704,14 +711,14 @@ fun MusicFullPlayerScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Filled.Tune,
+                                imageVector = Icons.Rounded.Tune,
                                 contentDescription = "Equalizer",
-                                tint = if (isEqEnabled) Color.White else subtitleTint.copy(alpha = 0.72f),
+                                tint = Color.White,
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
                                 text = if (isEqEnabled) "ON" else "EQ",
-                                color = if (isEqEnabled) Color.White else subtitleTint.copy(alpha = 0.58f),
+                                color = if (isEqEnabled) Color.White else Color.White.copy(alpha = 0.72f),
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.6.sp
@@ -743,11 +750,11 @@ fun MusicFullPlayerScreen(
                     ) {
                         Icon(
                             imageVector = when (repeatMode) {
-                                RepeatMode.ONE -> Icons.Filled.RepeatOne
-                                else -> Icons.Filled.QueueMusic
+                                RepeatMode.ONE -> Icons.Rounded.RepeatOne
+                                else -> Icons.AutoMirrored.Rounded.QueueMusic
                             },
                             contentDescription = "Queue and Repeat",
-                            tint = if (repeatMode != RepeatMode.OFF) Color.White else subtitleTint.copy(alpha = 0.85f),
+                            tint = Color.White,
                             modifier = Modifier.size(25.dp)
                         )
                     }

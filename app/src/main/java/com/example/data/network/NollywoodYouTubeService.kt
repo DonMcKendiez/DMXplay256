@@ -191,18 +191,62 @@ object NollywoodYouTubeService {
     }
 
     private suspend fun fetchViaInnerTube(query: String, fallbackLabel: String): List<NollywoodEpisodeItem> {
-        val raw = YouTubeMediaExtractor.searchYouTubeVideos(query, limit = 14)
-        return raw.map { r ->
-            NollywoodEpisodeItem(
-                videoId = r.videoId,
-                rawTitle = r.title,
-                partNumber = extractPartNumber(r.title),
-                channelName = r.channel.ifBlank { fallbackLabel },
-                durationText = r.durationText,
-                viewCountText = r.viewCountText,
-                highResThumbnailUrl = YouTubeMediaExtractor.bestThumbnailUrl(r.videoId),
-                fallbackThumbnailUrl = r.thumbnailUrl.ifBlank { YouTubeMediaExtractor.fallbackThumbnailUrl(r.videoId) }
-            )
+        val raw = YouTubeMediaExtractor.searchYouTubeVideos(query, limit = 14, searchType = "nollywood")
+        if (raw.isNotEmpty()) {
+            return raw.map { r ->
+                NollywoodEpisodeItem(
+                    videoId = r.videoId,
+                    rawTitle = r.title,
+                    partNumber = extractPartNumber(r.title),
+                    channelName = r.channel.ifBlank { fallbackLabel },
+                    durationText = r.durationText,
+                    viewCountText = r.viewCountText,
+                    highResThumbnailUrl = YouTubeMediaExtractor.bestThumbnailUrl(r.videoId),
+                    fallbackThumbnailUrl = r.thumbnailUrl.ifBlank { YouTubeMediaExtractor.fallbackThumbnailUrl(r.videoId) }
+                )
+            }
+        }
+        return fetchViaWorkerNollywood(query, fallbackLabel)
+    }
+
+    private fun fetchViaWorkerNollywood(query: String, fallbackLabel: String): List<NollywoodEpisodeItem> {
+        return try {
+            val encQ = URLEncoder.encode(query, "UTF-8")
+            val req = Request.Builder()
+                .url("https://api.dmxplay.site/api/nollywood?q=$encQ")
+                .header("Accept", "application/json")
+                .header("User-Agent", "DMXplay/4.9 (Android)")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val vid = obj.optString("videoId", "")
+                        val title = obj.optString("title", "")
+                        if (vid.isBlank() || title.isBlank()) continue
+                        add(
+                            NollywoodEpisodeItem(
+                                videoId = vid,
+                                rawTitle = title,
+                                partNumber = extractPartNumber(title),
+                                channelName = obj.optString("channel", fallbackLabel).ifBlank { fallbackLabel },
+                                durationText = obj.optString("duration", "Full Movie"),
+                                viewCountText = obj.optString("views", ""),
+                                highResThumbnailUrl = obj.optString("backdrop", YouTubeMediaExtractor.bestThumbnailUrl(vid)),
+                                fallbackThumbnailUrl = obj.optString("poster", YouTubeMediaExtractor.fallbackThumbnailUrl(vid))
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Worker Nollywood fallback failed: ${e.message}")
+            emptyList()
         }
     }
 
@@ -349,7 +393,7 @@ object NollywoodYouTubeService {
                         "client",
                         JSONObject()
                             .put("clientName", "WEB")
-                            .put("clientVersion", "2.20250301.00.00")
+                            .put("clientVersion", "2.20260205.04.01")
                             .put("hl", "en")
                     )
                 )

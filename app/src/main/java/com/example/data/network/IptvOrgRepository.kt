@@ -75,34 +75,67 @@ object IptvOrgRepository {
             }
         }
 
-        val m3uUrl = "https://iptv-org.github.io/iptv/countries/$cc.m3u"
-        val channels = fetchAndParseM3u(m3uUrl, cc)
-
-        // Merge international general, news, and English feeds if regional list is sparse or unavailable
-        val finalChannels = if (channels.size < 12 && cc != "int") {
-            val general = fetchAndParseM3u("https://iptv-org.github.io/iptv/categories/general.m3u", cc).take(24)
-            val news = if (general.size < 12) {
-                fetchAndParseM3u("https://iptv-org.github.io/iptv/categories/news.m3u", cc).take(16)
-            } else {
-                emptyList()
-            }
-            val engFallback = if ((channels.size + general.size + news.size) < 12) {
-                fetchAndParseM3u("https://iptv-org.github.io/iptv/languages/eng.m3u", cc).take(30)
-            } else {
-                emptyList()
-            }
-            (channels + general + news + engFallback)
-                .distinctBy { it.streamUrl }
-                .take(120)
-                .mapIndexed { i, ch -> ch.copy(number = 101 + i) }
+        val workerChannels = fetchChannelsFromWorker(cc)
+        val finalChannels = if (workerChannels.size >= 12) {
+            workerChannels
         } else {
-            channels
+            val m3uUrl = "https://iptv-org.github.io/iptv/countries/$cc.m3u"
+            val channels = fetchAndParseM3u(m3uUrl, cc)
+
+            // Merge international general, news, and English feeds if regional list is sparse or unavailable
+            val combined = if (channels.size < 12 && cc != "int") {
+                val general = fetchAndParseM3u("https://iptv-org.github.io/iptv/categories/general.m3u", cc).take(24)
+                val news = if (general.size < 12) {
+                    fetchAndParseM3u("https://iptv-org.github.io/iptv/categories/news.m3u", cc).take(16)
+                } else {
+                    emptyList()
+                }
+                val engFallback = if ((channels.size + general.size + news.size) < 12) {
+                    fetchAndParseM3u("https://iptv-org.github.io/iptv/languages/eng.m3u", cc).take(30)
+                } else {
+                    emptyList()
+                }
+                (workerChannels + channels + general + news + engFallback)
+                    .distinctBy { it.streamUrl }
+                    .take(120)
+                    .mapIndexed { i, ch -> ch.copy(number = 101 + i) }
+            } else {
+                (workerChannels + channels)
+                    .distinctBy { it.streamUrl }
+                    .take(120)
+                    .mapIndexed { i, ch -> ch.copy(number = 101 + i) }
+            }
+            combined
         }
 
         val epgMap = if (finalChannels.isNotEmpty()) fetchCountryEpg(cc, finalChannels) else emptyMap()
         val partial = finalChannels.isEmpty() || epgMap.isEmpty()
         cache[cc] = CachedGuide(finalChannels, epgMap, now, hasPartialOrEmptyData = partial)
         finalChannels to epgMap
+    }
+
+    private suspend fun fetchChannelsFromWorker(countryCode: String): List<GuideChannel> {
+        val json = DmxWorkerApiClient.fetchIptvChannelsJson(countryCode) ?: return emptyList()
+        val arr = json.optJSONArray("channels") ?: return emptyList()
+        val out = ArrayList<GuideChannel>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val name = obj.optString("title").trim()
+            val streamUrl = obj.optString("streamUrl").trim()
+            if (name.isBlank() || !streamUrl.startsWith("https://", ignoreCase = true)) continue
+            out.add(
+                GuideChannel(
+                    number = 101 + out.size,
+                    id = obj.optString("id").ifBlank { "iptv_${out.size + 1}" },
+                    name = name,
+                    logo = obj.optString("poster").replaceFirst("http://", "https://"),
+                    group = obj.optString("group").ifBlank { "Live TV" },
+                    countryCode = obj.optString("country").ifBlank { countryCode.uppercase(Locale.US) },
+                    streamUrl = streamUrl
+                )
+            )
+        }
+        return out
     }
 
     private fun fetchAndParseM3u(url: String, countryCode: String): List<GuideChannel> {

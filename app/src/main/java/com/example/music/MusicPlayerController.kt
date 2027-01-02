@@ -389,11 +389,116 @@ object MusicPlayerController {
             return
         }
         val list = _queue.value.toMutableList()
-        list.removeAll { it.id == track.id }
-        val insertAt = (_currentIndex.value + 1).coerceAtMost(list.size)
-        list.add(insertAt, track)
+        val existingIdx = list.indexOfFirst { it.id == track.id }
+        if (existingIdx >= 0) {
+            if (existingIdx == _currentIndex.value) return
+            val moved = list.removeAt(existingIdx)
+            val adjCur = if (existingIdx < _currentIndex.value) _currentIndex.value - 1 else _currentIndex.value
+            val insertAt = (adjCur + 1).coerceAtMost(list.size)
+            list.add(insertAt, moved)
+            _currentIndex.value = adjCur.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+        } else {
+            val insertAt = (_currentIndex.value + 1).coerceAtMost(list.size)
+            list.add(insertAt, track)
+        }
         _queue.value = list
         com.example.downloads.SmartDownloadManager.scheduleNextTwoCache(context.applicationContext, list, _currentIndex.value)
+    }
+
+    /**
+     * Appends an entire playlist to the Now Playing queue (deduplicating existing track IDs).
+     * Returns the count of newly added tracks.
+     */
+    fun addPlaylistToQueue(
+        context: Context,
+        tracks: List<MusicTrack>,
+        fromLabel: String = "Playlist"
+    ): Int {
+        if (tracks.isEmpty()) return 0
+        val current = _queue.value.toMutableList()
+        val existingIds = current.map { it.id }.toMutableSet()
+        val toAdd = tracks.filter { existingIds.add(it.id) }
+        if (toAdd.isEmpty()) return 0
+        if (_currentTrack.value == null) {
+            _playingFromLabel.value = fromLabel
+            playTrack(context, toAdd.first(), toAdd, fromLabel)
+            return toAdd.size
+        }
+        current.addAll(toAdd)
+        _queue.value = current
+        com.example.downloads.SmartDownloadManager.scheduleNextTwoCache(
+            context.applicationContext,
+            current,
+            _currentIndex.value
+        )
+        return toAdd.size
+    }
+
+    /**
+     * Swaps/moves a track inside the live Now Playing queue while keeping currentIndex accurate.
+     */
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val list = _queue.value.toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
+        val cur = _currentIndex.value
+        val item = list.removeAt(fromIndex)
+        list.add(toIndex, item)
+        val newCur = when {
+            cur == fromIndex -> toIndex
+            fromIndex < cur && toIndex >= cur -> cur - 1
+            fromIndex > cur && toIndex <= cur -> cur + 1
+            else -> cur
+        }
+        _queue.value = list
+        _currentIndex.value = newCur.coerceIn(0, (list.size - 1).coerceAtLeast(0))
+        appContext?.let { ctx ->
+            com.example.downloads.SmartDownloadManager.scheduleNextTwoCache(ctx, list, _currentIndex.value)
+        }
+    }
+
+    fun moveQueueItemToNext(index: Int) {
+        val list = _queue.value
+        if (index !in list.indices) return
+        val cur = _currentIndex.value
+        if (index == cur) return
+        val target = if (index < cur) cur else (cur + 1).coerceAtMost(list.lastIndex)
+        moveQueueItem(index, target)
+    }
+
+    fun removeQueueItem(index: Int) {
+        val list = _queue.value.toMutableList()
+        if (index !in list.indices) return
+        val cur = _currentIndex.value
+        val removingCurrent = index == cur
+        list.removeAt(index)
+        if (list.isEmpty()) {
+            _queue.value = emptyList()
+            _currentIndex.value = 0
+            _currentTrack.value = null
+            _isPlaying.value = false
+            YouTubeAudioBridge.stop()
+            exoPlayer?.stop()
+            return
+        }
+        val newCur = when {
+            index < cur -> cur - 1
+            removingCurrent -> cur.coerceAtMost(list.lastIndex)
+            else -> cur
+        }.coerceIn(0, list.lastIndex)
+        _queue.value = list
+        _currentIndex.value = newCur
+        if (removingCurrent) {
+            appContext?.let { startPlayingIndex(it, newCur) }
+        }
+    }
+
+    fun playQueueIndex(context: Context, index: Int) {
+        val list = _queue.value
+        if (index !in list.indices) return
+        ensurePlayer(context.applicationContext)
+        pausedByVideo = false
+        _wasPausedForVideoNotice.value = false
+        startPlayingIndex(context.applicationContext, index)
     }
 
     private fun startPlayingIndex(context: Context, index: Int) {

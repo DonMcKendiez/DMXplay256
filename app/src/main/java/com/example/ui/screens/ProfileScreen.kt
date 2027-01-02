@@ -70,6 +70,7 @@ fun AuthSheet(
     val context = LocalContext.current
     val cachedPosters = remember { SplashPosterCache.getCachedPosters(context).take(9) }
 
+    var isRegisterMode by remember(initialRegisterMode) { mutableStateOf(initialRegisterMode) }
     var errorMessage by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
@@ -159,13 +160,13 @@ fun AuthSheet(
                 Spacer(modifier = Modifier.height(34.dp))
             }
 
-            // Brand Emblem & Slogan
+            // Brand Emblem & Minimal GitHub-style Heading
             Box(
                 modifier = Modifier
-                    .size(76.dp)
+                    .size(64.dp)
                     .obsidianGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        alpha = 0.75f,
+                        shape = RoundedCornerShape(20.dp),
+                        alpha = 0.78f,
                         borderWidth = 1.2.dp,
                         glowAccent = CyanAccent
                     ),
@@ -175,74 +176,39 @@ fun AuthSheet(
                     painter = painterResource(id = R.drawable.ic_app_logo),
                     contentDescription = "DMXplay Logo",
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (initialRegisterMode) "Create Your Account" else "Welcome to DMXplay",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = APP_SLOGAN,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = CyanAccent,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Sign in securely with Google to start streaming, syncing watchlists, and earning rewards.",
-                    fontSize = 12.5.sp,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
+            Text(
+                text = if (isRegisterMode) "Create your account" else "Sign in to DMXplay",
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                textAlign = TextAlign.Center
+            )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Obsidian Frosted Glass Google Sign-In Card
+            // Clean Main Obsidian Glass Sign-In Card (GitHub layout)
             ObsidianGlassCard(
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
                     .animateContentSize(),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(20.dp),
                 glowAccent = RoyalBlueGlow,
-                alpha = 0.86f
+                alpha = 0.88f
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    AuthFeatureRow(
-                        icon = Icons.Filled.Movie,
-                        title = "Stream Movies, Music & Nollywood",
-                        subtitle = "Instant access to curated hubs, live TV, and unified playback."
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Filled.CloudDone,
-                        title = "Real-Time Cloud Sync",
-                        subtitle = "Keep likes, followed channels, history, and reward points safe."
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Filled.Security,
-                        title = "Protected Account Access",
-                        subtitle = "Verified Google Sign-In with no passwords to remember or lose."
-                    )
-
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
 
                     // Inline Error / Success Feedback
                     AnimatedVisibility(visible = errorMessage.isNotBlank()) {
@@ -301,9 +267,43 @@ fun AuthSheet(
                         }
                     }
 
-                    // Primary Google Sign-In CTA via Jetpack Credential Manager
+                    // Primary Email & Password Login / Sign-Up Form
+                    com.example.firebase.EmailPasswordAuthForm(
+                        isRegister = isRegisterMode,
+                        onAuthSuccess = { isNew ->
+                            errorMessage = ""
+                            statusMessage = if (isNew) "Account created! Opening DMXplay…" else "Signed in! Opening DMXplay…"
+                            Toast.makeText(
+                                context,
+                                if (isNew) "Welcome to DMXplay!" else "Signed in!",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onDismiss()
+                        },
+                        onAuthError = { msg ->
+                            errorMessage = msg
+                            if (msg.isNotBlank()) statusMessage = ""
+                        },
+                        onStatusMessage = { msg ->
+                            statusMessage = msg
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Color.White.copy(alpha = 0.12f))
+                        Text("or", color = TextSecondary, fontSize = 11.5.sp)
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Color.White.copy(alpha = 0.12f))
+                    }
+
+                    // Secondary compact Google Sign-In option
                     GoogleSignInButton(
-                        label = if (initialRegisterMode) "Sign up with Google" else "Continue with Google",
+                        label = "Continue with Google",
                         onAuthSuccess = {
                             errorMessage = ""
                             statusMessage = "Signed in! Opening DMXplay…"
@@ -319,121 +319,37 @@ fun AuthSheet(
                             statusMessage = ""
                             errorMessage = msg
                             showDiagnostics = true
-                        }
+                        },
+                        modifier = Modifier.heightIn(max = 48.dp)
                     )
 
-                    // Guest Mode option — rendered strictly on the first launch sign-in screen
-                    if (isMandatoryLanding && onContinueAsGuest != null) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Show diagnostics link only when needed or expanded
+                    AnimatedVisibility(visible = showDiagnostics || errorMessage.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showDiagnostics = !showDiagnostics }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("auth_diagnostics_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    Toast.makeText(
-                                        context,
-                                        "Browsing as Guest (local only)",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    onContinueAsGuest()
-                                },
-                                shape = RoundedCornerShape(26.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    CyanAccent.copy(alpha = 0.42f)
-                                ),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = RoyalBlueGlow.copy(alpha = 0.14f),
-                                    contentColor = TextPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 50.dp)
-                                    .testTag("continue_as_guest_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PersonOutline,
-                                    contentDescription = null,
-                                    tint = CyanAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Continue as Guest",
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
-                                )
-                            }
-
+                            Icon(
+                                imageVector = Icons.Filled.BugReport,
+                                contentDescription = "Sign-In Diagnostics",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Browse, stream & download locally — sign in anytime for cloud sync.",
+                                text = if (showDiagnostics) "Hide diagnostics" else "View sign-in diagnostics",
                                 color = TextSecondary,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp)
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("By continuing, you agree to our ", color = TextSecondary, fontSize = 11.5.sp)
-                        Text(
-                            text = "Terms",
-                            color = CyanAccent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textDecoration = TextDecoration.Underline,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable { activeLegalDoc = LegalDocType.TERMS }
-                                .padding(horizontal = 2.dp)
-                        )
-                        Text(" & ", color = TextSecondary, fontSize = 11.5.sp)
-                        Text(
-                            text = "Privacy",
-                            color = CyanAccent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textDecoration = TextDecoration.Underline,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable { activeLegalDoc = LegalDocType.PRIVACY }
-                                .padding(horizontal = 2.dp)
-                        )
-                    }
-
-                    // Expandable Sign-In Diagnostics trigger
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { showDiagnostics = !showDiagnostics }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("auth_diagnostics_toggle"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BugReport,
-                            contentDescription = "Sign-In Diagnostics",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (showDiagnostics) "Hide Sign-In Diagnostics" else "Trouble signing in? View Diagnostics",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
 
                     AnimatedVisibility(visible = showDiagnostics) {
@@ -597,9 +513,81 @@ fun AuthSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Companion Legal & Support Links Footer
+            // Separate GitHub-style Callout Box to toggle Sign in / Create account
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ObsidianCard.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.42f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .heightIn(min = 52.dp)
+                    .testTag("auth_mode_callout_box")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            isRegisterMode = !isRegisterMode
+                            errorMessage = ""
+                            statusMessage = ""
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isRegisterMode) "Already have an account? " else "New to DMXplay? ",
+                        color = TextSecondary,
+                        fontSize = 13.5.sp
+                    )
+                    Text(
+                        text = if (isRegisterMode) "Sign in" else "Create an account",
+                        color = CyanAccent,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag(if (isRegisterMode) "auth_switch_signin_link" else "auth_switch_signup_link")
+                    )
+                }
+            }
+
+            // Compact Guest Link below callout box (first-launch landing only)
+            if (isMandatoryLanding && onContinueAsGuest != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                TextButton(
+                    onClick = {
+                        Toast.makeText(
+                            context,
+                            "Browsing as Guest (local only)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onContinueAsGuest()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("continue_as_guest_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PersonOutline,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Continue as Guest",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Compact GitHub-style Footer Links
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
@@ -610,11 +598,9 @@ fun AuthSheet(
                 FooterLegalLink("Privacy") { activeLegalDoc = LegalDocType.PRIVACY }
                 FooterDot()
                 FooterLegalLink("Help") { activeLegalDoc = LegalDocType.SUPPORT }
-                FooterDot()
-                FooterLegalLink("DMCA") { activeLegalDoc = LegalDocType.DMCA }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = BRAND_OWNER_STATEMENT,

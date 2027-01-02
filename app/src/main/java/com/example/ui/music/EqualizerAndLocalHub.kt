@@ -272,19 +272,29 @@ fun MusicQueueBottomSheet(onDismiss: () -> Unit) {
                     val isNextTwo = idx == currentIndex + 1 || idx == currentIndex + 2
                     Surface(
                         onClick = {
-                            MusicPlayerController.playTrack(context, track, queue, "Queue")
+                            MusicPlayerController.playQueueIndex(context, idx)
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = if (isCurrent) ElectricBlue.copy(alpha = 0.25f) else Color.Transparent,
                         border = if (isCurrent) BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)) else null
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (isCurrent && isPlaying) {
                                 LiveMiniEqualizerBars()
                                 Spacer(modifier = Modifier.width(10.dp))
+                            } else {
+                                Text(
+                                    text = "${idx + 1}",
+                                    color = if (isCurrent) CyanAccent else TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(22.dp)
+                                )
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -321,7 +331,7 @@ fun MusicQueueBottomSheet(onDismiss: () -> Unit) {
                                             color = RoyalBlueGlow.copy(alpha = 0.16f)
                                         ) {
                                             Text(
-                                                text = "Pre-cache",
+                                                text = "Up next",
                                                 color = RoyalBlueGlow,
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -329,6 +339,46 @@ fun MusicQueueBottomSheet(onDismiss: () -> Unit) {
                                             )
                                         }
                                     }
+                                }
+                            }
+                            // Queue reorder controls (48dp touch targets)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (idx > 0) {
+                                    IconButton(
+                                        onClick = { MusicPlayerController.moveQueueItem(idx, idx - 1) },
+                                        modifier = Modifier.testTag("queue_up_${track.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.KeyboardArrowUp,
+                                            contentDescription = "Move up",
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < queue.lastIndex) {
+                                    IconButton(
+                                        onClick = { MusicPlayerController.moveQueueItem(idx, idx + 1) },
+                                        modifier = Modifier.testTag("queue_down_${track.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.KeyboardArrowDown,
+                                            contentDescription = "Move down",
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { MusicPlayerController.removeQueueItem(idx) },
+                                    modifier = Modifier.testTag("queue_remove_${track.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Remove from queue",
+                                        tint = TextSecondary.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }

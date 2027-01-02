@@ -170,11 +170,30 @@ object LrcLibClient {
                 }
             }
 
+            // Fast edge-cached Cloudflare Worker lookup first
+            val workerQuery = "$targetTitle $cleanArtist".trim()
+            val workerArr = DmxWorkerApiClient.fetchLyricsJson(workerQuery)
+            if (workerArr != null && workerArr.length() > 0) {
+                var workerPlainFallback: JSONObject? = null
+                for (i in 0 until workerArr.length()) {
+                    val obj = workerArr.optJSONObject(i) ?: continue
+                    val synced = obj.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                    if (synced != null) {
+                        buildLyricsResult(obj)?.let { return@withContext it }
+                    }
+                    if (workerPlainFallback == null) {
+                        val plain = obj.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+                        if (plain != null) workerPlainFallback = obj
+                    }
+                }
+                workerPlainFallback?.let(::buildLyricsResult)?.let { return@withContext it }
+            }
+
             val exact = exactLookup(targetTitle, cleanArtist)
             if (exact != null && exact.syncedLines.isNotEmpty()) return@withContext exact
             query(targetTitle, cleanArtist)
                 ?: exact
-                ?: queryFreeText("$targetTitle $cleanArtist".trim())
+                ?: queryFreeText(workerQuery)
                 ?: query(targetTitle, null)
         } catch (_: Exception) {
             null

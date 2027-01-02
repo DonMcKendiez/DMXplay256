@@ -16,22 +16,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -103,6 +89,20 @@ fun HomeScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
 
+    var selectedNollywoodChannel by remember { mutableStateOf<NollywoodChannelCardModel?>(null) }
+    var popularChannels by remember { mutableStateOf<List<NollywoodChannelCardModel>>(emptyList()) }
+    var videoPoolBundle by remember { mutableStateOf(com.example.data.network.VideoPoolFeedBundle()) }
+    LaunchedEffect(isKidMode) {
+        if (!isKidMode) {
+            videoPoolBundle = runCatching {
+                com.example.data.network.VideoPoolFeedService.loadCuratedFeeds()
+            }.getOrDefault(com.example.data.network.VideoPoolFeedBundle())
+            popularChannels = runCatching {
+                NollywoodChannelDirectory.loadPopularChannels()
+            }.getOrDefault(emptyList())
+        }
+    }
+
     val validSections = remember(categorySections, isKidMode) {
         val base = categorySections.filter { sec ->
             sec.items.isNotEmpty() &&
@@ -165,6 +165,25 @@ fun HomeScreen(
             viewModel = viewModel,
             onBack = { selectedOttPlatform = null }
         )
+    } else if (selectedNollywoodChannel != null) {
+        NollywoodChannelDetailScreen(
+            channel = selectedNollywoodChannel!!,
+            onPlayMovieGroup = { group ->
+                val ep = group.primaryEpisode
+                val movie = MovieSubject(
+                    id = group.groupId,
+                    name = group.title,
+                    poster = group.highResThumbnailUrl.ifBlank { group.fallbackThumbnailUrl },
+                    backdrop = group.highResThumbnailUrl.ifBlank { group.fallbackThumbnailUrl },
+                    description = group.channelName,
+                    isTvShow = group.isSeries,
+                    genres = listOf(if (group.isSeries) "Episode" else "Full Movie", "Nollywood"),
+                    trailerUrl = ep.watchUrl
+                )
+                viewModel.openTrailerPlayer(movie, ep.watchUrl)
+            },
+            onBack = { selectedNollywoodChannel = null }
+        )
     } else if (viewModel.isDashboardLoading || (viewModel.isCategoryLoading && bannerMovies.isEmpty() && validSections.isEmpty() && categoryMovies.isEmpty())) {
         DashboardShimmerScreen()
     } else {
@@ -197,6 +216,7 @@ fun HomeScreen(
         LaunchedEffect(Unit) {
             com.example.data.repository.ProgrammeTrackerStore.ensureLoaded(homeContext)
             com.example.util.UserSignalsAndRegionManager.init(homeContext)
+            com.example.util.UserSignalsAndRegionManager.refreshRegionFromWorker(homeContext)
             com.example.data.repository.PromoRepository.ensureStarted(homeContext)
         }
 
@@ -329,7 +349,7 @@ fun HomeScreen(
                                     heroMovie.genres.joinToString(" • ")
                                 },
                                 primaryLabel = "Play Now",
-                                secondaryIcon = if (isFav) Icons.Filled.Check else Icons.Filled.Add,
+                                secondaryIcon = if (isFav) Icons.Rounded.Check else Icons.Rounded.Add,
                                 secondaryContentDescription = if (isFav) "In Watchlist" else "Add to Watchlist",
                                 onPrimaryClick = { viewModel.selectSubject(heroMovie) },
                                 onSecondaryClick = { viewModel.toggleFavorite(heroMovie) },
@@ -352,7 +372,7 @@ fun HomeScreen(
                                 metadataItems = listOfNotNull("DMXplay Promo", promo.promoCode.takeIf { it.isNotBlank() }?.let { "Code: $it" }),
                                 synopsis = promo.subtitle,
                                 primaryLabel = promo.ctaLabel,
-                                secondaryIcon = Icons.Filled.LocalOffer,
+                                secondaryIcon = Icons.Rounded.LocalOffer,
                                 secondaryContentDescription = "View offer details",
                                 onPrimaryClick = { runPromoCta(promo) },
                                 onSecondaryClick = { activePromoModal = promo },
@@ -378,13 +398,13 @@ fun HomeScreen(
                         testTagPrefix = "home_hero",
                         topRightActions = {
                             com.example.ui.components.GlassCircleActionButton(
-                                icon = Icons.Filled.Search,
+                                icon = Icons.Rounded.Search,
                                 contentDescription = "Search",
                                 onClick = onNavigateToSearch,
                                 modifier = Modifier.testTag("home_search_button")
                             )
                             com.example.ui.components.GlassCircleActionButton(
-                                icon = Icons.Filled.Notifications,
+                                icon = Icons.Rounded.Notifications,
                                 contentDescription = "Notifications and Reminders",
                                 tint = CyanAccent,
                                 onClick = onNavigateToNotifications,
@@ -409,13 +429,13 @@ fun HomeScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             com.example.ui.components.GlassCircleActionButton(
-                                icon = Icons.Filled.Search,
+                                icon = Icons.Rounded.Search,
                                 contentDescription = "Search",
                                 onClick = onNavigateToSearch,
                                 modifier = Modifier.testTag("home_search_button")
                             )
                             com.example.ui.components.GlassCircleActionButton(
-                                icon = Icons.Filled.Notifications,
+                                icon = Icons.Rounded.Notifications,
                                 contentDescription = "Notifications and Reminders",
                                 tint = CyanAccent,
                                 onClick = onNavigateToNotifications,
@@ -543,7 +563,7 @@ fun HomeScreen(
                                     .testTag("home_history_view_all")
                             ) {
                                 Text("See all", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CyanAccent)
-                                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
                             }
                         }
                         LazyRow(
@@ -598,7 +618,7 @@ fun HomeScreen(
                                                     .size(38.dp)
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Filled.PlayArrow, contentDescription = "Resume", tint = Color.White, modifier = Modifier.size(22.dp))
+                                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume", tint = Color.White, modifier = Modifier.size(22.dp))
                                                 }
                                             }
                                             LinearProgressIndicator(
@@ -690,7 +710,7 @@ fun HomeScreen(
                                     .testTag("home_top10_see_all")
                             ) {
                                 Text("See all", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CyanAccent)
-                                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
                             }
                         }
                         LazyRow(
@@ -797,7 +817,7 @@ fun HomeScreen(
                                                         .background(Color.Black.copy(alpha = 0.45f))
                                                 ) {
                                                     Icon(
-                                                        imageVector = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                                         contentDescription = if (isFav) "Remove from favorites" else "Add to favorites",
                                                         tint = if (isFav) Color(0xFFFF5C8A) else Color.White,
                                                         modifier = Modifier.size(18.dp)
@@ -828,7 +848,7 @@ fun HomeScreen(
                                             ) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Icon(
-                                                        imageVector = Icons.Filled.Star,
+                                                        imageVector = Icons.Rounded.Star,
                                                         contentDescription = null,
                                                         tint = AccentAmber,
                                                         modifier = Modifier.size(14.dp)
@@ -912,6 +932,48 @@ fun HomeScreen(
                 }
             }
 
+            // 7b. YouTube Featured Picks Mixed into Genres (Music Videos, Nollywood, Trailers, Shorts)
+            if (!isKidMode && videoPoolBundle.shorts.isNotEmpty()) {
+                item(key = "home_yt_shorts") {
+                    HomeShortsShelf(shorts = videoPoolBundle.shorts)
+                }
+            }
+            if (!isKidMode && videoPoolBundle.musicVideos.isNotEmpty()) {
+                item(key = "home_yt_music_videos") {
+                    HomeFeaturedYouTubeShelf(
+                        title = "Trending Music Videos",
+                        badgeLabel = "MUSIC CARD",
+                        items = videoPoolBundle.musicVideos,
+                        isMusicCardDestination = true,
+                        onItemClick = { item ->
+                            com.example.util.MediaSourceRouter.openMusicCard(
+                                item = item,
+                                playlistLabel = "Trending Music Videos",
+                                relatedItems = videoPoolBundle.musicVideos
+                            )
+                        }
+                    )
+                }
+            }
+            if (!isKidMode && popularChannels.isNotEmpty()) {
+                item(key = "home_popular_nollywood_channels") {
+                    HomePopularChannelsShelf(
+                        channels = popularChannels,
+                        onChannelClick = { ch -> selectedNollywoodChannel = ch }
+                    )
+                }
+            }
+            if (!isKidMode && videoPoolBundle.upcomingTrailers.isNotEmpty()) {
+                item(key = "home_yt_upcoming_trailers") {
+                    HomeLinkedTrailersShelf(
+                        title = "Upcoming Release Trailers",
+                        badgeLabel = "COMING SOON",
+                        trailers = videoPoolBundle.upcomingTrailers,
+                        onOpenMovieCard = { card -> viewModel.selectSubject(card.movieSubject) }
+                    )
+                }
+            }
+
             // 8. Clean 4-pill Quick Actions Row (replaces 7 stacked top pills!)
             item(key = "home_quick_hub_actions") {
                 Column(
@@ -938,7 +1000,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Filled.LiveTv, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Live TV", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -955,7 +1017,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("DMX AI Guide", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -1006,7 +1068,7 @@ fun HomeScreen(
                                     .testTag("home_favorites_view_all")
                             ) {
                                 Text("See all", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CyanAccent)
-                                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
                             }
                         }
                         LazyRow(
@@ -1079,7 +1141,7 @@ fun HomeScreen(
                 }
             }
 
-            // 12. Remaining Catalog Shelves (or grid fallback)
+            // 12. Remaining Catalog Shelves (or grid fallback) mixed with YouTube Featured Picks
             if (validSections.size > 1) {
                 tailSections.forEachIndexed { index, section ->
                     item(key = "tail_sec_${index}_${section.title}") {
@@ -1088,6 +1150,78 @@ fun HomeScreen(
                             homeContext = homeContext,
                             onSelectMovie = { viewModel.selectSubject(it) },
                             onSeeAll = { selectedCatalogSection = section }
+                        )
+                    }
+                    if (!isKidMode && index == 0 && videoPoolBundle.nollywood.isNotEmpty()) {
+                        item(key = "home_yt_nollywood") {
+                            HomeFeaturedYouTubeShelf(
+                                title = "Nollywood Movies",
+                                badgeLabel = "FULL MOVIES",
+                                items = videoPoolBundle.nollywood,
+                                isMusicCardDestination = false,
+                                onItemClick = { item ->
+                                    viewModel.selectSubject(com.example.util.MediaSourceRouter.toMovieSubject(item))
+                                }
+                            )
+                        }
+                    }
+                    if (!isKidMode && index == 1 && videoPoolBundle.mixtapes.isNotEmpty()) {
+                        item(key = "home_yt_mixtapes") {
+                            HomeFeaturedYouTubeShelf(
+                                title = "Mixtapes & Non-Stops",
+                                badgeLabel = "AUDIO / VIDEO",
+                                items = videoPoolBundle.mixtapes,
+                                isMusicCardDestination = true,
+                                onItemClick = { item ->
+                                    com.example.util.MediaSourceRouter.openMusicCard(
+                                        item = item,
+                                        playlistLabel = "Mixtapes & Non-Stops",
+                                        relatedItems = videoPoolBundle.mixtapes
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    if (!isKidMode && index == 2 && videoPoolBundle.hittingTrailers.isNotEmpty()) {
+                        item(key = "home_yt_hitting_trailers") {
+                            HomeLinkedTrailersShelf(
+                                title = "Hitting Trailers",
+                                badgeLabel = "TRENDING",
+                                trailers = videoPoolBundle.hittingTrailers,
+                                onOpenMovieCard = { card -> viewModel.selectSubject(card.movieSubject) }
+                            )
+                        }
+                    }
+                }
+                if (!isKidMode && videoPoolBundle.comedy.isNotEmpty()) {
+                    item(key = "home_yt_comedy") {
+                        HomeFeaturedYouTubeShelf(
+                            title = "Comedy",
+                            badgeLabel = "VIDEO POOL",
+                            items = videoPoolBundle.comedy,
+                            isMusicCardDestination = false,
+                            onItemClick = { item ->
+                                viewModel.openTrailerPlayer(
+                                    com.example.util.MediaSourceRouter.toMovieSubject(item),
+                                    item.url
+                                )
+                            }
+                        )
+                    }
+                }
+                if (!isKidMode && videoPoolBundle.sports.isNotEmpty()) {
+                    item(key = "home_yt_sports") {
+                        HomeFeaturedYouTubeShelf(
+                            title = "Sports",
+                            badgeLabel = "HIGHLIGHTS",
+                            items = videoPoolBundle.sports,
+                            isMusicCardDestination = false,
+                            onItemClick = { item ->
+                                viewModel.openTrailerPlayer(
+                                    com.example.util.MediaSourceRouter.toMovieSubject(item),
+                                    item.url
+                                )
+                            }
                         )
                     }
                 }
@@ -1137,7 +1271,7 @@ fun HomeScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Filled.WifiOff, contentDescription = "Connection issue", tint = TextSecondary, modifier = Modifier.size(54.dp))
+                                Icon(Icons.Rounded.WifiOff, contentDescription = "Connection issue", tint = TextSecondary, modifier = Modifier.size(54.dp))
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text("Unable to load feed", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -1148,7 +1282,7 @@ fun HomeScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = CinematicRed),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Icon(Icons.Filled.Refresh, contentDescription = "Retry", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry", modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Retry", fontWeight = FontWeight.Bold)
                                 }
@@ -1240,7 +1374,7 @@ fun HomeScreen(
                     ) {
                         Text("Your Playlists", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         TextButton(onClick = { showCreatePlaylistDialog = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Create", color = CyanAccent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1471,7 +1605,7 @@ private fun HomeSectionShelf(
                     color = CyanAccent
                 )
                 Icon(
-                    imageVector = Icons.Filled.ChevronRight,
+                    imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = "See all ${section.title}",
                     tint = CyanAccent,
                     modifier = Modifier.size(16.dp)
@@ -1490,7 +1624,7 @@ private fun HomeSectionShelf(
             item(key = "view_all_${section.title}") {
                 Surface(
                     onClick = onSeeAll,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = UnifiedPosterShape,
                     color = ObsidianCard,
                     border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.55f)),
                     modifier = Modifier
@@ -1521,7 +1655,7 @@ private fun HomeSectionShelf(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Filled.ChevronRight,
+                                    imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = "View all ${section.title}",
                                     tint = CyanAccent,
                                     modifier = Modifier.size(24.dp)
@@ -1563,13 +1697,13 @@ private fun Top10RankPosterCard(
         modifier = Modifier
             .width(148.dp)
             .height(182.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(UnifiedPosterShape)
             .clickable(onClick = onClick)
             .testTag("top10_card_$rank")
     ) {
         // Poster shifted right so the bold rank numeral overlaps its bottom-left edge
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = UnifiedPosterShape,
             color = ObsidianCard,
             border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.55f)),
             shadowElevation = 6.dp,
@@ -1613,7 +1747,7 @@ private fun Top10RankPosterCard(
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Star,
+                                imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
                                 tint = AccentAmber,
                                 modifier = Modifier.size(10.dp)
@@ -1966,7 +2100,7 @@ fun AllCatalogScreen(
                 modifier = Modifier.testTag("ranking_back_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back",
                     tint = TextPrimary
                 )
@@ -2221,7 +2355,7 @@ fun AllCatalogScreen(
                                                     if (!movie.rating.isNullOrBlank() && movie.rating != "0" && movie.rating != "0.0") {
                                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                                             Icon(
-                                                                imageVector = Icons.Filled.Star,
+                                                                imageVector = Icons.Rounded.Star,
                                                                 contentDescription = null,
                                                                 tint = AccentAmber,
                                                                 modifier = Modifier.size(13.dp)
@@ -2263,7 +2397,7 @@ fun AllCatalogScreen(
                                                         .testTag("ranking_like_${movie.id}")
                                                 ) {
                                                     Icon(
-                                                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                                         contentDescription = if (isLiked) "Unlike ${movie.name}" else "Like ${movie.name}",
                                                         tint = if (isLiked) Color(0xFFFF3B6B) else TextSecondary,
                                                         modifier = Modifier
@@ -2413,7 +2547,7 @@ fun AllCatalogScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            imageVector = Icons.Filled.Star,
+                                            imageVector = Icons.Rounded.Star,
                                             contentDescription = null,
                                             tint = AccentAmber,
                                             modifier = Modifier.size(13.dp)

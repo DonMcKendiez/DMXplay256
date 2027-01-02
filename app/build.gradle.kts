@@ -47,6 +47,19 @@ android {
       ?: System.getenv("XVIDEOS_API_TOKEN")
       ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
     buildConfigField("String", "XVIDEOS_API_TOKEN", "\"$xvideosApiToken\"")
+
+    fun readSafeSecret(key: String): String {
+      val v = (envProps.getProperty(key) ?: System.getenv(key) ?: "").trim()
+      val clean = if (v.equals("NOT_CONFIGURED", ignoreCase = true)) "" else v
+      return clean.replace("\\", "\\\\").replace("\"", "\\\"")
+    }
+    buildConfigField("String", "FIREBASE_API_KEY", "\"${readSafeSecret("FIREBASE_API_KEY")}\"")
+    buildConfigField("String", "FIREBASE_AUTH_DOMAIN", "\"${readSafeSecret("FIREBASE_AUTH_DOMAIN")}\"")
+    buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${readSafeSecret("FIREBASE_PROJECT_ID")}\"")
+    buildConfigField("String", "FIREBASE_STORAGE_BUCKET", "\"${readSafeSecret("FIREBASE_STORAGE_BUCKET")}\"")
+    buildConfigField("String", "FIREBASE_MESSAGING_SENDER_ID", "\"${readSafeSecret("FIREBASE_MESSAGING_SENDER_ID")}\"")
+    buildConfigField("String", "FIREBASE_APP_ID", "\"${readSafeSecret("FIREBASE_APP_ID")}\"")
+    buildConfigField("String", "FIREBASE_MEASUREMENT_ID", "\"${readSafeSecret("FIREBASE_MEASUREMENT_ID")}\"")
   }
 
   val keystorePropertiesFile = rootProject.file("key.properties")
@@ -147,6 +160,7 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
+  implementation(libs.play.services.auth)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
@@ -156,6 +170,7 @@ dependencies {
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   debugImplementation(libs.androidx.compose.ui.tooling)
+  testImplementation(libs.junit)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
   implementation(libs.androidx.media3.exoplayer)

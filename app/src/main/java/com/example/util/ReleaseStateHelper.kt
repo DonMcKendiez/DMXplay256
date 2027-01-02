@@ -2,12 +2,13 @@ package com.example.util
 
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 /**
  * Unified release-date & trailer classifier shared across cards, DetailScreen,
- * and PlayerScreen so upcoming scheduled releases cleanly swap Stream/Download
- * for in-player Watch Trailer mode (supporting both direct MP4/HLS and YouTube).
+ * and PlayerScreen. Actual releaseDate always takes priority over stale status
+ * strings so movies switch from Trailer to full Movie stream immediately on release.
  */
 object ReleaseStateHelper {
 
@@ -44,7 +45,18 @@ object ReleaseStateHelper {
     }
 
     fun buildPrivacyEnhancedEmbedUrl(videoId: String): String {
-        return "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1"
+        return "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=https://dmxplay.site&fs=1"
+    }
+
+    fun parseReleaseDateMillis(releaseDate: String?): Long? {
+        val rawDate = releaseDate.orEmpty().trim()
+        if (rawDate.length >= 10 && Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(rawDate)) {
+            return runCatching {
+                val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+                fmt.parse(rawDate.substring(0, 10))?.time
+            }.getOrNull()
+        }
+        return null
     }
 
     fun isFutureRelease(
@@ -52,11 +64,6 @@ object ReleaseStateHelper {
         year: String? = null,
         releaseStatus: String? = null
     ): Boolean {
-        val statusLower = releaseStatus.orEmpty().trim().lowercase(Locale.US)
-        if (statusLower.isNotEmpty() && UPCOMING_KEYWORDS.any { statusLower.contains(it) }) {
-            return true
-        }
-
         val today = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -65,20 +72,23 @@ object ReleaseStateHelper {
         }
         val currentYear = today.get(Calendar.YEAR)
 
-        val rawDate = releaseDate.orEmpty().trim()
-        if (rawDate.length >= 10 && Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(rawDate)) {
-            val parsed = runCatching {
-                val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
-                fmt.parse(rawDate.substring(0, 10))
-            }.getOrNull()
-            if (parsed != null && parsed.time > today.timeInMillis) {
-                return true
-            }
+        // 1. Concrete release date ALWAYS wins over stale "Upcoming"/"Coming Soon" flags.
+        val parsedMillis = parseReleaseDateMillis(releaseDate)
+        if (parsedMillis != null) {
+            return parsedMillis > today.timeInMillis
         }
 
+        // 2. Fallback to year check if no exact date is present.
         val rawYear = (year.orEmpty().trim().take(4)).toIntOrNull()
-            ?: (rawDate.take(4)).toIntOrNull()
-        if (rawYear != null && rawYear > currentYear) {
+            ?: (releaseDate.orEmpty().trim().take(4)).toIntOrNull()
+        if (rawYear != null) {
+            if (rawYear > currentYear) return true
+            if (rawYear < currentYear) return false
+        }
+
+        // 3. Only rely on status keywords when no exact date/year already proves release.
+        val statusLower = releaseStatus.orEmpty().trim().lowercase(Locale.US)
+        if (statusLower.isNotEmpty() && UPCOMING_KEYWORDS.any { statusLower.contains(it) }) {
             return true
         }
 
@@ -86,15 +96,10 @@ object ReleaseStateHelper {
     }
 
     fun formatReleaseDateLabel(releaseDate: String?, year: String?): String {
-        val rawDate = releaseDate.orEmpty().trim()
-        if (rawDate.length >= 10 && Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(rawDate)) {
-            val formatted = runCatching {
-                val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
-                val outFmt = SimpleDateFormat("MMM d, yyyy", Locale.US)
-                val parsed = inFmt.parse(rawDate.substring(0, 10))
-                if (parsed != null) "Releases ${outFmt.format(parsed)}" else null
-            }.getOrNull()
-            if (!formatted.isNullOrBlank()) return formatted
+        val parsedMillis = parseReleaseDateMillis(releaseDate)
+        if (parsedMillis != null) {
+            val outFmt = SimpleDateFormat("MMM d, yyyy", Locale.US)
+            return "Releases ${outFmt.format(Date(parsedMillis))}"
         }
         val yr = year.orEmpty().trim()
         return if (yr.isNotEmpty() && yr != "null") "Coming $yr" else "Coming Soon"

@@ -431,7 +431,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             val activity = context as? android.app.Activity
             if (activity != null) {
                 activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                com.example.util.SystemBarsHelper.showSystemBars(activity)
             }
         } else {
             if (viewModel.activeW2GRoom != null) {
@@ -443,7 +443,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             val activity = context as? android.app.Activity
             if (activity != null) {
                 activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                com.example.util.SystemBarsHelper.showSystemBars(activity)
             }
         }
     }
@@ -1279,24 +1279,20 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     LaunchedEffect(currentConfig.orientation) {
         val act = context as? android.app.Activity
         if (currentConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-            act?.window?.decorView?.systemUiVisibility = (
-                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            )
+            com.example.util.SystemBarsHelper.enterImmersiveFullscreen(act)
         } else {
-            act?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+            com.example.util.SystemBarsHelper.showSystemBars(act)
         }
     }
 
     DisposableEffect(Unit) {
         val activity = context as? android.app.Activity
-        // Auto-rotate by default whenever the user tilts the phone
-        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        // Follow the device's system auto-rotate setting by default
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         onDispose {
             exoPlayer.release()
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+            com.example.util.SystemBarsHelper.showSystemBars(activity)
         }
     }
 
@@ -1408,12 +1404,20 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             }
 
             if (youtubeTrailerId != null) {
-                val badgeLabel = remember(subject.id, viewModel.isTrailerMode) {
+                val badgeLabel = remember(subject.id, subject.name, subject.genres, subject.isTvShow, viewModel.isTrailerMode) {
+                    val lowerTitle = subject.name.lowercase()
+                    val lowerGenres = subject.genres.joinToString(" ").lowercase()
+                    val combined = "$lowerTitle $lowerGenres"
                     when {
-                        subject.id.startsWith("nolly_") -> "NOLLYWOOD"
-                        subject.id.startsWith("ytmv_") -> "MUSIC VIDEO"
-                        viewModel.isTrailerMode -> "TRAILER"
-                        else -> "YOUTUBE HD"
+                        subject.id.startsWith("ytmv_") || combined.contains("music video") || combined.contains("mixtape") || combined.contains("non stop") || combined.contains("nonstop") -> "MUSIC VIDEO"
+                        subject.id.startsWith("nolly_") && (combined.contains("part ") || combined.contains("ep ") || combined.contains("episode") || subject.isTvShow) -> "EPISODE"
+                        subject.id.startsWith("nolly_") || combined.contains("full movie") || combined.contains("nollywood") -> "FULL MOVIE"
+                        subject.id.startsWith("yt_trailer_") || combined.contains("trailer") || combined.contains("teaser") -> "TRAILER"
+                        combined.contains("comedy") || combined.contains("skit") || combined.contains("stand up") -> "COMEDY"
+                        combined.contains("sports") || combined.contains("highlight") || combined.contains("goals") -> "SPORTS"
+                        subject.isTvShow || combined.contains("episode") -> "EPISODE"
+                        combined.contains("full") && combined.contains("movie") -> "FULL MOVIE"
+                        else -> "CLIP"
                     }
                 }
                 com.example.ui.components.UnifiedYouTubePlayer(
@@ -1427,12 +1431,12 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                         val activity = context as? android.app.Activity
                         if (isFullscreen) {
                             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                            com.example.util.SystemBarsHelper.showSystemBars(activity)
                         } else {
                             viewModel.clearTrailerMode()
                             viewModel.playInfo = null
                             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                            com.example.util.SystemBarsHelper.showSystemBars(activity)
                         }
                     },
                     onToggleFullscreen = {
@@ -1440,9 +1444,10 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                         if (activity != null) {
                             if (isFullscreen) {
                                 activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                                com.example.util.SystemBarsHelper.showSystemBars(activity)
                             } else {
                                 activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                com.example.util.SystemBarsHelper.enterImmersiveFullscreen(activity)
                             }
                         }
                     },
@@ -2689,7 +2694,7 @@ private fun BoxScope.PlayerVishaControlsSection(
                 val activity = context as? android.app.Activity
                 if (isFullscreen) {
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                    com.example.util.SystemBarsHelper.showSystemBars(activity)
                 } else {
                     if (viewModel.activeW2GRoom != null) {
                         viewModel.leaveActiveW2GRoom()
@@ -2698,7 +2703,7 @@ private fun BoxScope.PlayerVishaControlsSection(
                     viewModel.clearTrailerMode()
                     viewModel.playInfo = null
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                    com.example.util.SystemBarsHelper.showSystemBars(activity)
                 }
             },
             onTogglePlayPause = {
@@ -2757,14 +2762,10 @@ private fun BoxScope.PlayerVishaControlsSection(
                 val activity = context as? android.app.Activity
                 if (isFullscreen) {
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    activity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                    com.example.util.SystemBarsHelper.showSystemBars(activity)
                 } else {
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    activity?.window?.decorView?.systemUiVisibility = (
-                        android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                            or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    )
+                    com.example.util.SystemBarsHelper.enterImmersiveFullscreen(activity)
                 }
             },
             onCycleAspectRatio = onCycleAspectRatio,
@@ -3863,7 +3864,7 @@ fun OfflinePlayerScreen(
             offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
             offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            offlineActivity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+            com.example.util.SystemBarsHelper.showSystemBars(offlineActivity)
             onDismiss()
         }
     }
@@ -3978,7 +3979,7 @@ fun OfflinePlayerScreen(
     }
 
     DisposableEffect(fileToPlay) {
-        offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isOfflineBuffering = (state == androidx.media3.common.Player.STATE_BUFFERING)
@@ -4013,14 +4014,14 @@ fun OfflinePlayerScreen(
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            offlineActivity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+            com.example.util.SystemBarsHelper.showSystemBars(offlineActivity)
         }
     }
 
-    // Allow auto-rotate by default during offline playback
+    // Follow device system auto-rotate setting during offline playback
     LaunchedEffect(Unit) {
         if (offlineActivity != null) {
-            offlineActivity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            offlineActivity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -4502,7 +4503,7 @@ fun OfflinePlayerScreen(
                         offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     } else {
                         offlineActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                        offlineActivity?.window?.decorView?.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
+                        com.example.util.SystemBarsHelper.showSystemBars(offlineActivity)
                         onDismiss()
                     }
                 },

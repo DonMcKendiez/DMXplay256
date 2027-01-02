@@ -1,0 +1,21 @@
+{
+  "name": "DMXplay",
+  "short_name": "DMXplay",
+  "description": "Stream movies, series, Nollywood, music with synced lyrics, and live TV across Android, TV, Watch, and iOS.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050914",
+  "theme_color": "#050914",
+  "icons": [
+    {
+      "src": "./assets/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./assets/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,10 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +51,10 @@ import com.example.ui.icons.SmoothIcons
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MovieViewModel
 import com.example.util.ImageOptimizer
+import com.example.util.ReleaseReminderManager
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 /**
  * Reusable frosted blue-cyan blockquote card revealed as the user scrolls
@@ -87,6 +98,119 @@ fun DetailScreen(viewModel: MovieViewModel) {
     val trackedItems by com.example.data.repository.ProgrammeTrackerStore.trackedFlow.collectAsState()
     val followedSet by com.example.util.UserSignalsAndRegionManager.followedFlow.collectAsState()
     val isTracked = trackedItems.any { it.targetId == subject.id }
+    val reminderScope = rememberCoroutineScope()
+    var isReminded by remember(subject.id) {
+        mutableStateOf(ReleaseReminderManager.isReminded(context, subject.id))
+    }
+
+    val openDeviceCalendarFallback: (Long, String) -> Unit = { dateMillis, label ->
+        val calIntent = ReleaseReminderManager.createDeviceCalendarIntent(
+            title = subject.name,
+            releaseDateMillis = dateMillis,
+            description = "${subject.name} releases on DMXplay ($label). Open DMXplay to stream it!"
+        )
+        runCatching { context.startActivity(calIntent) }
+    }
+
+    val calendarConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val token = ReleaseReminderManager.extractAccessTokenFromIntent(context, result.data)
+        reminderScope.launch {
+            val outcome = ReleaseReminderManager.enableReminder(
+                context = context,
+                subjectId = subject.id,
+                title = subject.name,
+                releaseDate = subject.releaseDate,
+                year = subject.year,
+                explicitAccessToken = token
+            )
+            isReminded = true
+            if (outcome.googleCalendarSynced) {
+                val msg = if (outcome.firedImmediately) {
+                    "Release alert sent and synced to Google Calendar"
+                } else {
+                    "Reminder set and synced to Google Calendar"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Release alert set! Opening calendar to save task.",
+                    Toast.LENGTH_LONG
+                ).show()
+                openDeviceCalendarFallback(outcome.reminder.releaseDateMillis, outcome.reminder.releaseLabel)
+            }
+        }
+    }
+
+    val activateReminder: () -> Unit = {
+        reminderScope.launch {
+            when (val auth = ReleaseReminderManager.authorizeGoogleCalendar(context)) {
+                is ReleaseReminderManager.CalendarAuthResult.NeedsResolution -> {
+                    val req = IntentSenderRequest.Builder(auth.pendingIntent).build()
+                    runCatching { calendarConsentLauncher.launch(req) }.onFailure {
+                        val outcome = ReleaseReminderManager.enableReminder(
+                            context = context,
+                            subjectId = subject.id,
+                            title = subject.name,
+                            releaseDate = subject.releaseDate,
+                            year = subject.year
+                        )
+                        isReminded = true
+                        Toast.makeText(context, "Release alert set! Opening calendar to save task.", Toast.LENGTH_LONG).show()
+                        openDeviceCalendarFallback(outcome.reminder.releaseDateMillis, outcome.reminder.releaseLabel)
+                    }
+                }
+                is ReleaseReminderManager.CalendarAuthResult.Authorized -> {
+                    val outcome = ReleaseReminderManager.enableReminder(
+                        context = context,
+                        subjectId = subject.id,
+                        title = subject.name,
+                        releaseDate = subject.releaseDate,
+                        year = subject.year,
+                        explicitAccessToken = auth.accessToken
+                    )
+                    isReminded = true
+                    val message = if (outcome.googleCalendarSynced) {
+                        if (outcome.firedImmediately) "Release alert sent and synced to Google Calendar"
+                        else "Reminder set and synced to Google Calendar"
+                    } else {
+                        "Release alert set! Opening calendar to save task."
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    if (!outcome.googleCalendarSynced) {
+                        openDeviceCalendarFallback(outcome.reminder.releaseDateMillis, outcome.reminder.releaseLabel)
+                    }
+                }
+                is ReleaseReminderManager.CalendarAuthResult.Unavailable -> {
+                    val accountEmail = runCatching { Firebase.auth.currentUser?.email }.getOrNull()
+                    val outcome = ReleaseReminderManager.enableReminder(
+                        context = context,
+                        subjectId = subject.id,
+                        title = subject.name,
+                        releaseDate = subject.releaseDate,
+                        year = subject.year,
+                        accountEmail = accountEmail
+                    )
+                    isReminded = true
+                    val message = if (outcome.firedImmediately) {
+                        "Release alert sent! Add to your calendar."
+                    } else {
+                        "Release alert set! Opening calendar to save task."
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    openDeviceCalendarFallback(outcome.reminder.releaseDateMillis, outcome.reminder.releaseLabel)
+                }
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        activateReminder()
+    }
 
     LaunchedEffect(subject.id) {
         com.example.data.repository.ProgrammeTrackerStore.ensureLoaded(context)
@@ -288,7 +412,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                             .background(Color(0xFF0A1B34).copy(alpha = 0.1f))
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Notifications,
+                                            imageVector = Icons.Rounded.Notifications,
                                             contentDescription = null,
                                             tint = Color(0xFF0A1B34),
                                             modifier = Modifier.size(19.dp)
@@ -493,6 +617,49 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                         )
                                     }
                                 }
+
+                                Surface(
+                                    onClick = {
+                                        if (isReminded) {
+                                            ReleaseReminderManager.removeReminder(context, subject.id)
+                                            isReminded = false
+                                            Toast.makeText(context, "Reminder removed", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val needsNotifPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                ) != PackageManager.PERMISSION_GRANTED
+                                            if (needsNotifPermission) {
+                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                activateReminder()
+                                            }
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = if (isReminded) CyanAccent.copy(alpha = 0.22f) else Color(0xEB050D1E),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isReminded) CyanAccent else CyanAccent.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .size(58.dp)
+                                        .testTag("remind_me_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isReminded) {
+                                                Icons.Rounded.NotificationsActive
+                                            } else {
+                                                Icons.Rounded.NotificationsNone
+                                            },
+                                            contentDescription = if (isReminded) "Remove release reminder" else "Remind me on release",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
                             } else {
                                 Button(
                                     onClick = {
@@ -581,6 +748,74 @@ fun DetailScreen(viewModel: MovieViewModel) {
             // 2. Scroll-Revealed Blockquote: Genres + Quick Actions (AI Guide, Favorite, Track, Playlist)
             item {
                 MovieBlockquoteCard {
+                    val hasCardTrailer = subject.trailerUrl.startsWith("http", ignoreCase = true)
+                    if (hasCardTrailer) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = { viewModel.openTrailerPlayer(subject, subject.trailerUrl) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = ElectricBlue.copy(alpha = 0.25f),
+                                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("movie_card_watch_trailer")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = SmoothIcons.Play,
+                                        contentDescription = "Watch Trailer",
+                                        tint = CyanAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Watch Official Trailer",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (com.example.util.MediaSourceRouter.isYouTubeSource(url = subject.trailerUrl)) {
+                                Surface(
+                                    onClick = {
+                                        com.example.util.MediaSourceRouter.requestYouTubeDownload(
+                                            title = "${subject.name} (Trailer)",
+                                            subtitle = subject.year ?: "Official Trailer",
+                                            url = subject.trailerUrl,
+                                            thumbnailUrl = subject.backdrop ?: subject.poster
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = SapphireElevated,
+                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("movie_card_download_trailer")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Download Trailer via YouTube Downloader",
+                                            tint = CyanAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
                     Text(
                         text = "Actions & Topics",
                         fontSize = 16.sp,
@@ -641,7 +876,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                 .heightIn(min = 48.dp)
                                 .testTag("detail_ai_guide_button")
                         ) {
-                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Guide", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -660,7 +895,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "Favorite",
                                     tint = Color.White,
                                     modifier = Modifier.size(21.dp)
@@ -697,7 +932,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                 .testTag("detail_track_button")
                         ) {
                             Icon(
-                                imageVector = if (isTracked) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
+                                imageVector = if (isTracked) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
                                 contentDescription = "Track",
                                 modifier = Modifier.size(18.dp)
                             )
@@ -771,7 +1006,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                             )
                                         } else {
                                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Filled.Person, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(28.dp))
+                                                Icon(Icons.Rounded.Person, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(28.dp))
                                             }
                                         }
                                     }
@@ -1011,7 +1246,7 @@ fun DetailScreen(viewModel: MovieViewModel) {
                                 ) {
                                     Text(pl.name, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                                     Icon(
-                                        imageVector = if (contains) Icons.Filled.Check else Icons.Filled.Add,
+                                        imageVector = if (contains) Icons.Rounded.Check else Icons.Rounded.Add,
                                         contentDescription = null,
                                         tint = CyanAccent
                                     )

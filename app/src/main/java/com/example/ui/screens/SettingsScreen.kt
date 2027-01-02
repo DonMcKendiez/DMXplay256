@@ -246,7 +246,26 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Downloads & Offline Library Row
+                        // Unified Download Row (offline media + link downloader queue)
+                        val settingsLinkDownloads by com.example.downloads.SmartDownloadManager.downloads.collectAsState()
+                        val settingsAudioTasks by com.example.downloads.AutoResumeDownloadManager.audioTasks.collectAsState()
+                        val settingsOfflineMusic by com.example.downloads.AutoResumeDownloadManager.offlineMusic.collectAsState()
+                        val unifiedDownloadCount = remember(
+                            viewModel.downloadedFiles,
+                            viewModel.activeDownloads,
+                            settingsLinkDownloads,
+                            settingsAudioTasks,
+                            settingsOfflineMusic
+                        ) {
+                            val activeAudioCount = settingsAudioTasks.count {
+                                it.status != com.example.data.local.DownloadTaskStatus.COMPLETED
+                            }
+                            viewModel.downloadedFiles.size +
+                                viewModel.activeDownloads.size +
+                                settingsLinkDownloads.size +
+                                activeAudioCount +
+                                settingsOfflineMusic.size
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -260,20 +279,20 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Filled.DownloadForOffline,
-                                    contentDescription = "Downloads",
+                                    contentDescription = "Download",
                                     tint = CyanAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "Downloads & Offline Library",
+                                        text = "Download",
                                         fontSize = 15.sp,
                                         color = TextPrimary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "${viewModel.downloadedFiles.size} saved offline • auto-resumes",
+                                        text = "$unifiedDownloadCount items • offline & link queue",
                                         fontSize = 12.sp,
                                         color = TextSecondary
                                     )
@@ -281,49 +300,7 @@ fun SettingsScreen(
                             }
                             Icon(
                                 imageVector = Icons.Filled.ChevronRight,
-                                contentDescription = "Open Downloads",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        HorizontalDivider(color = BorderGlow.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 14.dp))
-
-                        // Link Downloader Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .clickable { onNavigateToDownloader() }
-                                .padding(14.dp)
-                                .testTag("settings_link_downloader_row"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.AddLink,
-                                    contentDescription = "Link Downloader",
-                                    tint = ElectricBlue,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Link Downloader (YouTube MP3/MP4)",
-                                        fontSize = 15.sp,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Paste link or search videos • Auto Engine Ready",
-                                        fontSize = 12.sp,
-                                        color = CyanAccent
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = Icons.Filled.ChevronRight,
-                                contentDescription = "Open Link Downloader",
+                                contentDescription = "Open Download",
                                 tint = TextSecondary,
                                 modifier = Modifier.size(18.dp)
                             )

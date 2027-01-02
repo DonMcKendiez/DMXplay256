@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
@@ -21,12 +22,41 @@ object AppCheckStatus {
     @Volatile var hasInjectedDebugToken: Boolean = false
     @Volatile var debugTokenHint: String = ""
     @Volatile var lastInitError: String = ""
+    @Volatile var configSource: String = "default"
+}
+
+private fun initializeFirebaseFromSecrets(context: Context) {
+    val apiKey = BuildConfig.FIREBASE_API_KEY.trim()
+    val appId = BuildConfig.FIREBASE_APP_ID.trim()
+    val projectId = BuildConfig.FIREBASE_PROJECT_ID.trim()
+    if (apiKey.isNotBlank() && appId.isNotBlank() && projectId.isNotBlank()) {
+        val builder = FirebaseOptions.Builder()
+            .setApiKey(apiKey)
+            .setApplicationId(appId)
+            .setProjectId(projectId)
+        BuildConfig.FIREBASE_STORAGE_BUCKET.trim().takeIf { it.isNotBlank() }?.let {
+            builder.setStorageBucket(it)
+        }
+        BuildConfig.FIREBASE_MESSAGING_SENDER_ID.trim().takeIf { it.isNotBlank() }?.let {
+            builder.setGcmSenderId(it)
+        }
+        BuildConfig.FIREBASE_MEASUREMENT_ID.trim().takeIf { it.isNotBlank() }?.let {
+            builder.setGaTrackingId(it)
+        }
+        FirebaseApp.initializeApp(context, builder.build())
+        AppCheckStatus.configSource = "BuildConfig Secrets"
+        Log.i(TAG, "Firebase initialized from BuildConfig Secrets ($projectId).")
+    } else {
+        FirebaseApp.initializeApp(context)
+        AppCheckStatus.configSource = "Default config (add FIREBASE_* secrets to override)"
+        Log.w(TAG, "FIREBASE_* BuildConfig secrets empty — using default Firebase initialization.")
+    }
 }
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+            initializeFirebaseFromSecrets(context)
         }
 
         if (BuildConfig.DEBUG) {

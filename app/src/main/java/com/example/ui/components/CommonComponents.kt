@@ -249,7 +249,7 @@ fun MovieGridItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(ObsidianCard)
         ) {
             val optimalPosterUrl = androidx.compose.runtime.remember(movie.poster) {

@@ -12,6 +12,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import com.example.ui.components.PlayingEqualizerBars
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -167,21 +172,33 @@ fun MusicMiniPlayer(
                 Spacer(modifier = Modifier.width(12.dp))
                 val cacheBadges by com.example.downloads.SmartDownloadManager.cacheBadges.collectAsState()
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PlayingEqualizerBars(
+                            isPlaying = isPlaying,
+                            color = Color.White,
+                            barWidth = 2.dp,
+                            maxBarHeight = 11.dp
+                        )
+                        Text(
+                            text = track.title,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = track.artist,
-                            color = TextSecondary,
+                            color = Color.White.copy(alpha = 0.72f),
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -194,25 +211,25 @@ fun MusicMiniPlayer(
                 }
                 IconButton(onClick = onToggleLike) {
                     Icon(
-                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (isLiked) "Unlike track" else "Like track",
-                        tint = if (isLiked) CyanAccent else TextPrimary,
+                        tint = if (isLiked) CyanAccent else Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 IconButton(onClick = onTogglePlay) {
                     if (isBuffering) {
                         CircularProgressIndicator(
-                            color = CyanAccent,
+                            color = Color.White,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(20.dp)
                         )
                     } else {
                         Icon(
-                            imageVector = if (isPlaying) com.example.ui.icons.SmoothIcons.Pause else com.example.ui.icons.SmoothIcons.Play,
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(22.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }

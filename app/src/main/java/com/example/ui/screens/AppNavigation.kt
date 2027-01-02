@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -27,7 +28,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -1385,9 +1388,35 @@ fun MainContent(viewModel: MovieViewModel) {
     }
 
     val historyItems by viewModel.historyList.collectAsState()
+    val isTelevisionDevice = remember(context) { com.example.util.DeviceFormFactor.isTelevision(context) }
+    val isWatchDevice = remember(context) { com.example.util.DeviceFormFactor.isWatch(context) }
+    var forceFullUiOnWatch by rememberSaveable { mutableStateOf(false) }
+
+    if (isWatchDevice && !forceFullUiOnWatch &&
+        viewModel.selectedSubject == null &&
+        viewModel.playInfo == null &&
+        viewModel.playingDownloadedFile == null &&
+        !viewModel.isLiveTvPlaying
+    ) {
+        WatchCompanionScreen(
+            viewModel = viewModel,
+            onOpenLiveTv = {
+                forceFullUiOnWatch = true
+                handleTabSelection("livetv")
+            },
+            onOpenMusic = {
+                forceFullUiOnWatch = true
+                openMusicMode()
+            },
+            onOpenFullApp = {
+                forceFullUiOnWatch = true
+            }
+        )
+        return
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ObsidianDark)) {
-        val isWideScreen = maxWidth >= 600.dp
+        val isWideScreen = isTelevisionDevice || maxWidth >= 600.dp
         val canShowNav = !showGlobalMusicFullPlayer &&
             viewModel.playInfo == null &&
             viewModel.playingDownloadedFile == null &&
@@ -1472,14 +1501,14 @@ fun MainContent(viewModel: MovieViewModel) {
                         )
                         "notifications" -> com.example.ui.screens.hubs.NotificationsRemindersScreen(
                             viewModel = viewModel,
-                            onOpenDownloads = { activeTab = "download" },
+                            onOpenDownloads = { activeTab = "settings" },
                             onOpenScheduled = { activeTab = "scheduled" },
                             onBack = { activeTab = "home" }
                         )
                         "stats" -> com.example.ui.screens.hubs.ContinueWatchingStatsScreen(
                             viewModel = viewModel,
                             onOpenHistory = { activeTab = "history" },
-                            onOpenDownloads = { activeTab = "download" },
+                            onOpenDownloads = { activeTab = "settings" },
                             onBack = { activeTab = "home" }
                         )
                         "search" -> SearchScreen(viewModel)
@@ -1515,8 +1544,19 @@ fun MainContent(viewModel: MovieViewModel) {
                             viewModel,
                             onBack = { activeTab = "settings" }
                         )
-                        "download" -> DownloadScreen(viewModel, initialTab = 0)
-                        "yt_downloader" -> DownloadScreen(viewModel, initialTab = 1)
+                        "download" -> DownloadScreen(
+                            viewModel = viewModel,
+                            onBack = if (isForceUpdateActive) null else ({ activeTab = "settings" })
+                        )
+                        "yt_downloader" -> YtDownloaderScreen(
+                            onPlayVideo = { ytItem ->
+                                val subject = com.example.util.MediaSourceRouter.toMovieSubject(ytItem)
+                                viewModel.openTrailerPlayer(subject, ytItem.url)
+                            },
+                            onOpenMovieCard = { movieSubject ->
+                                viewModel.selectSubject(movieSubject)
+                            }
+                        )
                         "ai_key_billing" -> AiKeyBillingScreen(
                             onBack = { activeTab = "settings" }
                         )
@@ -1984,6 +2024,58 @@ fun MainContent(viewModel: MovieViewModel) {
             }
         }
 
+        // Global Music Card Overlay (for music videos, mixtapes, non-stops)
+        val activeMusicCard by com.example.util.MediaSourceRouter.activeMusicCard.collectAsState()
+        activeMusicCard?.let { cardPayload ->
+            MusicCardScreen(
+                payload = cardPayload,
+                onPlayVideo = { ytItem ->
+                    com.example.util.MediaSourceRouter.closeMusicCard()
+                    viewModel.openTrailerPlayer(
+                        com.example.util.MediaSourceRouter.toMovieSubject(ytItem),
+                        ytItem.url
+                    )
+                },
+                onBack = { com.example.util.MediaSourceRouter.closeMusicCard() }
+            )
+        }
+
+        // Global TikTok-Style Full-Screen Shorts Streaming Player
+        val activeShorts by com.example.util.MediaSourceRouter.activeShorts.collectAsState()
+        activeShorts?.let { shortsPayload ->
+            ShortsPlayerScreen(
+                payload = shortsPayload,
+                onClose = { com.example.util.MediaSourceRouter.closeShorts() }
+            )
+        }
+
+        // Global YouTube-Exclusive Format Picker / Smart Downloader Sheet
+        val activeDlPicker by com.example.util.MediaSourceRouter.activeDownloadPicker.collectAsState()
+        activeDlPicker?.let { dlPayload ->
+            MediaFormatPickerSheet(
+                title = dlPayload.title,
+                subtitle = dlPayload.subtitle,
+                thumbnailUrl = dlPayload.thumbnailUrl,
+                onSelectFormat = { fmt ->
+                    com.example.downloads.SmartDownloadManager.enqueueDownload(
+                        context = context,
+                        videoId = dlPayload.videoId,
+                        title = dlPayload.title,
+                        subtitle = dlPayload.subtitle,
+                        sourceUrl = dlPayload.sourceUrl,
+                        thumbnailUrl = dlPayload.thumbnailUrl,
+                        format = fmt
+                    )
+                    android.widget.Toast.makeText(
+                        context,
+                        "Added ${fmt.label} to Download",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDismiss = { com.example.util.MediaSourceRouter.closeDownloadPicker() }
+            )
+        }
+
         // WhatsApp Channel Welcome Popup on App Open (168-hour cooldown)
         if (showWhatsAppDialog && viewModel.playInfo == null && updateInfo == null && !viewModel.showSubscriptionScreen) {
             WhatsAppJoinDialog(
@@ -2324,22 +2416,22 @@ private fun FloatingPillBottomBar(
     val items = remember(isForceUpdateActive, isAdultModeEnabled, isKidModeActive) {
         if (isForceUpdateActive) {
             listOf(
-                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download")
+                NavTabItem("download", "Download", Icons.Rounded.Download, Icons.Rounded.Download, "nav_download")
             )
         } else {
             buildList {
                 if (isAdultModeEnabled && !isKidModeActive) {
-                    add(NavTabItem("adult_mode", "Adult", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_adult_mode"))
+                    add(NavTabItem("adult_mode", "Adult", Icons.Rounded.Lock, Icons.Rounded.Lock, "nav_adult_mode"))
                 }
                 addAll(
                     listOf(
-                        NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-                        NavTabItem("search", "Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-                        NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
-                        NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
-                        NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
-                        NavTabItem("yt_downloader", "Download", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
-                        NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+                        NavTabItem("home", "Home", Icons.Rounded.Home, Icons.Rounded.Home, "nav_home"),
+                        NavTabItem("search", "Search", Icons.Rounded.Search, Icons.Rounded.Search, "nav_search"),
+                        NavTabItem("chats", "Chats", Icons.Rounded.Forum, Icons.Rounded.Forum, "nav_chats"),
+                        NavTabItem("livetv", "Live TV", Icons.Rounded.LiveTv, Icons.Rounded.LiveTv, "nav_livetv"),
+                        NavTabItem("music", "Music", Icons.Rounded.MusicNote, Icons.Rounded.MusicNote, "nav_music"),
+                        NavTabItem("yt_downloader", "Video Pool", Icons.Rounded.VideoLibrary, Icons.Rounded.VideoLibrary, "nav_yt_downloader"),
+                        NavTabItem("settings", "Settings", Icons.Rounded.Settings, Icons.Rounded.Settings, "nav_settings")
                     )
                 )
             }
@@ -2388,7 +2480,7 @@ private fun FloatingPillBottomBar(
                     Icon(
                         imageVector = if (selected) item.filledIcon else item.outlinedIcon,
                         contentDescription = item.label,
-                        tint = if (selected) Color.White else TextSecondary,
+                        tint = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.size(22.dp)
                     )
                     if (item.id == "chats" && unreadChatAlerts > 0) {
@@ -2421,24 +2513,24 @@ private fun TabletSidebarRail(
     val items = remember(isForceUpdateActive, isAdultModeEnabled, isKidModeActive) {
         if (isForceUpdateActive) {
             listOf(
-                NavTabItem("download", "Downloads", Icons.Filled.Download, Icons.Outlined.Download, "nav_download")
+                NavTabItem("download", "Download", Icons.Rounded.Download, Icons.Rounded.Download, "nav_download")
             )
         } else {
             buildList {
                 if (isAdultModeEnabled && !isKidModeActive) {
-                    add(NavTabItem("adult_mode", "Adult Mode", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_adult_mode"))
+                    add(NavTabItem("adult_mode", "Adult Mode", Icons.Rounded.Lock, Icons.Rounded.Lock, "nav_adult_mode"))
                 }
                 addAll(
                     listOf(
-                        NavTabItem("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-                        NavTabItem("search", "Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-                        NavTabItem("chats", "Chats", Icons.Filled.Forum, Icons.Outlined.Forum, "nav_chats"),
-                        NavTabItem("livetv", "Live TV", Icons.Filled.LiveTv, Icons.Outlined.LiveTv, "nav_livetv"),
-                        NavTabItem("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
-                        NavTabItem("yt_downloader", "Downloader", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, "nav_yt_downloader"),
-                        NavTabItem("ai_key_billing", "AI Key & Billing", Icons.Filled.Key, Icons.Outlined.Key, "nav_ai_key_billing"),
-                        NavTabItem("inbox", "Inbox", Icons.Filled.Lock, Icons.Outlined.Lock, "nav_inbox"),
-                        NavTabItem("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+                        NavTabItem("home", "Home", Icons.Rounded.Home, Icons.Rounded.Home, "nav_home"),
+                        NavTabItem("search", "Explore", Icons.Rounded.Search, Icons.Rounded.Search, "nav_search"),
+                        NavTabItem("chats", "Chats", Icons.Rounded.Forum, Icons.Rounded.Forum, "nav_chats"),
+                        NavTabItem("livetv", "Live TV", Icons.Rounded.LiveTv, Icons.Rounded.LiveTv, "nav_livetv"),
+                        NavTabItem("music", "Music", Icons.Rounded.MusicNote, Icons.Rounded.MusicNote, "nav_music"),
+                        NavTabItem("yt_downloader", "Video Pool", Icons.Rounded.VideoLibrary, Icons.Rounded.VideoLibrary, "nav_yt_downloader"),
+                        NavTabItem("ai_key_billing", "AI Key & Billing", Icons.Rounded.Key, Icons.Rounded.Key, "nav_ai_key_billing"),
+                        NavTabItem("inbox", "Inbox", Icons.Rounded.Lock, Icons.Rounded.Lock, "nav_inbox"),
+                        NavTabItem("settings", "Settings", Icons.Rounded.Settings, Icons.Rounded.Settings, "nav_settings")
                     )
                 )
             }
@@ -2486,14 +2578,25 @@ private fun TabletSidebarRail(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Primary destinations
+            // Primary destinations (D-pad focusable for Android TV & remotes)
             items.forEach { item ->
                 val selected = activeTab == item.id
+                val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val isFocused by interactionSource.collectIsFocusedAsState()
                 Surface(
                     onClick = { onSelectTab(item.id) },
+                    interactionSource = interactionSource,
                     shape = RoundedCornerShape(16.dp),
-                    color = if (selected) ElectricBlue.copy(alpha = 0.22f) else Color.Transparent,
-                    border = if (selected) BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)) else null,
+                    color = when {
+                        isFocused -> ElectricBlue.copy(alpha = 0.34f)
+                        selected -> ElectricBlue.copy(alpha = 0.22f)
+                        else -> Color.Transparent
+                    },
+                    border = when {
+                        isFocused -> BorderStroke(2.dp, CyanAccent)
+                        selected -> BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f))
+                        else -> null
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -2507,7 +2610,7 @@ private fun TabletSidebarRail(
                         Icon(
                             imageVector = if (selected) item.filledIcon else item.outlinedIcon,
                             contentDescription = item.label,
-                            tint = if (selected) CyanAccent else TextSecondary,
+                            tint = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(21.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))

@@ -20,7 +20,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -850,7 +851,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                     ),
                     synopsis = "Currently airing live on ${ch.name} — tap Watch Live to tune in or open Live Guide for ongoing schedules.",
                     primaryLabel = "Watch Live",
-                    secondaryIcon = if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    secondaryIcon = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     secondaryContentDescription = if (isFav) "Remove favorite channel" else "Favorite channel",
                     onPrimaryClick = { activePlayingChannel = ch },
                     onSecondaryClick = {
@@ -1055,7 +1056,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                             placeholder = { Text("Search channel...", color = TextSecondary, fontSize = 13.sp) },
                             leadingIcon = {
-                                Icon(Icons.Filled.Search, contentDescription = "Search", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = TextSecondary, modifier = Modifier.size(20.dp))
                             },
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
@@ -1137,7 +1138,7 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "iptv_empty") {
                         Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Filled.TvOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(46.dp))
+                                Icon(Icons.Rounded.TvOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(46.dp))
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text("No channels found", color = TextSecondary, fontSize = 15.sp)
                             }
@@ -1493,7 +1494,7 @@ fun ChannelItemCard(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Filled.Tv,
+                        imageVector = Icons.Rounded.Tv,
                         contentDescription = null,
                         tint = TextSecondary,
                         modifier = Modifier.size(28.dp)
@@ -1835,14 +1836,14 @@ fun UnifiedLiveTvPlayerDialog(
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             updateSystemBars(true)
         } else {
-            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             updateSystemBars(false)
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             updateSystemBars(false)
             exoPlayer.stop()
             exoPlayer.release()
@@ -2400,7 +2401,7 @@ fun UnifiedLiveTvPlayerDialog(
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Lock, contentDescription = "Locked", tint = CinematicRed, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = CinematicRed, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Screen Locked (Tap to Unlock)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -2442,7 +2443,7 @@ fun UnifiedLiveTvPlayerDialog(
                                         .size(38.dp)
                                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                 ) {
-                                    Icon(Icons.Filled.ArrowBack, contentDescription = "Close", tint = Color.White)
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close", tint = Color.White)
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -2508,7 +2509,7 @@ fun UnifiedLiveTvPlayerDialog(
                                             .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                     ) {
                                         Icon(
-                                            Icons.Filled.Audiotrack,
+                                            Icons.Rounded.Audiotrack,
                                             contentDescription = "Audio Tracks",
                                             tint = Color.White,
                                             modifier = Modifier.size(18.dp)
@@ -2524,7 +2525,7 @@ fun UnifiedLiveTvPlayerDialog(
                                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                 ) {
                                     Icon(
-                                        Icons.Filled.Refresh,
+                                        Icons.Rounded.Refresh,
                                         contentDescription = "Reload",
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
@@ -2572,7 +2573,7 @@ fun UnifiedLiveTvPlayerDialog(
                                             .size(34.dp)
                                             .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                     ) {
-                                        Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
                                 }
 
@@ -2587,7 +2588,7 @@ fun UnifiedLiveTvPlayerDialog(
                                         .size(34.dp)
                                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                 ) {
-                                    Icon(Icons.Filled.LockOpen, contentDescription = "Lock Controls", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.LockOpen, contentDescription = "Lock Controls", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
 
                                 // Fullscreen / Landscape Rotation Button
@@ -2600,7 +2601,7 @@ fun UnifiedLiveTvPlayerDialog(
                                         .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                 ) {
                                     Icon(
-                                        imageVector = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                        imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                                         contentDescription = "Fullscreen",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp)
@@ -2828,7 +2829,7 @@ fun UnifiedLiveTvPlayerDialog(
                                             .background(Color.Black.copy(alpha = 0.6f), CircleShape)
                                     ) {
                                         Icon(
-                                            imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                                            imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                                             contentDescription = if (isMuted) "Unmute" else "Mute",
                                             tint = Color.White,
                                             modifier = Modifier.size(18.dp)
@@ -2885,7 +2886,7 @@ fun UnifiedLiveTvPlayerDialog(
                                         fontSize = 14.sp
                                     )
                                     if (track.isSelected) {
-                                        Icon(Icons.Filled.Check, contentDescription = "Selected", tint = CinematicRed, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = CinematicRed, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -2941,7 +2942,7 @@ fun UnifiedLiveTvPlayerDialog(
                             modifier = Modifier.padding(20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = CinematicRed, modifier = Modifier.size(40.dp))
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = CinematicRed, modifier = Modifier.size(40.dp))
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("Stream Unavailable", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Spacer(modifier = Modifier.height(4.dp))

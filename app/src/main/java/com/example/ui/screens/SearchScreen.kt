@@ -109,7 +109,7 @@ fun MovieGridItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
         ) {
             val optimalPosterUrl = androidx.compose.runtime.remember(movie.poster) {
                 com.example.util.ImageOptimizer.getOptimalUrl(movie.poster, 360)
@@ -158,39 +158,136 @@ fun MovieGridItem(
     }
 }
 
+private sealed class VideoPoolSearchItem {
+    abstract val keyId: String
+    abstract val title: String
+    abstract val subtitle: String
+    abstract val thumbUrl: String
+    abstract val sourceBadge: String
+
+    data class YouTubeItem(val yt: com.example.data.network.YouTubeSearchResult) : VideoPoolSearchItem() {
+        override val keyId: String get() = "yt_${yt.videoId}"
+        override val title: String get() = yt.title
+        override val subtitle: String get() = listOf(yt.channel, yt.durationText).filter { it.isNotBlank() }.joinToString(" • ")
+        override val thumbUrl: String get() = yt.thumbnailUrl
+        override val sourceBadge: String get() = if (yt.isShort) "SHORT" else "YOUTUBE"
+    }
+
+    data class MusicItem(val track: com.example.data.model.MusicTrack) : VideoPoolSearchItem() {
+        override val keyId: String get() = "mus_${track.id}"
+        override val title: String get() = track.title
+        override val subtitle: String get() = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • ")
+        override val thumbUrl: String get() = track.artworkUrl
+        override val sourceBadge: String get() = "MUSIC"
+    }
+}
+
 @Composable
 fun SearchScreen(viewModel: MovieViewModel) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val results by viewModel.searchResults.collectAsState()
-    var searchInput by remember { mutableStateOf(viewModel.searchQuery) }
-    var isSearchSubmitted by remember { mutableStateOf(false) }
-    var searchMode by remember { mutableIntStateOf(0) } // 0 = Catalog, 1 = YouTube
-    var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    var ytResults by remember { mutableStateOf<List<com.example.data.network.YouTubeSearchResult>>(emptyList()) }
-    var ytLoading by remember { mutableStateOf(false) }
-    var ytDownloadTarget by remember { mutableStateOf<com.example.data.network.YouTubeSearchResult?>(null) }
-    val searchListState = rememberLazyListState()
 
-    val runYouTubeSearch: (String) -> Unit = { q ->
-        val clean = q.trim()
+    val catalogResults by viewModel.searchResults.collectAsState()
+    val suggestions by viewModel.searchSuggestions.collectAsState()
+
+    var searchInput by remember { mutableStateOf(viewModel.searchQuery) }
+    var isSearchSubmitted by remember { mutableStateOf(viewModel.searchQuery.isNotBlank() && catalogResults.isNotEmpty()) }
+
+    var ytSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var videoPoolResults by remember { mutableStateOf<List<VideoPoolSearchItem>>(emptyList()) }
+    var nollywoodResults by remember { mutableStateOf<List<com.example.data.network.YouTubeSearchResult>>(emptyList()) }
+    var shortsResults by remember { mutableStateOf<List<com.example.data.network.YouTubeSearchResult>>(emptyList()) }
+
+    var videoPoolLoading by remember { mutableStateOf(false) }
+    var nollywoodLoading by remember { mutableStateOf(false) }
+    var shortsLoading by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    val runUnifiedSearch: (String) -> Unit = { raw ->
+        val clean = raw.trim()
         if (clean.isNotBlank()) {
-            isSearchSubmitted = true
-            ytSuggestions = emptyList()
             focusManager.clearFocus()
-            scope.launch {
-                ytLoading = true
-                ytResults = com.example.data.network.YouTubeMediaExtractor.searchYouTubeVideos(clean, limit = 20)
-                ytLoading = false
+            ytSuggestions = emptyList()
+
+            // Sensitive auto-detection: pasted YouTube URLs go straight to YouTube downloader
+            val directYtId = com.example.data.network.YouTubeMediaExtractor.extractVideoId(clean)
+            if (com.example.data.network.YouTubeMediaExtractor.isYouTubeUrl(clean) && directYtId != null) {
+                com.example.util.MediaSourceRouter.requestYouTubeDownload(
+                    id = directYtId,
+                    title = "YouTube Media ($directYtId)",
+                    subtitle = "Direct Link",
+                    url = clean,
+                    thumbnailUrl = com.example.data.network.YouTubeMediaExtractor.bestThumbnailUrl(directYtId)
+                )
+            } else {
+                isSearchSubmitted = true
+                // Fire ALL search APIs simultaneously in parallel
+                viewModel.searchMovies(clean, immediate = true)
+
+                searchJob?.cancel()
+                searchJob = scope.launch {
+                    videoPoolLoading = true
+                    nollywoodLoading = true
+                    shortsLoading = true
+
+                    val ytDef = launch {
+                        val ytFuture = launch {
+                            val ytRes = runCatching {
+                                com.example.data.network.YouTubeMediaExtractor.searchYouTubeVideos(clean, limit = 16)
+                            }.getOrDefault(emptyList())
+                            val musRes = runCatching {
+                                com.example.data.network.YtMusicNetworkClient.search(clean).first
+                            }.getOrDefault(emptyList())
+                            val combined = buildList {
+                                val maxLen = maxOf(ytRes.size, musRes.size)
+                                val seenVid = mutableSetOf<String>()
+                                for (i in 0 until maxLen) {
+                                    musRes.getOrNull(i)?.let { tr ->
+                                        if (seenVid.add(tr.id)) add(VideoPoolSearchItem.MusicItem(tr))
+                                    }
+                                    ytRes.getOrNull(i)?.let { yt ->
+                                        if (seenVid.add(yt.videoId)) add(VideoPoolSearchItem.YouTubeItem(yt))
+                                    }
+                                }
+                            }
+                            videoPoolResults = combined
+                            videoPoolLoading = false
+                        }
+                        ytFuture.join()
+                    }
+
+                    val nollyDef = launch {
+                        val q = if (clean.contains("nollywood", true)) clean else "$clean nollywood full movie"
+                        nollywoodResults = runCatching {
+                            com.example.data.network.YouTubeMediaExtractor.searchYouTubeVideos(
+                                q,
+                                limit = 10,
+                                searchType = "nollywood"
+                            )
+                        }.getOrDefault(emptyList())
+                        nollywoodLoading = false
+                    }
+
+                    val shortsDef = launch {
+                        shortsResults = runCatching {
+                            com.example.data.network.YouTubeMediaExtractor.searchYouTubeShorts(clean, limit = 10)
+                        }.getOrDefault(emptyList())
+                        shortsLoading = false
+                    }
+
+                    ytDef.join()
+                    nollyDef.join()
+                    shortsDef.join()
+                }
             }
         }
     }
 
-    LaunchedEffect(searchInput, searchMode) {
-        if (searchMode != 1) return@LaunchedEffect
+    // Live YouTube suggestions alongside catalog suggestions when typing
+    LaunchedEffect(searchInput) {
         val q = searchInput.trim()
-        if (q.length < 2) {
+        if (q.length < 2 || com.example.data.network.YouTubeMediaExtractor.isYouTubeUrl(q)) {
             ytSuggestions = emptyList()
             return@LaunchedEffect
         }
@@ -202,24 +299,13 @@ fun SearchScreen(viewModel: MovieViewModel) {
         viewModel.loadSearchSuggestions()
     }
 
-    // Auto-load more results when scrolling near the bottom of search results
-    val shouldLoadMore = remember {
-        derivedStateOf {
-            val totalItems = searchListState.layoutInfo.totalItemsCount
-            val lastVisible = searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            searchMode == 0 && totalItems > 0 && lastVisible >= totalItems - 4
-        }
-    }
-    LaunchedEffect(shouldLoadMore.value) {
-        if (shouldLoadMore.value && viewModel.canSearchLoadMore && !viewModel.isSearchLoadingMore) {
-            viewModel.loadMoreSearchResults()
-        }
-    }
-
     BackHandler(enabled = searchInput.isNotEmpty()) {
+        searchJob?.cancel()
         searchInput = ""
         isSearchSubmitted = false
-        ytResults = emptyList()
+        videoPoolResults = emptyList()
+        nollywoodResults = emptyList()
+        shortsResults = emptyList()
         ytSuggestions = emptyList()
         viewModel.searchMovies("")
         focusManager.clearFocus()
@@ -231,54 +317,52 @@ fun SearchScreen(viewModel: MovieViewModel) {
             .background(ObsidianDark)
             .statusBarsPadding()
             .displayCutoutPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(vertical = 12.dp)
     ) {
+        // Unified Search Bar (single entry point for ALL sources + YouTube link auto-detect)
         OutlinedTextField(
             value = searchInput,
             onValueChange = {
                 searchInput = it
                 isSearchSubmitted = false
                 if (it.isBlank()) {
+                    searchJob?.cancel()
                     viewModel.searchMovies("")
-                    ytResults = emptyList()
+                    videoPoolResults = emptyList()
+                    nollywoodResults = emptyList()
+                    shortsResults = emptyList()
                     ytSuggestions = emptyList()
-                } else if (searchMode == 0) {
+                } else {
                     viewModel.loadSearchSuggestions(it)
                 }
             },
             placeholder = {
                 Text(
-                    if (searchMode == 0) "Search IMDb movies, series & anime…" else "Search YouTube videos & music…",
+                    "Search movies, series, Video Pool, music or paste link…",
                     color = TextSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.5.sp
                 )
             },
             leadingIcon = {
-                IconButton(onClick = {
-                    if (searchInput.isNotBlank()) {
-                        if (searchMode == 1) {
-                            runYouTubeSearch(searchInput)
-                        } else {
-                            isSearchSubmitted = true
-                            viewModel.searchMovies(searchInput, immediate = true)
-                            focusManager.clearFocus()
-                        }
-                    }
-                }) {
+                IconButton(onClick = { runUnifiedSearch(searchInput) }) {
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = "Search",
-                        tint = if (searchInput.isNotBlank()) (if (searchMode == 1) CyanAccent else CinematicRed) else TextSecondary
+                        tint = if (searchInput.isNotBlank()) CyanAccent else TextSecondary
                     )
                 }
             },
             trailingIcon = {
                 if (searchInput.isNotEmpty()) {
                     IconButton(onClick = {
+                        searchJob?.cancel()
                         searchInput = ""
                         isSearchSubmitted = false
-                        ytResults = emptyList()
+                        videoPoolResults = emptyList()
+                        nollywoodResults = emptyList()
+                        shortsResults = emptyList()
                         ytSuggestions = emptyList()
                         viewModel.searchMovies("")
                     }) {
@@ -287,368 +371,344 @@ fun SearchScreen(viewModel: MovieViewModel) {
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    if (searchInput.isNotBlank()) {
-                        if (searchMode == 1) {
-                            runYouTubeSearch(searchInput)
-                        } else {
-                            isSearchSubmitted = true
-                            viewModel.searchMovies(searchInput, immediate = true)
-                            focusManager.clearFocus()
-                        }
-                    }
-                }
-            ),
+            keyboardActions = KeyboardActions(onSearch = { runUnifiedSearch(searchInput) }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 focusedContainerColor = ObsidianCard,
                 unfocusedContainerColor = ObsidianCard,
-                focusedBorderColor = if (searchMode == 1) CyanAccent else CinematicRed,
-                unfocusedBorderColor = Color.Transparent
+                focusedBorderColor = CyanAccent,
+                unfocusedBorderColor = BorderGlow.copy(alpha = 0.45f)
             ),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(24.dp),
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 16.dp)
                 .testTag("search_text_input")
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Catalog | YouTube segmented switcher
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ObsidianCard, RoundedCornerShape(50))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(0 to "Catalog", 1 to "YouTube").forEach { (idx, label) ->
-                val selected = searchMode == idx
-                Surface(
-                    onClick = {
-                        searchMode = idx
-                        if (searchInput.isNotBlank()) {
-                            if (idx == 1) runYouTubeSearch(searchInput)
-                            else {
-                                isSearchSubmitted = true
-                                viewModel.searchMovies(searchInput, immediate = true)
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(50),
-                    color = if (selected) (if (idx == 1) ElectricBlue else CinematicRed) else Color.Transparent,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag(if (idx == 0) "search_tab_catalog" else "search_tab_youtube")
+        // Instant YouTube URL detection chip when user pastes a link
+        val typedYtId = remember(searchInput) {
+            if (com.example.data.network.YouTubeMediaExtractor.isYouTubeUrl(searchInput)) {
+                com.example.data.network.YouTubeMediaExtractor.extractVideoId(searchInput)
+            } else null
+        }
+        if (typedYtId != null) {
+            Surface(
+                onClick = { runUnifiedSearch(searchInput) },
+                shape = RoundedCornerShape(16.dp),
+                color = SapphireElevated,
+                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("search_yt_link_detected")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(
-                            text = label,
-                            color = if (selected) Color.White else TextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                        )
+                    Icon(Icons.Filled.Link, contentDescription = null, tint = CyanAccent)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("YouTube link detected", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Tap to open YouTube Downloader formats", color = CyanAccent, fontSize = 11.sp)
                     }
+                    Icon(Icons.Filled.Download, contentDescription = "Open Downloader", tint = CyanAccent)
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (searchMode == 1) {
-            if (ytLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = CyanAccent)
-                }
-            } else if (!isSearchSubmitted || searchInput.isBlank()) {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (ytSuggestions.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "YouTube Suggestions",
-                                color = CyanAccent,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                        }
-                        items(ytSuggestions) { s ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .background(ObsidianCard, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        searchInput = s
-                                        runYouTubeSearch(s)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Filled.Search, null, tint = CyanAccent, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(s, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    } else {
-                        item {
-                            Text(
-                                text = "Search YouTube videos, Nollywood movies, or music to watch and download offline.",
-                                color = TextSecondary,
-                                fontSize = 13.5.sp,
-                                modifier = Modifier.padding(vertical = 24.dp)
-                            )
-                        }
-                    }
-                }
-            } else if (ytResults.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No YouTube results for \"$searchInput\"", color = TextSecondary, fontSize = 14.sp)
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 120.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(ytResults, key = { it.videoId }) { yt ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(ObsidianCard, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    focusManager.clearFocus()
-                                    viewModel.openTrailerPlayer(
-                                        MovieSubject(
-                                            id = "yt_${yt.videoId}",
-                                            name = yt.title,
-                                            poster = yt.thumbnailUrl,
-                                            backdrop = yt.thumbnailUrl,
-                                            description = yt.channel,
-                                            isTvShow = false,
-                                            trailerUrl = yt.url
-                                        ),
-                                        yt.url
-                                    )
-                                }
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AsyncImage(
-                                model = yt.thumbnailUrl,
-                                contentDescription = yt.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(width = 112.dp, height = 66.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(SapphireElevated)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(yt.title, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    listOf(yt.channel, yt.durationText).filter { it.isNotBlank() }.joinToString(" • "),
-                                    color = TextSecondary,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { ytDownloadTarget = yt },
-                                modifier = Modifier.testTag("search_yt_dl_${yt.videoId}")
-                            ) {
-                                Icon(Icons.Filled.Download, "Download ${yt.title}", tint = CyanAccent)
-                            }
-                        }
-                    }
-                }
+        if (!isSearchSubmitted || searchInput.isBlank()) {
+            // Merged Trending + Live Suggestions
+            val mergedSuggestions = remember(suggestions, ytSuggestions, searchInput) {
+                (suggestions + ytSuggestions).distinctBy { it.lowercase() }.take(14)
             }
-
-            ytDownloadTarget?.let { target ->
-                MediaFormatPickerSheet(
-                    title = target.title,
-                    subtitle = target.channel.ifBlank { "YouTube" },
-                    thumbnailUrl = target.thumbnailUrl,
-                    onSelectFormat = { fmt ->
-                        com.example.downloads.SmartDownloadManager.enqueueDownload(
-                            context = context,
-                            videoId = target.videoId,
-                            title = target.title,
-                            subtitle = target.channel,
-                            sourceUrl = target.url,
-                            thumbnailUrl = target.thumbnailUrl,
-                            format = fmt
-                        )
-                        android.widget.Toast.makeText(context, "Added ${fmt.label} to Downloads", android.widget.Toast.LENGTH_SHORT).show()
-                    },
-                    onDismiss = { ytDownloadTarget = null }
-                )
-            }
-            return@Column
-        }
-
-        val suggestions by viewModel.searchSuggestions.collectAsState()
-
-        if (viewModel.isSearching) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = CinematicRed)
-            }
-        } else if (!isSearchSubmitted || searchInput.isEmpty()) {
             LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (suggestions.isNotEmpty()) {
+                if (mergedSuggestions.isNotEmpty()) {
                     item {
                         Text(
-                            text = if (searchInput.isEmpty()) "Trending Searches" else "Suggestions",
+                            text = if (searchInput.isEmpty()) "Trending Across DMXplay" else "Suggestions",
                             color = TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            modifier = Modifier.padding(vertical = 6.dp)
                         )
                     }
                 }
-                
-                itemsIndexed(suggestions) { index, suggestion ->
+                itemsIndexed(mergedSuggestions) { index, suggestion ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ObsidianCard)
                             .clickable {
                                 searchInput = suggestion
-                                isSearchSubmitted = true
-                                viewModel.searchMovies(suggestion, immediate = true)
-                                focusManager.clearFocus()
+                                runUnifiedSearch(suggestion)
                             }
-                            .background(ObsidianCard, RoundedCornerShape(8.dp))
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (searchInput.isEmpty()) {
                             Text(
                                 text = "${index + 1}",
-                                color = if (index < 3) CinematicRed else TextSecondary,
+                                color = if (index < 3) CyanAccent else TextSecondary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                modifier = Modifier.width(32.dp)
+                                fontSize = 15.sp,
+                                modifier = Modifier.width(28.dp)
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = "Suggestion",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Icon(Icons.Filled.Search, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                         }
-                        Text(
-                            text = suggestion,
-                            color = TextPrimary,
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (searchInput.isEmpty()) {
-                            Icon(
-                                imageVector = Icons.Filled.TrendingUp,
-                                contentDescription = "Trending",
-                                tint = if (index < 3) CinematicRed else TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Text(suggestion, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.NorthWest, contentDescription = null, tint = TextSecondary.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
                     }
                 }
             }
-        } else if (results.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Filled.SearchOff, contentDescription = "No Results", tint = TextSecondary, modifier = Modifier.size(64.dp))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("No results found for \"$searchInput\"", color = TextSecondary, fontSize = 15.sp)
-                }
-            }
         } else {
-            LazyColumn(
-                state = searchListState,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(results) { movie ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                focusManager.clearFocus()
-                                viewModel.selectSubject(movie)
-                            }
-                            .background(ObsidianCard, RoundedCornerShape(8.dp))
-                            .padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val searchThumb = androidx.compose.runtime.remember(movie.poster) {
-                            com.example.util.ImageOptimizer.getOptimalUrl(movie.poster, 180)
+            val allDone = !viewModel.isSearching && !videoPoolLoading && !nollywoodLoading && !shortsLoading
+            val hasAnyResults = catalogResults.isNotEmpty() || videoPoolResults.isNotEmpty() ||
+                nollywoodResults.isNotEmpty() || shortsResults.isNotEmpty()
+
+            if (allDone && !hasAnyResults) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                        Icon(Icons.Filled.SearchOff, contentDescription = "No Results", tint = TextSecondary, modifier = Modifier.size(60.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("No results found for \"$searchInput\"", color = TextSecondary, fontSize = 15.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { runUnifiedSearch(searchInput) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                        ) {
+                            Text("Retry All Sources", color = Color.White)
                         }
-                        AsyncImage(
-                            model = searchThumb,
-                            contentDescription = movie.name,
-                            contentScale = ContentScale.Crop,
-                            placeholder = androidx.compose.ui.graphics.painter.ColorPainter(com.example.util.ImageOptimizer.parseAverageHue(movie.averageHue, androidx.compose.ui.graphics.Color.DarkGray)),
-                            error = androidx.compose.ui.graphics.painter.ColorPainter(androidx.compose.ui.graphics.Color.DarkGray),
-                            modifier = Modifier
-                                .size(width = 60.dp, height = 90.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(movie.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (movie.genres.isNotEmpty()) {
-                                Text(movie.genres.joinToString(", "), fontSize = 13.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!movie.rating.isNullOrBlank() && movie.rating != "Not available") {
-                                    Icon(Icons.Filled.Star, contentDescription = "Rating", tint = AccentAmber, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(movie.rating, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                }
-                                Text(movie.year ?: "", fontSize = 12.sp, color = TextSecondary)
-                                if (movie.isTvShow) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(3.dp))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 128.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    // ROW 1: Movies & Series (Catalog — ungrouped own row)
+                    if (viewModel.isSearching || catalogResults.isNotEmpty()) {
+                        item(key = "row_catalog") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SearchSourceRowHeader(
+                                    title = "Movies & Series",
+                                    badge = if (viewModel.isSearching) "SEARCHING…" else "${catalogResults.size} RESULTS",
+                                    accent = CinematicRed
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (viewModel.isSearching && catalogResults.isEmpty()) {
+                                    SearchShimmerRow()
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Text("TV", fontSize = 10.sp, color = TextSecondary, fontWeight = FontWeight.Bold)
+                                        items(catalogResults, key = { "cat_${it.id}" }) { movie ->
+                                            MovieGridItem(
+                                                movie = movie,
+                                                modifier = Modifier.width(124.dp),
+                                                titleMaxLines = 2,
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    viewModel.selectSubject(movie)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                if (viewModel.isSearchLoadingMore) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                color = CinematicRed,
-                                strokeWidth = 2.dp
-                            )
+                    // ROW 2: Video Pool (YouTube + Music grouped together as requested)
+                    if (videoPoolLoading || videoPoolResults.isNotEmpty()) {
+                        item(key = "row_video_pool") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SearchSourceRowHeader(
+                                    title = "Video Pool",
+                                    badge = if (videoPoolLoading) "SEARCHING…" else "YOUTUBE • MUSIC",
+                                    accent = CyanAccent
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (videoPoolLoading && videoPoolResults.isEmpty()) {
+                                    SearchShimmerRow(wide = true)
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(videoPoolResults, key = { it.keyId }) { entry ->
+                                            VideoPoolResultTile(
+                                                entry = entry,
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    when (entry) {
+                                                        is VideoPoolSearchItem.MusicItem -> {
+                                                            val related = videoPoolResults.filterIsInstance<VideoPoolSearchItem.MusicItem>().map { it.track }
+                                                            com.example.util.MediaSourceRouter.openMusicCard(
+                                                                track = entry.track,
+                                                                playlistLabel = "Video Pool • Music",
+                                                                relatedTracks = related
+                                                            )
+                                                        }
+                                                        is VideoPoolSearchItem.YouTubeItem -> {
+                                                            if (entry.yt.isShort) {
+                                                                val sList = videoPoolResults.filterIsInstance<VideoPoolSearchItem.YouTubeItem>().map { it.yt }
+                                                                com.example.util.MediaSourceRouter.openShorts(
+                                                                    items = sList,
+                                                                    initialIndex = sList.indexOfFirst { it.videoId == entry.yt.videoId }.coerceAtLeast(0),
+                                                                    initialCategory = "For You"
+                                                                )
+                                                            } else {
+                                                                val relatedYt = videoPoolResults.filterIsInstance<VideoPoolSearchItem.YouTubeItem>().map { it.yt }
+                                                                com.example.util.MediaSourceRouter.openMusicCard(
+                                                                    item = entry.yt,
+                                                                    playlistLabel = "Video Pool • YouTube",
+                                                                    relatedItems = relatedYt
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDownload = {
+                                                    when (entry) {
+                                                        is VideoPoolSearchItem.MusicItem -> {
+                                                            com.example.util.MediaSourceRouter.requestYouTubeDownload(
+                                                                id = entry.track.id,
+                                                                title = entry.track.title,
+                                                                subtitle = entry.track.artist,
+                                                                url = "https://www.youtube.com/watch?v=${entry.track.id}",
+                                                                thumbnailUrl = entry.track.artworkUrl,
+                                                                source = entry.track.source
+                                                            )
+                                                        }
+                                                        is VideoPoolSearchItem.YouTubeItem -> {
+                                                            com.example.util.MediaSourceRouter.requestYouTubeDownload(entry.yt)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ROW 3: Nollywood (own ungrouped labeled row)
+                    if (nollywoodLoading || nollywoodResults.isNotEmpty()) {
+                        item(key = "row_nollywood") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SearchSourceRowHeader(
+                                    title = "Nollywood",
+                                    badge = if (nollywoodLoading) "SEARCHING…" else "FULL MOVIES",
+                                    accent = AccentAmber
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (nollywoodLoading && nollywoodResults.isEmpty()) {
+                                    SearchShimmerRow(wide = true)
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        items(nollywoodResults, key = { "nolly_${it.videoId}" }) { item ->
+                                            VideoPoolResultTile(
+                                                entry = VideoPoolSearchItem.YouTubeItem(item),
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    viewModel.openTrailerPlayer(
+                                                        com.example.util.MediaSourceRouter.toMovieSubject(item),
+                                                        item.url
+                                                    )
+                                                },
+                                                onDownload = { com.example.util.MediaSourceRouter.requestYouTubeDownload(item) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ROW 4: Shorts (vertical cards opening TikTok-style Shorts player)
+                    if (shortsLoading || shortsResults.isNotEmpty()) {
+                        item(key = "row_shorts") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SearchSourceRowHeader(
+                                    title = "Shorts",
+                                    badge = if (shortsLoading) "SEARCHING…" else "VERTICAL FEED",
+                                    accent = RoyalBlueGlow
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (shortsLoading && shortsResults.isEmpty()) {
+                                    SearchShimmerRow()
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        itemsIndexed(shortsResults, key = { _, s -> "sh_${s.videoId}" }) { idx, sh ->
+                                            Surface(
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    com.example.util.MediaSourceRouter.openShorts(
+                                                        items = shortsResults,
+                                                        initialIndex = idx,
+                                                        initialCategory = "For You"
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = ObsidianCard,
+                                                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
+                                                modifier = Modifier
+                                                    .width(128.dp)
+                                                    .height(210.dp)
+                                                    .testTag("search_short_${sh.videoId}")
+                                            ) {
+                                                Box(modifier = Modifier.fillMaxSize()) {
+                                                    AsyncImage(
+                                                        model = sh.thumbnailUrl,
+                                                        contentDescription = sh.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(Brush.verticalGradient(listOf(Color.Transparent, ObsidianDark.copy(alpha = 0.9f))))
+                                                    )
+                                                    Text(
+                                                        text = sh.title,
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomStart)
+                                                            .padding(10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -656,3 +716,130 @@ fun SearchScreen(viewModel: MovieViewModel) {
         }
     }
 }
+
+@Composable
+private fun SearchSourceRowHeader(
+    title: String,
+    badge: String,
+    accent: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+        Text(badge, color = accent, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+    }
+}
+
+@Composable
+private fun SearchShimmerRow(wide: Boolean = false) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(4) {
+            Box(
+                modifier = Modifier
+                    .width(if (wide) 220.dp else 124.dp)
+                    .height(if (wide) 136.dp else 184.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ObsidianCard)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoPoolResultTile(
+    entry: VideoPoolSearchItem,
+    onClick: () -> Unit,
+    onDownload: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianCard,
+        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .width(236.dp)
+            .height(148.dp)
+            .testTag("search_vp_${entry.keyId}")
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = entry.thumbUrl,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.15f), Color.Transparent, ObsidianDark.copy(alpha = 0.92f))
+                        )
+                    )
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (entry is VideoPoolSearchItem.MusicItem) ElectricBlue.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+            ) {
+                Text(
+                    text = entry.sourceBadge,
+                    color = if (entry is VideoPoolSearchItem.MusicItem) Color.White else CyanAccent,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            IconButton(
+                onClick = onDownload,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(2.dp)
+                    .testTag("search_vp_dl_${entry.keyId}")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = CyanAccent, modifier = Modifier.size(16.dp))
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = entry.title,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = entry.subtitle,
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

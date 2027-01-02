@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Android TV Leanback Banner: 320dp x 180dp -->
+    <item android:width="320dp" android:height="180dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#FF050914"
+                android:centerColor="#FF0B1A3B"
+                android:endColor="#FF112A5C"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- Subtle electric blue radial accent -->
+    <item android:width="320dp" android:height="180dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.22"
+                android:centerY="0.5"
+                android:gradientRadius="140dp"
+                android:startColor="#552563EB"
+                android:endColor="#00050914"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- Cyan accent bar along the bottom edge -->
+    <item
+        android:width="320dp"
+        android:height="4dp"
+        android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#FF2563EB"
+                android:endColor="#FF06B6D4"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- DMXplay logo badge on left -->
+    <item
+        android:width="88dp"
+        android:height="88dp"
+        android:gravity="center_vertical|start"
+        android:left="36dp">
+        <shape android:shape="oval">
+            <solid android:color="#FF0C1528" />
+            <stroke
+                android:width="2dp"
+                android:color="#FF06B6D4" />
+        </shape>
+    </item>
+
+    <item
+        android:width="64dp"
+        android:height="64dp"
+        android:drawable="@drawable/ic_app_logo"
+        android:gravity="center_vertical|start"
+        android:left="48dp" />
+
+    <!-- Crisp geometric play triangle badge on right side representing TV streaming -->
+    <item
+        android:width="112dp"
+        android:height="36dp"
+        android:gravity="center_vertical|end"
+        android:right="36dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="18dp" />
+            <gradient
+                android:angle="0"
+                android:startColor="#FF2563EB"
+                android:endColor="#FF06B6D4"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <item
+        android:width="20dp"
+        android:height="20dp"
+        android:drawable="@android:drawable/ic_media_play"
+        android:gravity="center_vertical|end"
+        android:right="82dp" />
+</layer-list>

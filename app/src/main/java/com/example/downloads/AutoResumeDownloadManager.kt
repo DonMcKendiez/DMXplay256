@@ -346,14 +346,8 @@ object AutoResumeDownloadManager {
                                 attemptIndex = attempt - 1
                             )
                             if (resolved is com.example.data.network.MediaResolveResult.Success) {
-                                res = LocalMediaScanner.downloadAudioToDownloads(
-                                    context = appCtx,
-                                    title = task.title,
-                                    streamUrl = resolved.stream.directUrl,
-                                    artist = task.artist.ifBlank { "DMXplay" },
-                                    album = task.album.ifBlank { "DMXplay Offline" },
-                                    partFileOverride = partFile
-                                ) { downloaded, total ->
+                                val stream = resolved.stream
+                                val onProg: (Long, Long) -> Unit = { downloaded, total ->
                                     scope.launch {
                                         dao.updateProgress(
                                             taskId = task.taskId,
@@ -362,6 +356,26 @@ object AutoResumeDownloadManager {
                                             status = DownloadTaskStatus.RUNNING
                                         )
                                     }
+                                }
+                                res = LocalMediaScanner.downloadAudioToDownloads(
+                                    context = appCtx,
+                                    title = task.title,
+                                    streamUrl = stream.directUrl,
+                                    artist = task.artist.ifBlank { "DMXplay" },
+                                    album = task.album.ifBlank { "DMXplay Offline" },
+                                    partFileOverride = partFile,
+                                    onProgress = onProg
+                                )
+                                if (res.isFailure && !stream.fallbackUrl.isNullOrBlank()) {
+                                    res = LocalMediaScanner.downloadAudioToDownloads(
+                                        context = appCtx,
+                                        title = task.title,
+                                        streamUrl = stream.fallbackUrl,
+                                        artist = task.artist.ifBlank { "DMXplay" },
+                                        album = task.album.ifBlank { "DMXplay Offline" },
+                                        partFileOverride = partFile,
+                                        onProgress = onProg
+                                    )
                                 }
                                 if (res.isSuccess) break
                             }

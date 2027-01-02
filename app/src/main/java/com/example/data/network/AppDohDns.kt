@@ -155,8 +155,9 @@ object AppDohDns : Dns {
             val dnsCache = Cache(dir, 5L * 1024 * 1024)
             val bootstrapClient = OkHttpClient.Builder()
                 .cache(dnsCache)
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(4, TimeUnit.SECONDS)
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
+                .callTimeout(3, TimeUnit.SECONDS)
                 .build()
 
             val builder = DnsOverHttps.Builder()
@@ -191,11 +192,8 @@ object AppDohDns : Dns {
             if (e is UnknownHostException && e.message?.contains("NXDOMAIN", ignoreCase = true) == true) {
                 throw e
             }
-            try {
-                doh.lookup(hostname)
-            } catch (_: Exception) {
-                Dns.SYSTEM.lookup(hostname)
-            }
+            // Fall back straight to System DNS instead of retrying a slow/dead DoH server twice
+            Dns.SYSTEM.lookup(hostname)
         }
     }
 

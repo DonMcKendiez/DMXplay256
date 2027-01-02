@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -471,14 +472,32 @@ fun VishaPlayerHudOverlay(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PlayingEqualizerBars(
+                            isPlaying = isPlaying,
+                            color = Color.White,
+                            barWidth = 2.dp,
+                            maxBarHeight = 10.dp
                         )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(
+                                text = if (isPlaying) "Playing" else "Paused",
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -535,7 +554,7 @@ fun VishaPlayerHudOverlay(
                 modifier = Modifier.testTag("player_more_button")
             ) {
                 Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                    imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "More Controls",
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
@@ -566,9 +585,9 @@ fun VishaPlayerHudOverlay(
                     .testTag("player_rewind_10")
             ) {
                 Icon(
-                    imageVector = if (isFullscreen) com.example.ui.icons.SmoothIcons.Rewind else Icons.Filled.SkipPrevious,
+                    imageVector = if (isFullscreen) com.example.ui.icons.SmoothIcons.Rewind else Icons.Rounded.SkipPrevious,
                     contentDescription = "Rewind 10 seconds",
-                    tint = Color.White.copy(alpha = if (isFullscreen) 1f else 0.78f),
+                    tint = Color.White,
                     modifier = Modifier.size(if (isFullscreen) 34.dp else 30.dp)
                 )
             }
@@ -1224,9 +1243,9 @@ fun VishaMoreDrawerOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val modeIcons = listOf(
-                                    VishaRepeatMode.REPEAT_ALL to Icons.Filled.Repeat,
+                                    VishaRepeatMode.REPEAT_ALL to Icons.Rounded.Repeat,
                                     VishaRepeatMode.PLAY_ONCE to com.example.ui.icons.SmoothIcons.Play,
-                                    VishaRepeatMode.REPEAT_ONE to Icons.Filled.RepeatOne,
+                                    VishaRepeatMode.REPEAT_ONE to Icons.Rounded.RepeatOne,
                                     VishaRepeatMode.SHUFFLE to com.example.ui.icons.SmoothIcons.ShuffleLoop
                                 )
                                 modeIcons.forEach { (mode, icon) ->
@@ -1243,7 +1262,7 @@ fun VishaMoreDrawerOverlay(
                                         Icon(
                                             imageVector = icon,
                                             contentDescription = mode.label,
-                                            tint = if (selected) VishaActiveInk else Color.White.copy(alpha = 0.88f),
+                                            tint = if (selected) VishaActiveInk else Color.White,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -1251,30 +1270,30 @@ fun VishaMoreDrawerOverlay(
                             }
                         }
 
-                        // ── 4 × 2 Action Grid ──
+                        // ── 4 × 2 Action Grid (pure white Material Rounded icons) ──
                         Row(modifier = Modifier.fillMaxWidth()) {
                             VishaGridAction(
-                                icon = Icons.Outlined.Mic,
+                                icon = Icons.Rounded.Mic,
                                 label = "Audio Track",
                                 onClick = onAudioTrack,
                                 modifier = Modifier.weight(1f)
                             )
                             VishaGridAction(
-                                icon = Icons.Filled.Tune,
+                                icon = Icons.Rounded.Tune,
                                 label = "Equaliser",
                                 onClick = onEqualiser,
-                                iconTint = if (isEqualizerEnabled) Color(0xFF3B82F6) else Color.White,
+                                iconTint = Color.White,
                                 modifier = Modifier.weight(1f)
                             )
                             VishaGridAction(
-                                icon = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                icon = if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 label = "Favourite",
                                 onClick = onToggleFavourite,
                                 iconTint = if (isFavourite) Color(0xFFFF5D5D) else Color.White,
                                 modifier = Modifier.weight(1f)
                             )
                             VishaGridAction(
-                                icon = Icons.Outlined.Share,
+                                icon = Icons.Rounded.Share,
                                 label = "Share",
                                 onClick = onShare,
                                 modifier = Modifier.weight(1f)
@@ -1283,7 +1302,7 @@ fun VishaMoreDrawerOverlay(
 
                         Row(modifier = Modifier.fillMaxWidth()) {
                             VishaGridAction(
-                                icon = Icons.Outlined.Info,
+                                icon = Icons.Rounded.Info,
                                 label = "Info",
                                 onClick = onInfo,
                                 modifier = Modifier.weight(1f)

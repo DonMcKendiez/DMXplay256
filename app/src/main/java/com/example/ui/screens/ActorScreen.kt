@@ -316,7 +316,7 @@ fun ActorScreen(
                 }
             }
 
-            // Filmography Section (rounded 24.dp cards, NO pricing)
+            // Filmography Section (unified 10dp curve & 2:3 poster ratio matching Home)
             if (credits.isNotEmpty()) {
                 item {
                     Text(
@@ -330,77 +330,81 @@ fun ActorScreen(
                 item {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(credits) { item ->
-                            Surface(
-                                onClick = { onOpenMovie(item) },
-                                shape = RoundedCornerShape(24.dp),
-                                color = ObsidianCard,
-                                border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.55f)),
-                                modifier = Modifier.width(196.dp)
+                            Column(
+                                modifier = Modifier
+                                    .width(116.dp)
+                                    .clickable { onOpenMovie(item) }
+                                    .testTag("actor_credit_${item.id}")
                             ) {
-                                Box(modifier = Modifier.height(250.dp).fillMaxWidth()) {
-                                    AsyncImage(
-                                        model = item.poster.ifBlank { item.backdrop },
-                                        contentDescription = item.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                                                )
-                                            )
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth()
-                                            .padding(14.dp)
-                                    ) {
-                                        Text(
-                                            text = item.name,
-                                            color = Color.White,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                Surface(
+                                    shape = UnifiedPosterShape,
+                                    color = ObsidianCard,
+                                    border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(UNIFIED_POSTER_ASPECT_RATIO)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        AsyncImage(
+                                            model = item.poster.ifBlank { item.backdrop },
+                                            contentDescription = item.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                                                    )
+                                                )
+                                        )
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .fillMaxWidth()
+                                                .padding(6.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
-                                                Spacer(modifier = Modifier.width(3.dp))
+                                                Icon(Icons.Filled.Star, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(11.dp))
+                                                Spacer(modifier = Modifier.width(2.dp))
                                                 Text(
-                                                    text = item.rating ?: "HD",
+                                                    text = item.rating?.takeIf { it.isNotBlank() && it != "0" } ?: "HD",
                                                     color = Color.White,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                             }
                                             Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = ElectricBlue.copy(alpha = 0.85f)
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = ElectricBlue.copy(alpha = 0.88f)
                                             ) {
                                                 Text(
-                                                    text = if (item.isTvShow) "SERIES" else "FREE",
+                                                    text = if (item.isTvShow) "SERIES" else "MOVIE",
                                                     color = Color.White,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 8.5.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                                                 )
                                             }
                                         }
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = item.name,
+                                    color = TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

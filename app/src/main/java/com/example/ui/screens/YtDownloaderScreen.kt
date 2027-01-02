@@ -1,20 +1,16 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,45 +20,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
-import com.example.data.model.MusicSource
-import com.example.data.model.MusicTrack
+import com.example.data.model.MovieSubject
 import com.example.data.network.DownloadFormatKind
+import com.example.data.network.LinkedTrailerCard
+import com.example.data.network.VideoPoolFeedBundle
+import com.example.data.network.VideoPoolFeedService
 import com.example.data.network.YouTubeMediaExtractor
 import com.example.data.network.YouTubeSearchResult
-import com.example.data.preferences.PreferencesManager
-import com.example.downloads.SmartDownloadItem
 import com.example.downloads.SmartDownloadManager
-import com.example.downloads.SmartDownloadStatus
-import com.example.music.MusicPlayerController
 import com.example.ui.icons.SmoothIcons
 import com.example.ui.theme.*
-import kotlinx.coroutines.delay
+import com.example.util.MediaSourceRouter
 import kotlinx.coroutines.launch
-import java.io.File
-
-private val SNAPTUBE_CATEGORIES = listOf(
-    "Trending" to "trending music videos 2025",
-    "Music" to "official music video afrobeats pop",
-    "Nollywood" to "latest nollywood full movie 2025",
-    "Afrobeats" to "latest afrobeats songs official video",
-    "Trailers" to "official movie trailer 4k",
-    "Shorts" to "viral music shorts remix"
-)
 
 /**
- * Reusable frosted blue format/quality picker sheet used across the Downloader tab,
- * Music Full Player, Track rows, and Artist pages.
+ * Reusable frosted blue format/quality picker sheet used exclusively for YouTube-sourced media
+ * across Home, Unified Search, Video Pool, Music Card, Movie Card trailers, and Shorts.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,7 +146,10 @@ private fun FormatOptionGrid(
                         onClick = { onSelect(opt) },
                         shape = RoundedCornerShape(16.dp),
                         color = SapphireElevated,
-                        border = BorderStroke(1.dp, if (opt.isAudio) CyanAccent.copy(alpha = 0.4f) else RoyalBlueGlow.copy(alpha = 0.4f)),
+                        border = BorderStroke(
+                            1.dp,
+                            if (opt.isAudio) CyanAccent.copy(alpha = 0.4f) else RoyalBlueGlow.copy(alpha = 0.4f)
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -200,484 +183,481 @@ private fun FormatOptionGrid(
     }
 }
 
+private val VIDEO_POOL_CATEGORIES = listOf(
+    "All",
+    "Music Videos",
+    "Mixtapes",
+    "Nollywood",
+    "Comedy",
+    "Sports",
+    "Trailers"
+)
+
+/**
+ * Video Pool Hub — intentionally search-free curated discovery space for YouTube-powered
+ * Music Videos, Mixtapes & Non-Stops, Nollywood, Comedy, Sports, Trailers, and Shorts.
+ * All searching lives exclusively in the unified Search page.
+ */
 @Composable
 fun YtDownloaderScreen(
-    onOpenOfflineDownloads: () -> Unit = {},
-    onPlayOfflineVideo: (File) -> Unit = {},
     onPlayVideo: ((YouTubeSearchResult) -> Unit)? = null,
-    onBack: (() -> Unit)? = null,
-    embedded: Boolean = false
+    onOpenMovieCard: ((MovieSubject) -> Unit)? = null,
+    onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
-    var activeSection by remember { mutableIntStateOf(0) } // 0 = Discover, 1 = Transfers
-    var searchText by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(SNAPTUBE_CATEGORIES.first().first) }
-    var results by remember { mutableStateOf<List<YouTubeSearchResult>>(emptyList()) }
-    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var detectedClipUrl by remember { mutableStateOf<String?>(null) }
-    var selectedForDownload by remember { mutableStateOf<YouTubeSearchResult?>(null) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    var bundle by remember { mutableStateOf(VideoPoolFeedBundle()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
 
-    val downloads by SmartDownloadManager.downloads.collectAsState()
-    val activeCount = remember(downloads) {
-        downloads.count {
-            it.status == SmartDownloadStatus.QUEUED ||
-                it.status == SmartDownloadStatus.RESOLVING ||
-                it.status == SmartDownloadStatus.DOWNLOADING ||
-                it.status == SmartDownloadStatus.RETRYING ||
-                it.status == SmartDownloadStatus.WAITING_NETWORK
+    val loadPool: (Boolean) -> Unit = { force ->
+        scope.launch {
+            isLoading = true
+            loadError = null
+            runCatching {
+                VideoPoolFeedService.loadCuratedFeeds(forceRefresh = force)
+            }.onSuccess { loaded ->
+                bundle = loaded
+                val hasAny = loaded.musicVideos.isNotEmpty() ||
+                    loaded.mixtapes.isNotEmpty() ||
+                    loaded.nollywood.isNotEmpty() ||
+                    loaded.comedy.isNotEmpty() ||
+                    loaded.sports.isNotEmpty() ||
+                    loaded.upcomingTrailers.isNotEmpty() ||
+                    loaded.hittingTrailers.isNotEmpty()
+                if (!hasAny) {
+                    loadError = "Video Pool is temporarily unavailable. Check your connection and retry."
+                }
+            }.onFailure {
+                loadError = "Could not load Video Pool feeds right now."
+            }
+            isLoading = false
         }
+    }
+
+    LaunchedEffect(Unit) {
+        SmartDownloadManager.ensureInitialized(context)
+        loadPool(false)
     }
 
     if (onBack != null) {
-        BackHandler(enabled = activeSection == 1) { activeSection = 0 }
-    }
-
-    val runSearch: (String) -> Unit = { q ->
-        val clean = q.trim()
-        if (clean.isNotBlank()) {
-            focusManager.clearFocus()
-            suggestions = emptyList()
-            val directId = YouTubeMediaExtractor.extractVideoId(clean)
-            if (YouTubeMediaExtractor.isYouTubeUrl(clean) && directId != null) {
-                selectedForDownload = YouTubeSearchResult(
-                    videoId = directId,
-                    title = "YouTube Media ($directId)",
-                    channel = "Direct Link",
-                    thumbnailUrl = YouTubeMediaExtractor.bestThumbnailUrl(directId),
-                    url = clean
-                )
-            } else {
-                scope.launch {
-                    isLoading = true
-                    results = YouTubeMediaExtractor.searchYouTubeVideos(clean, limit = 20)
-                    isLoading = false
-                }
-            }
-        }
-    }
-
-    // Hydrate persisted downloads and detect YouTube link on clipboard once on entry
-    LaunchedEffect(Unit) {
-        SmartDownloadManager.ensureInitialized(context)
-        val clip = clipboard.getText()?.text?.trim().orEmpty()
-        if (clip.isNotBlank() && YouTubeMediaExtractor.isYouTubeUrl(clip)) {
-            detectedClipUrl = clip
-        }
-        isLoading = true
-        results = YouTubeMediaExtractor.searchYouTubeVideos(SNAPTUBE_CATEGORIES.first().second, limit = 18)
-        isLoading = false
-    }
-
-    // Debounced live suggestions
-    LaunchedEffect(searchText) {
-        val q = searchText.trim()
-        if (q.length < 2 || YouTubeMediaExtractor.isYouTubeUrl(q)) {
-            suggestions = emptyList()
-            return@LaunchedEffect
-        }
-        delay(260L)
-        suggestions = YouTubeMediaExtractor.searchSuggestions(q)
+        BackHandler { onBack() }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFF0A1D42), ObsidianDark, Color(0xFF040812)))
-            )
+            .background(ObsidianDark)
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (embedded) Modifier else Modifier.statusBarsPadding())
+                .statusBarsPadding()
+                .displayCutoutPadding(),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 128.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            if (embedded) {
+            // Header — strictly zero search bar
+            item(key = "vp_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = "Auto Engine Ready",
-                            color = CyanAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Text(
-                        text = "Tap any item to watch video",
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-            } else {
-                // Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.ArrowBack, "Back", tint = TextPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack, modifier = Modifier.testTag("video_pool_back")) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                            }
                         }
-                    }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent)))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "DMX Downloader",
-                            color = TextPrimary,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "Auto Engine Ready",
-                            color = CyanAccent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    IconButton(onClick = onOpenOfflineDownloads) {
-                        Icon(Icons.Filled.FolderOpen, "Offline Library", tint = TextPrimary)
-                    }
-                }
-            }
-
-            // Section pills: Discover | Transfers Queue
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                listOf(
-                    0 to "Search & Paste",
-                    1 to if (activeCount > 0) "Queue ($activeCount active)" else "Queue (${downloads.size})"
-                ).forEach { (idx, label) ->
-                    val selected = activeSection == idx
-                    Surface(
-                        onClick = { activeSection = idx },
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) ElectricBlue else ObsidianCard,
-                        border = BorderStroke(1.dp, if (selected) CyanAccent else BorderGlow),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("downloader_tab_$idx")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Column {
                             Text(
-                                text = label,
-                                color = if (selected) Color.White else TextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "Video Pool",
+                                color = TextPrimary,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
+                            Text(
+                                text = "Curated videos, mixtapes, Nollywood & Shorts",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { loadPool(true) },
+                        modifier = Modifier.testTag("video_pool_refresh")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh Video Pool", tint = CyanAccent)
+                    }
+                }
+            }
+
+            // Prominent Watch Shorts Launcher Banner
+            item(key = "vp_shorts_banner") {
+                Surface(
+                    onClick = {
+                        MediaSourceRouter.openShorts(
+                            items = bundle.shorts.ifEmpty { bundle.musicVideos.take(10) },
+                            initialIndex = 0,
+                            initialCategory = "For You"
+                        )
+                    },
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(92.dp)
+                        .testTag("video_pool_shorts_launcher")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF0A244D), ElectricBlue.copy(alpha = 0.72f), Color(0xFF071A38))
+                                )
+                            )
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "SHORTS",
+                                    color = CyanAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.4.sp
+                                )
+                                Text(
+                                    text = "Full-Screen Vertical Feed",
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Swipe Music, Comedy, Sports & Nollywood",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = CyanAccent,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = SmoothIcons.Play,
+                                        contentDescription = "Launch Shorts",
+                                        tint = ObsidianDark,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (activeSection == 0) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 680.dp)
-                        .align(Alignment.CenterHorizontally),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 148.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            // Category Pills
+            item(key = "vp_categories") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Snaptube-style blue search/paste bar
-                    item {
+                    items(VIDEO_POOL_CATEGORIES, key = { it }) { cat ->
+                        val selected = selectedCategory == cat
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = SapphireElevated,
-                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
+                            onClick = { selectedCategory = cat },
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) ElectricBlue else ObsidianCard,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) CyanAccent else BorderGlow.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("vp_cat_${cat.lowercase().replace(" ", "_")}")
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             ) {
-                                Icon(Icons.Filled.Search, null, tint = CyanAccent, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                TextField(
-                                    value = searchText,
-                                    onValueChange = { searchText = it },
-                                    placeholder = {
-                                        Text(
-                                            "Search YouTube or paste link…",
-                                            color = TextSecondary,
-                                            fontSize = 13.5.sp
-                                        )
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { runSearch(searchText) }),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                        focusedTextColor = TextPrimary,
-                                        unfocusedTextColor = TextPrimary,
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent,
-                                        cursorColor = CyanAccent
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("downloader_search_input")
-                                )
-                                if (searchText.isNotBlank()) {
-                                    IconButton(onClick = { searchText = ""; suggestions = emptyList() }) {
-                                        Icon(Icons.Filled.Close, "Clear", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                        if (clip.isNotBlank()) {
-                                            searchText = clip
-                                            runSearch(clip)
-                                        } else {
-                                            Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Filled.ContentPaste, "Paste link", tint = CyanAccent)
-                                }
-                            }
-                        }
-                    }
-
-                    // Live Suggestions
-                    if (suggestions.isNotEmpty()) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = ObsidianCard,
-                                border = BorderStroke(1.dp, BorderGlow),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column {
-                                    suggestions.take(5).forEach { s ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(min = 48.dp)
-                                                .clickable {
-                                                    searchText = s
-                                                    runSearch(s)
-                                                }
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(Icons.Filled.NorthWest, null, tint = CyanAccent, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text(s, color = TextPrimary, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Clipboard Auto-Detect Banner
-                    detectedClipUrl?.let { clipUrl ->
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = ElectricBlue.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        runSearch(clipUrl)
-                                        detectedClipUrl = null
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.Link, null, tint = CyanAccent, modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("YouTube link copied", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                        Text(clipUrl, color = TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    TextButton(onClick = {
-                                        runSearch(clipUrl)
-                                        detectedClipUrl = null
-                                    }) {
-                                        Text("Grab", color = CyanAccent, fontWeight = FontWeight.Bold)
-                                    }
-                                    IconButton(onClick = { detectedClipUrl = null }) {
-                                        Icon(Icons.Filled.Close, "Dismiss", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Background auto-engine requires zero user configuration.
-
-                    // Snaptube-style category chips
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(SNAPTUBE_CATEGORIES) { (label, query) ->
-                                val active = selectedCategory == label
-                                FilterChip(
-                                    selected = active,
-                                    onClick = {
-                                        selectedCategory = label
-                                        runSearch(query)
-                                    },
-                                    label = { Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ElectricBlue,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = ObsidianCard,
-                                        labelColor = TextSecondary
-                                    ),
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                Text(
+                                    text = cat,
+                                    color = if (selected) Color.White else TextPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    if (isLoading) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = CyanAccent)
-                            }
-                        }
-                    } else if (results.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Search or pick a category above to browse videos.", color = TextSecondary, fontSize = 13.5.sp)
-                            }
-                        }
-                    } else {
-                        items(results, key = { it.videoId }) { item ->
-                            DownloaderResultCard(
-                                item = item,
-                                onPlay = {
-                                    if (onPlayVideo != null) {
-                                        onPlayVideo(item)
-                                    } else {
-                                        Toast.makeText(context, "Opening video…", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                onDownload = { selectedForDownload = item }
-                            )
+            if (isLoading) {
+                item(key = "vp_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = CyanAccent)
+                    }
+                }
+            } else if (loadError != null) {
+                item(key = "vp_error") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Filled.WifiOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(44.dp))
+                        Text(loadError!!, color = TextSecondary, fontSize = 14.sp)
+                        Button(
+                            onClick = { loadPool(true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                        ) {
+                            Text("Retry", color = Color.White)
                         }
                     }
                 }
             } else {
-                // Transfers Queue Tab
-                LazyColumn(
+                val showAll = selectedCategory == "All"
+
+                if ((showAll || selectedCategory == "Music Videos") && bundle.musicVideos.isNotEmpty()) {
+                    item(key = "vp_music_videos") {
+                        VideoPoolShelf(
+                            title = "Trending Music Videos",
+                            badge = "MUSIC CARD",
+                            items = bundle.musicVideos,
+                            onItemClick = { item ->
+                                MediaSourceRouter.openMusicCard(
+                                    item = item,
+                                    playlistLabel = "Trending Music Videos",
+                                    relatedItems = bundle.musicVideos
+                                )
+                            },
+                            onDownload = { MediaSourceRouter.requestYouTubeDownload(it) }
+                        )
+                    }
+                }
+
+                if ((showAll || selectedCategory == "Mixtapes") && bundle.mixtapes.isNotEmpty()) {
+                    item(key = "vp_mixtapes") {
+                        VideoPoolShelf(
+                            title = "Mixtapes & Non-Stops",
+                            badge = "AUDIO / VIDEO",
+                            items = bundle.mixtapes,
+                            onItemClick = { item ->
+                                MediaSourceRouter.openMusicCard(
+                                    item = item,
+                                    playlistLabel = "Mixtapes & Non-Stops",
+                                    relatedItems = bundle.mixtapes
+                                )
+                            },
+                            onDownload = { MediaSourceRouter.requestYouTubeDownload(it) }
+                        )
+                    }
+                }
+
+                if ((showAll || selectedCategory == "Nollywood") && bundle.nollywood.isNotEmpty()) {
+                    item(key = "vp_nollywood") {
+                        VideoPoolShelf(
+                            title = "Nollywood Movies",
+                            badge = "FULL LENGTH",
+                            items = bundle.nollywood,
+                            onItemClick = { item ->
+                                if (onPlayVideo != null) onPlayVideo(item)
+                                else MediaSourceRouter.openMusicCard(item, "Nollywood Movies", bundle.nollywood)
+                            },
+                            onDownload = { MediaSourceRouter.requestYouTubeDownload(it) }
+                        )
+                    }
+                }
+
+                if ((showAll || selectedCategory == "Trailers") && bundle.upcomingTrailers.isNotEmpty()) {
+                    item(key = "vp_upcoming_trailers") {
+                        TrailerLinkedShelf(
+                            title = "Upcoming Release Trailers",
+                            badge = "COMING SOON",
+                            trailers = bundle.upcomingTrailers,
+                            onTrailerClick = { card ->
+                                if (onOpenMovieCard != null) onOpenMovieCard(card.movieSubject)
+                                else onPlayVideo?.invoke(
+                                    YouTubeSearchResult(
+                                        videoId = card.trailerVideoId,
+                                        title = card.title,
+                                        channel = card.subtitle,
+                                        thumbnailUrl = card.backdropUrl,
+                                        url = card.trailerUrl
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+
+                if ((showAll || selectedCategory == "Trailers") && bundle.hittingTrailers.isNotEmpty()) {
+                    item(key = "vp_hitting_trailers") {
+                        TrailerLinkedShelf(
+                            title = "Hitting Trailers",
+                            badge = "TRENDING",
+                            trailers = bundle.hittingTrailers,
+                            onTrailerClick = { card ->
+                                if (onOpenMovieCard != null) onOpenMovieCard(card.movieSubject)
+                                else onPlayVideo?.invoke(
+                                    YouTubeSearchResult(
+                                        videoId = card.trailerVideoId,
+                                        title = card.title,
+                                        channel = card.subtitle,
+                                        thumbnailUrl = card.backdropUrl,
+                                        url = card.trailerUrl
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+
+                if ((showAll || selectedCategory == "Comedy") && bundle.comedy.isNotEmpty()) {
+                    item(key = "vp_comedy") {
+                        VideoPoolShelf(
+                            title = "Comedy",
+                            badge = "VIDEO POOL",
+                            items = bundle.comedy,
+                            onItemClick = { item ->
+                                if (onPlayVideo != null) onPlayVideo(item)
+                                else MediaSourceRouter.openMusicCard(item, "Comedy", bundle.comedy)
+                            },
+                            onDownload = { MediaSourceRouter.requestYouTubeDownload(it) }
+                        )
+                    }
+                }
+
+                if ((showAll || selectedCategory == "Sports") && bundle.sports.isNotEmpty()) {
+                    item(key = "vp_sports") {
+                        VideoPoolShelf(
+                            title = "Sports Highlights",
+                            badge = "VIDEO POOL",
+                            items = bundle.sports,
+                            onItemClick = { item ->
+                                if (onPlayVideo != null) onPlayVideo(item)
+                                else MediaSourceRouter.openMusicCard(item, "Sports", bundle.sports)
+                            },
+                            onDownload = { MediaSourceRouter.requestYouTubeDownload(it) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPoolShelf(
+    title: String,
+    badge: String,
+    items: List<YouTubeSearchResult>,
+    onItemClick: (YouTubeSearchResult) -> Unit,
+    onDownload: (YouTubeSearchResult) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, color = TextPrimary, fontSize = 18.5.sp, fontWeight = FontWeight.ExtraBold)
+            Text(badge, color = CyanAccent, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(items, key = { "${title}_${it.videoId}" }) { item ->
+                Surface(
+                    onClick = { onItemClick(item) },
+                    shape = RoundedCornerShape(20.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.55f)),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 680.dp)
-                        .align(Alignment.CenterHorizontally),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 148.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .width(284.dp)
+                        .height(172.dp)
+                        .testTag("vp_card_${item.videoId}")
                 ) {
-                    if (downloads.isEmpty()) {
-                        item {
-                            Column(
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = item.thumbnailUrl.ifBlank { YouTubeMediaExtractor.fallbackThumbnailUrl(item.videoId) },
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.1f), Color.Transparent, ObsidianDark.copy(alpha = 0.92f))
+                                    )
+                                )
+                        )
+                        IconButton(
+                            onClick = { onDownload(item) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .testTag("vp_dl_${item.videoId}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 64.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.52f))
                             ) {
-                                Icon(Icons.Filled.DownloadForOffline, null, tint = CyanAccent.copy(alpha = 0.65f), modifier = Modifier.size(56.dp))
-                                Text("No downloads yet", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("Pick any video or song from Search & Paste to save MP3 or MP4 offline.", color = TextSecondary, fontSize = 13.sp)
+                                Icon(Icons.Filled.Download, contentDescription = "Download", tint = CyanAccent, modifier = Modifier.size(18.dp))
                             }
                         }
-                    } else {
-                        items(downloads, key = { it.id }) { dl ->
-                            DownloadQueueCard(
-                                item = dl,
-                                onRetry = { SmartDownloadManager.retryDownload(context, dl.id) },
-                                onDelete = { SmartDownloadManager.removeDownload(context, dl.id, deleteFile = true) },
-                                onOpen = {
-                                    val file = File(dl.outputPath)
-                                    if (!file.exists()) {
-                                        Toast.makeText(context, "File not found on disk", Toast.LENGTH_SHORT).show()
-                                    } else if (dl.format.isAudio) {
-                                        val tr = MusicTrack(
-                                            id = dl.videoId,
-                                            source = MusicSource.YTMUSIC,
-                                            title = dl.title,
-                                            artist = dl.subtitle,
-                                            artworkUrl = dl.thumbnailUrl,
-                                            streamUrl = "file://${file.absolutePath}"
-                                        )
-                                        MusicPlayerController.playTrack(context, tr, listOf(tr), "Offline Downloads")
-                                    } else {
-                                        com.example.ads.AdMobManager.showInterstitialIfReady(
-                                            context = context,
-                                            isPremium = com.example.data.preferences.PreferencesManager(context).isPremiumUnlocked(),
-                                            reason = "open_downloaded_video"
-                                        ) {
-                                            onPlayOfflineVideo(file)
-                                        }
-                                    }
-                                },
-                                onShare = {
-                                    val file = File(dl.outputPath)
-                                    if (file.exists()) {
-                                        runCatching {
-                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                                type = if (dl.format.isAudio) "audio/*" else "video/*"
-                                                putExtra(Intent.EXTRA_STREAM, uri)
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(Intent.createChooser(intent, "Share ${dl.title}"))
-                                        }
-                                    }
-                                }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = listOf(item.channel, item.durationText).filter { it.isNotBlank() }.joinToString(" • "),
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -685,250 +665,122 @@ fun YtDownloaderScreen(
             }
         }
     }
-
-    selectedForDownload?.let { target ->
-        MediaFormatPickerSheet(
-            title = target.title,
-            subtitle = target.channel.ifBlank { "YouTube Media" },
-            thumbnailUrl = target.thumbnailUrl,
-            onSelectFormat = { fmt ->
-                SmartDownloadManager.enqueueDownload(
-                    context = context,
-                    videoId = target.videoId,
-                    title = target.title,
-                    subtitle = target.channel,
-                    sourceUrl = target.url,
-                    thumbnailUrl = target.thumbnailUrl,
-                    format = fmt
-                )
-                activeSection = 1
-                Toast.makeText(context, "Added ${fmt.label} to Queue", Toast.LENGTH_SHORT).show()
-            },
-            onDismiss = { selectedForDownload = null }
-        )
-    }
-
 }
 
 @Composable
-private fun DownloaderResultCard(
-    item: YouTubeSearchResult,
-    onPlay: () -> Unit,
-    onDownload: () -> Unit
+private fun TrailerLinkedShelf(
+    title: String,
+    badge: String,
+    trailers: List<LinkedTrailerCard>,
+    onTrailerClick: (LinkedTrailerCard) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = ObsidianCard,
-        border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.7f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onPlay)
-            .testTag("downloader_result_card_${item.videoId}")
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 118.dp, height = 70.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SapphireElevated)
-                    .clickable(onClick = onPlay)
-            ) {
-                AsyncImage(
-                    model = item.thumbnailUrl,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                // Borderless floating Play icon matching DMXplay style
-                Icon(
-                    imageVector = SmoothIcons.Play,
-                    contentDescription = "Preview ${item.title}",
-                    tint = Color.White.copy(alpha = 0.94f),
-                    modifier = Modifier
-                        .size(28.dp)
-                        .align(Alignment.Center)
-                )
-                if (item.durationText.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color.Black.copy(alpha = 0.72f),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                    ) {
-                        Text(
-                            text = item.durationText,
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    color = TextPrimary,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = listOf(item.channel, item.viewCountText).filter { it.isNotBlank() }.joinToString(" • "),
-                    color = TextSecondary,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = onDownload,
-                modifier = Modifier.testTag("download_result_${item.videoId}")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(ElectricBlue, CyanAccent)))
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = "Download ${item.title}",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            Text(title, color = TextPrimary, fontSize = 18.5.sp, fontWeight = FontWeight.ExtraBold)
+            Text(badge, color = CyanAccent, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
         }
-    }
-}
-
-@Composable
-private fun DownloadQueueCard(
-    item: SmartDownloadItem,
-    onRetry: () -> Unit,
-    onDelete: () -> Unit,
-    onOpen: () -> Unit,
-    onShare: () -> Unit
-) {
-    val accent = when (item.status) {
-        SmartDownloadStatus.COMPLETED -> Color(0xFF10B981)
-        SmartDownloadStatus.FAILED -> Color(0xFFEF4444)
-        SmartDownloadStatus.WAITING_NETWORK, SmartDownloadStatus.RETRYING -> AccentAmber
-        else -> CyanAccent
-    }
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = ObsidianCard,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = item.thumbnailUrl,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+            items(trailers, key = { it.id }) { card ->
+                Surface(
+                    onClick = { onTrailerClick(card) },
+                    shape = RoundedCornerShape(20.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.dp, BorderGlow.copy(alpha = 0.55f)),
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SapphireElevated)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(item.title, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        text = buildString {
-                            append(item.format.label)
-                            if (item.engineLabel.isNotBlank()) append(" • ${item.engineLabel}")
-                        },
-                        color = accent,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.DeleteOutline, "Remove", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                }
-            }
-
-            if (item.status == SmartDownloadStatus.DOWNLOADING || item.status == SmartDownloadStatus.RESOLVING || item.status == SmartDownloadStatus.RETRYING) {
-                LinearProgressIndicator(
-                    progress = { (item.progress / 100f).coerceIn(0.02f, 1f) },
-                    color = accent,
-                    trackColor = SapphireElevated,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-                Text(
-                    text = when (item.status) {
-                        SmartDownloadStatus.RESOLVING -> "Finding best stream…"
-                        SmartDownloadStatus.RETRYING -> item.errorMessage.ifBlank { "Auto-retrying (${item.retryAttempt}/${item.maxRetries})…" }
-                        else -> "${item.progress}% • ${formatBytes(item.downloadedBytes)}" +
-                            if (item.totalBytes > 0L) " / ${formatBytes(item.totalBytes)}" else ""
-                    },
-                    color = TextSecondary,
-                    fontSize = 11.5.sp
-                )
-            } else if (item.errorMessage.isNotBlank()) {
-                Text(item.errorMessage, color = accent, fontSize = 11.5.sp)
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (item.status) {
-                    SmartDownloadStatus.COMPLETED -> {
-                        Button(
-                            onClick = onOpen,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(SmoothIcons.Play, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Play Offline", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(onClick = onShare, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) {
-                            Icon(Icons.Filled.Share, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share", fontSize = 12.5.sp)
-                        }
-                    }
-                    SmartDownloadStatus.FAILED, SmartDownloadStatus.WAITING_NETWORK -> {
-                        Button(
-                            onClick = onRetry,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        .width(284.dp)
+                        .height(172.dp)
+                        .testTag("vp_trailer_${card.trailerVideoId}")
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = card.backdropUrl,
+                            contentDescription = card.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("yt_download_retry_${item.id}")
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.1f), Color.Transparent, ObsidianDark.copy(alpha = 0.92f))
+                                    )
+                                )
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ElectricBlue.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
                         ) {
-                            Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = card.releaseLabel,
+                                color = Color.White,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                MediaSourceRouter.requestYouTubeDownload(
+                                    id = card.trailerVideoId,
+                                    title = "${card.title} (Trailer)",
+                                    subtitle = card.subtitle,
+                                    url = card.trailerUrl,
+                                    thumbnailUrl = card.backdropUrl
+                                )
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.52f))
+                            ) {
+                                Icon(Icons.Filled.Download, contentDescription = "Download Trailer", tint = CyanAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = card.title,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${card.subtitle} • Tap for Movie Card",
+                                color = CyanAccent.copy(alpha = 0.9f),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    else -> Unit
                 }
             }
         }
     }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1.0) "%.1f MB".format(mb) else "${bytes / 1024} KB"
 }
